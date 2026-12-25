@@ -1,5 +1,5 @@
 // What somebody sees who has a link: the files, or a place to put some.
-import { h, icon, get, post, size, many, when, brief, tile, act, oops, toast, kind, hasPicture, save, rawUrl, empty, spinner, Trouble } from './lib.js';
+import { h, icon, get, post, del, remember, size, many, when, brief, tile, act, oops, toast, kind, hasPicture, save, rawUrl, empty, spinner, Trouble } from './lib.js';
 import { view } from './view.js';
 import { opener } from './seal.js';
 import { chooseFiles, dropped, send, put } from './upload.js';
@@ -35,18 +35,19 @@ function hero(s, line, ...buttons) {
 // ---- pages: shown as what they are, with the ones below them
 
 const isPage = (i) => !i.folder && /.\.md$/i.test(i.name) && i.size < 3e6, stem = (n) => n.replace(/\.md$/i, ''), up = (p) => p.split('/').slice(0, -1).join('/');
-let shown = null;
+let shown = null, said = null;
 /** One page. i: { item, path, name }; trail: how one came here: [[name, f], …] */
 async function paper(s, i, trail, put) {
-  const [{ edit, jump }, { read, headValue }, res] = await Promise.all([import('./editor.js'), import('./markdown.js'), fetch(rawUrl(i, 'text=1'))]);
+  const [{ edit, jump }, { read, headValue }, { talk, passages }, res] = await Promise.all([import('./editor.js'), import('./markdown.js'), s.comments ? import('./talk.js') : {}, fetch(rawUrl(i, 'text=1'))]);
   if (!res.ok) throw new Trouble('gone');
   const { doc, head } = read(await res.text()), pic = headValue(head, 'icon'), title = stem(i.name), folders = s.items.filter((x) => x.folder), top = s.items.find((x) => x.item === i.item);
   const at = i.path && top.folder ? `${top.name}/${i.path}` : i.name; // where it is, seen from the folder the shared things are in
   const spot = (p) => { const f = folders.find((x) => p.startsWith(`${x.name}/`)); if (f) return { item: f.item, path: p.slice(f.name.length + 1), name: p.split('/').pop(), share: token }; return s.items.find((x) => x.name === p); };
   const linked = (src, how, more = '') => `/api/s/${token}/${how}?item=${i.item}&path=${encodeURIComponent(i.path)}&link=${encodeURIComponent(src)}${more}`;
+  said?.end(); said = null;
   shown?.destroy();
   shown = edit({
-    doc, write: false,
+    doc, write: false, marks: talk ? [passages((id) => said.look(id))] : [],
     picture: (src) => { if (/^data:image\/(png|jpeg|gif|webp);/i.test(src)) return src; const p = resolve(up(at), src); return !p ? '' : /\.(gif|svg)$/i.test(p) || !hasPicture({ name: p }) ? linked(src, 'raw') : linked(src, 'thumb', '&large=1'); },
     follow: (href) => {
       if (href.startsWith('#')) { jump(href.slice(1)); return; }
@@ -55,10 +56,19 @@ async function paper(s, i, trail, put) {
     },
   });
   const mine = spot(`${stem(at)}/x.md`), dir = mine && up(mine.path), below = mine ? (await get(`/api/s/${token}/files?item=${mine.item}&path=${encodeURIComponent(dir)}`).catch(() => ({ items: [] }))).items.filter(isPage) : [];
+  const side = h('aside.past', { hidden: true }), n = h('span', 'Comments'), about = `item=${i.item}&path=${encodeURIComponent(i.path)}`, called = () => remember('guest') || '';
+  if (talk) {
+    const { view: own } = shown;
+    said = talk({
+      view: () => own, side, count: (k) => { n.textContent = k ? `Comments · ${k}` : 'Comments'; }, may: (c, answers) => c.me && !answers, guest: { name: called, named: (x) => remember('guest', x) },
+      list: () => get(`/api/s/${token}/comments?${about}`), add: (c) => post(`/api/s/${token}/comments?${about}`, { name: called(), ...c }), drop: (id) => del(`/api/s/${token}/comments/${id}`),
+    });
+    said.load().catch(oops);
+  }
   document.title = title;
   return [trail.length > 0 && h('div.crumbs', trail.flatMap(([name, f], n) => [n > 0 && icon('chev'), h('a', { href: '#', onclick: (e) => { e.preventDefault(); act(f)(e); } }, name)]), icon('chev'), h('b', title)),
-    h('div.doc-head', pic && h('span.doc-icon', pic), h('h1.doc-title', title)), h('div.by', h('span', `${s.by} shared this with you · ${when(i.time || res.headers.get('Last-Modified') && Date.parse(res.headers.get('Last-Modified')) / 1000)}`), ...badges(s), h('button.btn.ghost.small', { onclick: () => print() }, icon('print'), 'Print'), h('button.btn.ghost.small', { onclick: () => save(rawUrl(i, 'download=1')) }, icon('down'), 'Download')),
-    !trail.length && s.message && h('p.dialog-text', s.message), shown.el,
+    h('div.doc-head', pic && h('span.doc-icon', pic), h('h1.doc-title', title)), h('div.by', h('span', `${s.by} shared this with you · ${when(i.time || res.headers.get('Last-Modified') && Date.parse(res.headers.get('Last-Modified')) / 1000)}`), ...badges(s), talk && h('button.btn.ghost.small', { onclick: () => said.toggle() }, icon('talk'), n), h('button.btn.ghost.small', { onclick: () => print() }, icon('print'), 'Print'), h('button.btn.ghost.small', { onclick: () => save(rawUrl(i, 'download=1')) }, icon('down'), 'Download')),
+    !trail.length && s.message && h('p.dialog-text', s.message), side, shown.el,
     below.length > 0 && h('section.below', h('h2', below.length === 1 ? 'One more page' : `${below.length} more pages`), h('div.sheets', below.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).map((x) => h('button.sheet', { onclick: act(() => put({ ...x, item: mine.item, share: token })) }, h('span.sheet-pic', icon('page')), h('b', stem(x.name)), h('small', when(x.time))))))];
 }
 /** A page, with or without the ones below it. Going back works as on any website. */

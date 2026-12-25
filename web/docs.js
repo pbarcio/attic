@@ -1,5 +1,5 @@
 // The documents: the tree of pages, one page with its editor, saving, history.
-import { h, icon, get, post, put, size, when, exact, many, menu, quick, popup, ask, sure, dialog, toast, act, oops, empty, spinner, brief, touch, save as download, rawUrl, thumbUrl, hasPicture, remember, wholeRows, where, Trouble } from './lib.js';
+import { h, icon, get, post, put, del, size, when, exact, many, menu, quick, popup, ask, sure, dialog, toast, act, oops, empty, spinner, brief, touch, save as download, rawUrl, thumbUrl, hasPicture, remember, wholeRows, where, Trouble } from './lib.js';
 import { me, to, go, show } from './app.js';
 import { SPACES, open as openFile } from './files.js';
 import { shareDialog } from './shares.js';
@@ -13,6 +13,7 @@ import { resolve, address } from './links.js';
 import { difference } from './diff.js';
 import { fromTemplate, fieldsIn, called, KNOWN } from './templates.js';
 import { counted, brief1, countDialog } from './count.js';
+import { talk, passages, spoken } from './talk.js';
 import { inApp } from './phone.js';
 
 const TOP = 'Documents', up = (p) => p.split('/').slice(0, -1).join('/'), last = (p) => p.split('/').pop(), stem = (p) => p.replace(/\.md$/i, ''), isPage = (p) => /.\.md$/i.test(p);
@@ -210,7 +211,7 @@ export async function overview([space, ...rest]) {
   leave();
   const key = rest.join('/');
   const id = here = key ? `${space}/${key}` : '';
-  const [{ items: lost }] = await Promise.all([get('/api/pages/broken'), load()]);
+  const [{ items: lost }, { items: said }] = await Promise.all([get('/api/pages/broken'), get('/api/comments/open'), load()]);
   const n = nodes.get(id), all = [...nodes.values()].filter((x) => x.page), parts = (n ? n.kids : all.sort((a, b) => b.time - a.time).slice(0, 30));
   if (key && !n) return framed(empty('page', 'It isn’t there any more', '', h('a.btn.ghost', { href: to('docs') }, 'All documents')));
   if (!all.length && !n && !roots().some((r) => r.kids.length)) {
@@ -218,13 +219,16 @@ export async function overview([space, ...rest]) {
       h('div.btns', h('button.btn.primary.pill', { onclick: act(() => create('mine', TOP)) }, icon('edit'), 'Write the first page'), h('button.btn.ghost.pill', { onclick: act(async () => (await import('./import.js')).dialog()) }, icon('inbox'), 'Import')))));
   }
   const sheets = (el) => (n ? el : wholeRows(el)), cards = parts.length ? sheets(h('div.sheets', parts.map((x) => h('div.card-of', h('a.sheet', { href: link(x) }, h('span.sheet-pic', picture(x)), h('b', x.title), h('small', x.page ? [!n && placeOf(x), when(x.time)].filter(Boolean).join(' · ') : many(count(x), 'page'))), quick(x.title, (at) => nodeMenu(at, x)))))) : empty('page', 'Nothing in it yet', '', h('button.btn.primary.pill', { onclick: act(() => create(space, key)) }, icon('edit'), 'Write a page'));
-  return framed(h('div.head', h('div', h('h1', n ? n.title : 'Documents'), h('p', n ? many(count(n), 'page') : `${many(all.length, 'page')}. The latest ones:`)), h('div.btns', !n && lost.length > 0 && h('button.btn.ghost', { onclick: () => lostLinks(lost) }, icon('link'), many(lost.reduce((s, x) => s + x.missing.length, 0), 'broken link')), n && quick('this collection', (at) => nodeMenu(at, n)), h('button.btn.primary', { onclick: (e) => (n ? act(() => create(space, key))(e) : newMenu(e.currentTarget)) }, icon('plus'), 'New page'))), cards);
+  return framed(h('div.head', h('div', h('h1', n ? n.title : 'Documents'), h('p', n ? many(count(n), 'page') : `${many(all.length, 'page')}. The latest ones:`)), h('div.btns', !n && lost.length > 0 && h('button.btn.ghost', { onclick: () => lostLinks(lost) }, icon('link'), many(lost.reduce((s, x) => s + x.missing.length, 0), 'broken link')), !n && said.length > 0 && h('button.btn.ghost', { onclick: () => openTalk(said) }, icon('talk'), many(said.length, 'comment')), n && quick('this collection', (at) => nodeMenu(at, n)), h('button.btn.primary', { onclick: (e) => (n ? act(() => create(space, key))(e) : newMenu(e.currentTarget)) }, icon('plus'), 'New page'))), cards);
 }
 const placeOf = (n) => [n.space === 'shared' && 'Shared', ...up(n.key).split('/').slice(1)].filter(Boolean).join(' › ');
 
 /** Links that lead nowhere, page by page. */
 const lostLinks = (items) => dialog('Links that lead nowhere', (close) => [h('p.dialog-text', 'What they point to was deleted, renamed outside of Attic, or never written. Open the page and press the link to change it, or to write what is missing.'),
   h('div.pick-tree', items.map((x) => h('button', { onclick: () => { close(); go('page', x.space, x.path); } }, x.icon ? h('span.emo', x.icon) : icon('page'), h('span', h('b', last(stem(x.path))), h('small', x.missing.map((m) => last(isPage(m) ? stem(m) : m)).join(', '))))))]);
+
+/** What people have said and nobody has called done, the latest first. */
+const openTalk = (items) => dialog('Comments that aren’t done', (close) => h('div.pick-tree', items.map((x) => h('button', { onclick: () => { close(); go('page', x.space, x.path, { talk: x.id }); } }, x.icon ? h('span.emo', x.icon) : icon('page'), h('span', h('b', last(stem(x.path))), h('small', `${x.by || 'A guest'}: ${brief(x.text.replace(/\s+/g, ' '), 90)}`), h('small', [when(x.latest), x.replies > 0 && many(x.replies, 'answer')].filter(Boolean).join(' · ')))))));
 
 /** Headings for a link: "Page#wor" finds the ones of a page, "#wor" the ones of this page. */
 async function findHeadings(name, part, p) {
@@ -278,6 +282,7 @@ export function leave(gone) {
   p.stop();
   const names = foldedNames(p.editor.view.state).join('\n');
   if (names) remember(foldKey(p), names); else forget(p, foldKey(p));
+  p.talk.end();
   p.source?.destroy();
   p.editor.destroy();
 }
@@ -286,7 +291,7 @@ async function flush() { if (now?.dirty || now?.saving) await store(now); }
 export async function clean() { await flush().catch(() => {}); return !now?.dirty; }
 function text(p) { return p.source ? p.source.text() : write(p.editor.doc(), p.page); }
 /** Shows another text: somebody else has written, or the page was moved. */
-function show1(p, t) { p.folded = foldedNames(p.editor.view.state); p.page = read(t); p.editor.replace(p.page.doc); p.source?.set(t); }
+function show1(p, t) { p.folded = foldedNames(p.editor.view.state); p.page = read(t); p.editor.replace(p.page.doc); p.source?.set(t); p.talk.place(true); }
 function status(p, what) {
   p.badge.className = `badge ${{ saved: 'ok', saving: '', waiting: 'warn', quarrel: 'warn' }[what]}`;
   p.badge.replaceChildren(icon({ saved: 'check', saving: 'up', waiting: 'warn', quarrel: 'warn' }[what]), { saved: 'Saved', saving: 'Saving', waiting: 'Kept on this device', quarrel: 'Not saved' }[what]);
@@ -304,6 +309,7 @@ async function store(p, more = {}) {
       Object.assign(p, { rev: res.rev, saved: t, time: res.time, tries: 0 });
       forget(p);
       if (!p.dirty) status(p, 'saved');
+      if (!p.source && !p.editor.view.isDestroyed) p.talk.settle();
     } catch (e) {
       p.dirty = true;
       remember(draftKey(p), JSON.stringify({ text: t, base: p.rev, at: Date.now() }));
@@ -402,7 +408,7 @@ function own(p, address1) {
 }
 const whole = (p, href) => { const x = resolve(up(p.path), href), hash = /#(.+)$/.exec(href)?.[1], here1 = href[0] === '#' ? p.path : x; return here1 && isPage(here1) ? `${location.origin}/${to('page', p.space, here1, ...(hash ? [{ at: decoded(hash) }] : []))}` : ''; };
 
-export async function page([space, ...rest], { at } = {}) {
+export async function page([space, ...rest], { at, talk: said } = {}) {
   if (now) await flush();
   leave();
   const path = rest.join('/'), key = stem(path), title = last(key);
@@ -428,11 +434,11 @@ export async function page([space, ...rest], { at } = {}) {
   };
   p.upload = async (file) => { const f = await upload(file, { space, path: up(p.path), folder: last(stem(p.path)) }); return { href: address(up(p.path), f), name: file.name, image: hasPicture({ name: file.name }) && !/\.pdf$/i.test(file.name) }; };
   const linkTo = (name1) => `${location.origin}/${to('page', space, p.path, { at: name1 })}`;
-  const template = up(path) === TEMPLATES;
+  const template = up(path) === TEMPLATES, say = (view, range) => p.talk.press(view, range);
   p.around = { ...surroundings(space, path), ...(template && { fields: fieldsIn }), follow: (href, e) => follow(p, href, e).catch(oops), dead: (href) => lostPage(space, resolve(up(p.path), href)), peek: (href) => peek(p, href).catch(() => null) };
   p.editor = edit({
     doc: p.page.doc, ...p.around, changed: p.touched, upload: p.upload, own: (href) => own(p, href), whole: (href) => whole(p, href), reveal,
-    tools: [finder(), folds(() => p.folded), blockKeys(), handles({ linkTo }), tables()], tabs: fromTabs, table: tableMenu, block: (view, b) => blockMenu(view, b, blockOf(view.state), { linkTo }),
+    tools: [finder(), folds(() => p.folded), blockKeys(), handles({ linkTo, say }), tables(), passages((id) => p.talk.look(id))], tabs: fromTabs, table: tableMenu, block: (view, b) => blockMenu(view, b, blockOf(view.state), { linkTo, say }), say, spoken,
     find: (q) => (q.includes('#') && !/[/:]/.test(q) ? findHeadings(q.slice(0, q.indexOf('#')), q.slice(q.indexOf('#') + 1), p) : find(q, space, up(p.path), p.path)),
     async below(name) {
       const title1 = name || await ask('New page', { label: 'Title', yes: 'Create' });
@@ -466,11 +472,16 @@ export async function page([space, ...rest], { at } = {}) {
   const node = () => nodes?.get(`${space}/${stem(p.path)}`) || { id: here, space, key: stem(p.path), path: p.path, page: true, title: last(stem(p.path)), kids: [] };
   const trail = () => { const parts = up(p.path).split('/').filter(Boolean), docs = parts[0] === TOP; return [h('a', { href: docs ? to('docs') : to('files', space) }, docs ? 'Documents' : SPACES[space]), ...parts.slice(docs ? 1 : 0).flatMap((x, i) => { const k = parts.slice(0, i + (docs ? 2 : 1)).join('/'), n = nodes?.get(`${space}/${k}`); return [icon('chev'), h('a', { href: docs ? (n ? link(n) : to('docs', space, k)) : to('files', space, k) }, x)]; })]; };
   const tip = template && h('div.notice.template', icon('copy'), h('div', h('b', 'This is a template'), h('small', 'What stands in {{ }} is filled in, or asked for, when a page is made from it.')), h('div.btns', h('button.btn.ghost.small', { onclick: ({ currentTarget: b }) => menu(b, [...Object.entries(KNOWN).map(([k, text1]) => ['plus', `${text1}  {{${k}}}`, () => fieldIn(p, k)]), null, ['edit', 'Ask for something', async () => { const q = await ask('Ask for something', { label: 'What should be asked for?', yes: 'Put it in' }); if (q) fieldIn(p, q.replace(/[{}]/g, '')); }]]) }, 'Fields'), h('button.btn.primary.small', { onclick: act(async () => { await flush(); await fromThis(node(), { space, key: up(up(p.path)) }); }) }, 'Use it')));
-  const crumbs = h('div.crumbs', trail()), side = h('aside.past', { hidden: true });
+  const crumbs = h('div.crumbs', trail()), side = h('aside.past', { hidden: true }), said1 = h('i'), talkBtn = h('button.icon-btn.talk-btn.none', { 'aria-label': 'Comments', title: 'Comments', onclick: () => p.talk.toggle() }, icon('talk'), said1);
+  p.talk = talk({
+    view: () => p.editor.view, side, reveal, may: (c) => c.me || c.guest || space === 'mine' || me.role === 'owner', count: (n) => { said1.textContent = n || ''; talkBtn.classList.toggle('none', !n); },
+    list: () => get(`/api/comments?${where(p)}`), add: (c) => post('/api/comments', { space, path: p.path, ...c }), change: (id, c) => put(`/api/comments/${id}`, c), drop: (id) => del(`/api/comments/${id}`), places: (items) => put('/api/comments/places', { space, path: p.path, items }),
+  });
+  if (d.comments || said) p.talk.load().then(() => { if (said && p === now) p.talk.look(Number(said)); }).catch(oops);
   const article = h('article', { class: remember('wide') ? 'wide' : '' }, h('div.doc-head', pic, name), tip, p.editor.el, h('div.doc-rest', { onclick: () => p.editor.focus(true, true) }), d.from.length > 0 && h('div.from', h('b', 'Linked from'), d.from.map((x) => h('a', { href: to('page', x.space, x.path) }, icon('page'), last(stem(x.path))))));
   const more = ({ currentTarget: at }) => menu(at, [
     ...(toc.firstChild && !toc.offsetWidth && !listBtn.offsetWidth ? [['list', 'On this page', () => listed(at)]] : []),
-    ['star', d.star ? 'No longer a favorite' : 'Favorite', async () => { await post('/api/favorites', { space, path: p.path, on: !d.star }); d.star = !d.star; }], ['history', 'History', () => past(p, side)], null,
+    ['star', d.star ? 'No longer a favorite' : 'Favorite', async () => { await post('/api/favorites', { space, path: p.path, on: !d.star }); d.star = !d.star; }], ['history', 'History', () => past(p, side)], ['talk', 'Comments', () => p.talk.toggle()], null,
     ['plus', 'New page below', () => create(space, stem(p.path))], ['move', 'Move', () => moveTo(node())], ['copy', 'Duplicate', () => duplicate(node())], !template && ['copy', 'Save as template', () => asTemplate(p)], null,
     ['search', 'Find and replace', () => search(true)], ...(!p.source && headings(p.editor.doc()).length > 1 ? [['fold', anyFolded(p.editor.view.state) ? 'Unfold everything' : 'Fold everything', () => flipAll(p.editor.view)]] : []),
     ['code', p.source ? 'Back to the page' : 'Edit as Markdown', () => asText(p)], ['text', 'How much is written', () => countDialog(p.editor.doc(), p.source ? null : p.editor.view.state.selection)], !inApp && !touch && ['expand', 'Only the text on the screen', () => quiet(true)],
@@ -491,7 +502,7 @@ export async function page([space, ...rest], { at } = {}) {
   if (mine) { p.dirty = true; status(p, 'waiting'); store(p).catch(oops); }
   outline(p.page.doc);
   setTimeout(() => { grow(); if (at) goTo(p, at); if (fresh === path) { fresh = ''; if (/^Untitled( \(\d+\))?$/.test(title)) { name.focus(); name.select(); } else p.editor.focus(true); } });
-  return framed(h('div.doc-bar', crumbs, h('div.btns', p.badge, listBtn, h('button.btn.ghost.small.only-wide', { title: 'Write it as Markdown, and back (Ctrl /)', onclick: act(() => asText(p)) }, icon('code'), 'Markdown'), h('button.btn.ghost.small.only-wide', { onclick: act(() => past(p, side)) }, icon('history'), 'History'), h('button.btn.primary.small', { onclick: act(async () => { await flush(); await share(node()); }) }, icon('link'), 'Share'), h('button.icon-btn', { 'aria-label': 'More', onclick: more }, icon('more')))), p.note,
+  return framed(h('div.doc-bar', crumbs, h('div.btns', p.badge, listBtn, talkBtn, h('button.btn.ghost.small.only-wide', { title: 'Write it as Markdown, and back (Ctrl /)', onclick: act(() => asText(p)) }, icon('code'), 'Markdown'), h('button.btn.ghost.small.only-wide', { onclick: act(() => past(p, side)) }, icon('history'), 'History'), h('button.btn.primary.small', { onclick: act(async () => { await flush(); await share(node()); }) }, icon('link'), 'Share'), h('button.icon-btn', { 'aria-label': 'More', onclick: more }, icon('more')))), p.note,
     p.cols = h('div.doc-cols', article, toc, side), p.count);
 }
 /** Puts a field of a template where the cursor is. */
@@ -503,7 +514,7 @@ function counting(p) {
   p.recount = () => { all = counted(p.editor.doc()); part = ''; draw(); };
   const draw = () => {
     if (p !== now || p.editor.view.isDestroyed) return;
-    const s = p.editor.view.state.selection, some = !p.source && !s.empty && s.$from.parent.inlineContent, key = some ? `${s.from}-${s.to}` : 'all';
+    const s = p.editor.view.state.selection, some = !p.source && !s.empty && !s.node && s.$from.parent.inlineContent, key = some ? `${s.from}-${s.to}` : 'all';
     if (part === key) return;
     part = key;
     p.count.textContent = some ? brief1(counted(p.editor.doc(), s.from, s.to), all) : brief1(all);
@@ -534,6 +545,7 @@ const escape1 = (e) => { if (e.key === 'Escape' && !document.querySelector('dial
 function watch(p) {
   const hide = () => { if (document.visibilityState === 'hidden') { if (p.dirty) store(p).catch(() => {}); } else fresh1(); };
   const fresh1 = async () => {
+    if (p === now) p.talk.load().catch(() => {});
     if (p.dirty || p.saving || p !== now) return;
     const d = await get(`/api/page?${where(p)}`).catch(() => null);
     if (!d || d.rev === p.rev || p.dirty || p.saving || p !== now) return;
@@ -566,6 +578,7 @@ async function asText(p) {
   p.source = null;
   p.cols.classList.remove('as-text');
   if (t !== p.before) { const old = p.page.from, names = foldedNames(view.state), next = read(t), { from } = next; p.page = { ...next, from: { get: (n) => from.get(n) ?? old.get(n), has: (n) => from.has(n) || old.has(n) } }; p.editor.swap(p.page.doc); refold(view, names); }
+  p.talk.place(true);
   write(p.editor.doc(), p.page, rows);
   const i = Math.max(0, rows.findLastIndex((r) => r <= row)), at = view.state.doc.resolve(0).posAtIndex(Math.min(i, view.state.doc.childCount - 1));
   reveal(view, at);
@@ -575,7 +588,7 @@ async function asText(p) {
 // ---- history
 
 async function past(p, side) {
-  if (!side.hidden) { side.hidden = true; side.replaceChildren(); return; }
+  if (p.talk.listed()) p.talk.hide(); else if (!side.hidden) { side.hidden = true; side.replaceChildren(); return; }
   await flush();
   side.hidden = false;
   side.replaceChildren(spinner());

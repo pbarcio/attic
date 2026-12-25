@@ -8,6 +8,7 @@ Choose “Share” in the menu of a file, a folder or a page. Whoever has the li
 - **A password**, if the link could fall into the wrong hands. After ten wrong tries there is a pause.
 - **A view limit**: after so many visitors it closes itself.
 - **Tell me**: a notification on your phone when somebody opens it. That needs a topic under Account, “Notifications”.
+- **Comments**, for pages: whoever has the link can say something about the page or some of its words, with a name they choose. They see what came through this link and your answers, and nothing of what you say among yourselves.
 - **A name** instead of a long random one, such as `/s/wedding`. Names can be guessed, so such a link needs a password.
 
 The link goes along when you move or rename what is in it. Under “Shares” you can change, pause and end your links. What somebody has downloaded stays with them.

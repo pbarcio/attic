@@ -24,6 +24,7 @@ Everything is saved while you write. Without a connection a draft stays in the b
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> | The block once more |
 | <kbd>Ctrl</kbd> <kbd>F</kbd> | Find; with <kbd>Alt</kbd>, find and replace. Pressed twice it is the search of the browser |
 | <kbd>Ctrl</kbd> <kbd>/</kbd> | Write as Markdown, and back |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>M</kbd> | Comment on the selected words |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F</kbd> | Only the text on the screen; <kbd>Esc</kbd> to go back |
 
 On a Mac it is <kbd>⌘</kbd> instead of <kbd>Ctrl</kbd>.
@@ -69,6 +70,14 @@ The line between the list and the page can be dragged; two clicks on it put it b
 ## Taking it with you
 
 “Save as PDF or Word, print” in the menu of a page makes a PDF with page numbers, or a Word file with real headings, tables, footnotes and formulas. You choose the size of the paper and of the text, whether there is a table of contents, and whether the pages below come along.
+
+## Comments
+
+Select some words, or press a picture, and choose the speech bubble: what you say stays at these words, also when the page is changed around them. A press on marked words opens the conversation; there you answer, change what you said, or press “Done”. “Comments” at the top of a page lists all of them, takes one about the whole page, and keeps those that are done. “Documents” says how many are open on all pages.
+
+Whoever said something, or shared the page, gets a notification about answers, if notifications are set up in the account. If a link to the page allows it, visitors can say something too; [Sharing](sharing.md) says how.
+
+Comments aren’t in the file. They are in Attic, go along when a page is moved or renamed, and come back with it from the trash.
 
 ## When two people write
 

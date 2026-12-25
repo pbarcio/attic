@@ -39,7 +39,7 @@ func TestMCP(t *testing.T) {
 	count := func(s *script) int {
 		return len(s.must("POST", "/mcp", m{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).m["result"].(m)["tools"].([]any))
 	}
-	if count(share) != len(tools) || count(look) != 5 {
+	if count(share) != len(tools) || count(look) != 6 {
 		t.Errorf("tools: %d and %d", count(share), count(look))
 	}
 	is := func(s *script, good bool, want, name string, in m) {
@@ -58,6 +58,12 @@ func TestMCP(t *testing.T) {
 	is(share, true, "Flour, water, salt.", "read_page", mine(m{"path": "Documents/Bread.md"}))
 	is(share, false, "changed the page", "write_page", mine(m{"path": "Documents/Bread.md", "text": "x", "rev": "old"}))
 	is(share, true, "Rye.md", "list_pages", m{})
+	is(share, true, "Nobody", "read_comments", mine(m{"path": "Documents/Bread.md"}))
+	is(share, false, "aren't on the page", "comment", mine(m{"path": "Documents/Bread.md", "text": "How much?", "quote": "sugar"}))
+	is(share, true, "number 1", "comment", mine(m{"path": "Documents/Bread.md", "text": "How much?", "quote": "water, salt"}))
+	is(share, true, "number 2", "comment", mine(m{"path": "Documents/Bread.md", "text": "10 g", "reply_to": 1, "done": true}))
+	is(share, true, "1, about “water, salt”, done", "read_comments", mine(m{"path": "Documents/Bread.md"}))
+	is(look, false, "no tool", "comment", mine(m{"path": "Documents/Bread.md", "text": "x"}))
 	is(share, true, "secret.txt (6 B", "list_folder", mine(m{}))
 	is(share, true, "secret.txt", "search", m{"query": "secr"})
 	is(share, true, "secret", "read_file", mine(m{"path": "secret.txt"}))

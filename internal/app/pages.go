@@ -352,8 +352,8 @@ func (c *call) page() error {
 		return err
 	}
 	var star bool
-	var old, links int
-	if err := c.a.db.QueryRow("SELECT EXISTS (SELECT 1 FROM favorites WHERE person = ?1 AND space = ?2 AND path = ?3), (SELECT count(*) FROM versions WHERE space = ?2 AND path = ?3), (SELECT count(*) FROM share_items i JOIN shares h ON h.id = i.share WHERE h.person = ?1 AND i.space = ?2 AND i.path = ?3)", c.p.ID, s.Key, p).Scan(&star, &old, &links); err != nil {
+	var old, links, open int
+	if err := c.a.db.QueryRow("SELECT EXISTS (SELECT 1 FROM favorites WHERE person = ?1 AND space = ?2 AND path = ?3), (SELECT count(*) FROM versions WHERE space = ?2 AND path = ?3), (SELECT count(*) FROM share_items i JOIN shares h ON h.id = i.share WHERE h.person = ?1 AND i.space = ?2 AND i.path = ?3), (SELECT count(*) FROM comments WHERE space = ?2 AND path = ?3 AND parent IS NULL AND done = 0)", c.p.ID, s.Key, p).Scan(&star, &old, &links, &open); err != nil {
 		return err
 	}
 	rows, err := c.a.db.Query("SELECT DISTINCT p.path FROM page_links l JOIN pages p ON p.id = l.page WHERE l.path = ? AND p.space = ? AND p.path <> ? ORDER BY p.path LIMIT 100", p, s.Key, p)
@@ -376,7 +376,7 @@ func (c *call) page() error {
 	for i, x := range from {
 		back[i] = map[string]string{"space": x.Space, "path": x.Path}
 	}
-	return c.json(map[string]any{"text": text, "rev": rev(text), "time": e.Time.Unix(), "size": e.Size, "star": star, "versions": old, "links": links, "from": back})
+	return c.json(map[string]any{"text": text, "rev": rev(text), "time": e.Time.Unix(), "size": e.Size, "star": star, "versions": old, "links": links, "comments": open, "from": back})
 }
 
 func (c *call) pageNew() error {
@@ -627,8 +627,10 @@ func (c *call) across(s *disk.Space, p string, to *disk.Space, dir, name string)
 	if err := c.a.indexTree(to, at); err != nil {
 		return "", err
 	}
-	if _, err := c.a.db.Exec("UPDATE share_items SET space = ?, path = ? || substr(path, length(?) + 1) WHERE space = ? AND "+below, to.Key, at, p, s.Key, p, p, p); err != nil {
-		return "", err
+	for _, table := range []string{"share_items", "comments"} {
+		if _, err := c.a.db.Exec("UPDATE "+table+" SET space = ?, path = ? || substr(path, length(?) + 1) WHERE space = ? AND "+below, to.Key, at, p, s.Key, p, p, p); err != nil {
+			return "", err
+		}
 	}
 	_, err = c.throwAway(s, p)
 	return at, err

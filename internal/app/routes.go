@@ -80,6 +80,14 @@ var routes = []route{
 	{method: "PUT", path: "/api/page", who: person, key: mayChange, body: 4 << 20, do: (*call).pageSave},
 	{method: "GET", path: "/api/inside", who: person, key: mayLook, wide: true, do: (*call).inside},
 
+	// what is said about them
+	{method: "GET", path: "/api/comments", who: person, key: mayLook, do: (*call).talk},
+	{method: "GET", path: "/api/comments/open", who: person, key: mayLook, wide: true, do: (*call).talkOpen},
+	{method: "POST", path: "/api/comments", who: person, key: mayChange, do: (*call).talkNew},
+	{method: "PUT", path: "/api/comments/places", who: person, key: mayChange, body: 8 << 20, do: (*call).talkPlaces},
+	{method: "PUT", path: "/api/comments/{id}", who: person, key: mayChange, do: (*call).talkChange},
+	{method: "DELETE", path: "/api/comments/{id}", who: person, key: mayChange, do: (*call).talkDrop},
+
 	// what takes longer
 	{method: "POST", path: "/api/unpack", who: person, do: (*call).unpack},
 	{method: "GET", path: "/api/jobs", who: person, do: (*call).jobList},
@@ -125,6 +133,9 @@ var routes = []route{
 	{method: "GET", path: "/api/s/{token}/raw", who: anyone, share: true, do: visiting(shareFiles, (*call).sharedRaw)},
 	{method: "GET", path: "/api/s/{token}/thumb", who: anyone, share: true, do: visiting(shareFiles, (*call).sharedThumb)},
 	{method: "GET", path: "/api/s/{token}/zip", who: anyone, share: true, do: visiting(shareFiles, (*call).sharedZip)},
+	{method: "GET", path: "/api/s/{token}/comments", who: anyone, share: true, do: visiting(shareFiles, (*call).sharedTalk)},
+	{method: "POST", path: "/api/s/{token}/comments", who: anyone, share: true, do: visiting(shareFiles, (*call).sharedSay)},
+	{method: "DELETE", path: "/api/s/{token}/comments/{id}", who: anyone, share: true, do: visiting(shareFiles, (*call).sharedUnsay)},
 	{method: "GET", path: "/api/s/{token}/sealed", who: anyone, share: true, do: visiting(shareSealed, (*call).sealedRaw)},
 	{method: "POST", path: "/api/s/{token}/uploads", who: anyone, share: true, do: visiting(shareRequest, (*call).sharedUpload)},
 	{method: "GET", path: "/api/s/{token}/uploads/{id}", who: anyone, share: true, do: visiting(shareRequest, (*call).uploadAt)},

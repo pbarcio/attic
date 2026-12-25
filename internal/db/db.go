@@ -94,6 +94,16 @@ ALTER TABLE servers ADD COLUMN login TEXT NOT NULL DEFAULT 'key';
 ALTER TABLE servers ADD COLUMN secret BLOB NOT NULL DEFAULT x'';
 `, `
 ALTER TABLE sessions ADD COLUMN presence BLOB NOT NULL DEFAULT x'';
+`, `
+CREATE TABLE comments (
+  id INTEGER PRIMARY KEY, space TEXT NOT NULL, path TEXT NOT NULL, parent INTEGER REFERENCES comments(id) ON DELETE CASCADE,
+  person INTEGER NOT NULL, name TEXT NOT NULL, via TEXT NOT NULL DEFAULT '', share INTEGER NOT NULL DEFAULT 0, visitor TEXT NOT NULL DEFAULT '', text TEXT NOT NULL,
+  quote TEXT NOT NULL DEFAULT '', before TEXT NOT NULL DEFAULT '', after TEXT NOT NULL DEFAULT '', spot INTEGER NOT NULL DEFAULT 0,
+  done INTEGER NOT NULL DEFAULT 0, done_by TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, edited INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX comments_path ON comments (space, path);
+CREATE INDEX comments_parent ON comments (parent);
+CREATE INDEX comments_share ON comments (share);
+ALTER TABLE shares ADD COLUMN comments INTEGER NOT NULL DEFAULT 0;
 `}
 
 // Broken says whether the file itself is damaged.

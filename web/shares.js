@@ -9,7 +9,7 @@ const DAY = 86400;
 const date = (sec) => new Date(sec * 1000).toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' });
 
 /** Everything one can set for a link. s: a share that is there already. */
-function options(kind, s) {
+function options(kind, s, more) {
   const now = Math.floor(Date.now() / 1000), sw = (on) => h('input.sw', { type: 'checkbox', checked: !!on });
   let expires = s ? s.expires : now + 7 * DAY;
   const title = h('input', { maxlength: '120', autocomplete: 'off', value: s?.title || '' }), message = h('textarea', { rows: 2, maxlength: '2000' }, s?.message || '');
@@ -26,6 +26,7 @@ function options(kind, s) {
   const limited = sw(s?.maxViews), views = h('input', { type: 'number', min: '1', value: String(s?.maxViews || 10), hidden: !s?.maxViews, 'aria-label': 'Views' });
   limited.addEventListener('change', () => { views.hidden = !limited.checked; });
   const notify = sw(s ? s.notify : kind === 'request' && me.topic), name = h('input', { autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: '60', placeholder: 'summer-party' });
+  const says = sw(s?.comments), pages = s ? s.comments || !!s.items?.some((i) => /\.md$/i.test(i.path)) : more?.pages;
   const GB = 1e9, room = h('input', { type: 'number', min: '0.1', step: 'any', value: String((s?.maxBytes || 50 * GB) / GB), 'aria-label': 'GB' }), files = h('input', { type: 'number', min: '1', value: String(s?.maxFiles || 1000), 'aria-label': 'Files' });
   const el = [
     h('label.field', h('span', 'Title'), title), h('label.field', h('span', 'Message (if you like)'), message),
@@ -33,13 +34,14 @@ function options(kind, s) {
     h('label.opt', h('div', h('b', 'Password'), h('small', 'Asked for before anything is shown')), locked), password,
     h('label.opt', h('div', h('b', 'View limit'), h('small', 'Closes itself after so many visitors')), limited), views,
     h('label.opt', h('div', h('b', kind === 'request' ? 'Tell me when files arrive' : 'Tell me when it’s opened'), h('small', me.topic ? 'A notification on your phone' : 'Set up notifications in your account first')), notify),
+    pages && h('label.opt', h('div', h('b', 'Comments'), h('small', 'Whoever has the link can say something about the page. They don’t see what you say among yourselves')), says),
     h('details.more', h('summary', 'More'), !s && h('label.field', h('span', 'A name for the link instead of random letters'), name),
       kind === 'request' && [h('label.field', h('span', 'At most so many GB'), room), h('label.field', h('span', 'At most so many files'), files)]),
   ];
   if (s && kind !== 'request') el.pop();
   const value = () => {
     if (locked.checked && !password.value && !s?.password) { password.focus(); throw new Error('Please enter a password.'); }
-    return { title: title.value, message: message.value, expires, views: limited.checked ? Math.max(1, Number(views.value) || 1) : 0, notify: notify.checked, ...(!s && { name: name.value }),
+    return { title: title.value, message: message.value, expires, views: limited.checked ? Math.max(1, Number(views.value) || 1) : 0, notify: notify.checked, ...(pages && { comments: says.checked }), ...(!s && { name: name.value }),
       ...(!locked.checked ? { password: '' } : password.value ? { password: password.value } : {}), ...(kind === 'request' && { maxBytes: Math.round((Number(room.value) || 50) * GB), maxFiles: Math.round(Number(files.value) || 1000) }) };
   };
   return { el, value, title };
@@ -62,7 +64,7 @@ async function made(share, title, text, kind = 'shares') {
 /** more: { text, item }: something that can come along, as a switch. */
 export async function shareDialog(items, more) {
   const with1 = h('input.sw', { type: 'checkbox', checked: true });
-  const set = options('files'), what = items.length === 1 ? items[0].name : many(items.length, 'thing');
+  const set = options('files', undefined, { pages: items.some((i) => /\.md$/i.test(i.path)) || !!more }), what = items.length === 1 ? items[0].name : many(items.length, 'thing');
   set.title.placeholder = items[0].name;
   if (items.length > 1) set.title.value = '';
   if (more !== undefined) set.title.value = items[0].name; // a page: its title, not the name of the file

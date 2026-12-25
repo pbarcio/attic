@@ -158,7 +158,7 @@ func (a *App) demoTidy() {
 				return err
 			}
 			for _, key := range []string{slug, Shared + "-" + slug} {
-				for _, table := range []string{"files", "pages", "page_order", "versions", "trash", "uploads", "sealed", "share_items"} {
+				for _, table := range []string{"files", "pages", "page_order", "versions", "trash", "uploads", "sealed", "share_items", "comments"} {
 					if _, err := a.db.Exec("DELETE FROM "+table+" WHERE space = ?", key); err != nil {
 						return err
 					}

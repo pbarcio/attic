@@ -129,6 +129,7 @@ func TestKeyForOneFolder(t *testing.T) {
 		sam.must("POST", "/api/pages", map[string]any{"space": "mine", "dir": f, "title": "Page", "text": "[a](/Work/Page.md) " + f})
 	}
 	sam.upload("shared", "", "all.txt", "all", "ask")
+	word := num(sam.must("POST", "/api/comments", map[string]any{"space": "mine", "path": "Private/Page.md", "text": "Hm."}).m["id"])
 	id := sam.must("POST", "/api/uploads", map[string]any{"space": "mine", "path": "Private", "name": "half.txt", "size": 5, "time": 1}).m["id"].(string)
 	key := sam.script(map[string]any{"may": "share", "in": map[string]any{"space": "mine", "path": "Work"}})
 	type m = map[string]any
@@ -144,6 +145,8 @@ func TestKeyForOneFolder(t *testing.T) {
 		"POST /api/uploads": {m{"space": "mine", "path": "Private", "name": "x", "size": 1}, m{"space": "shared", "path": "", "name": "x", "size": 1}},
 		"POST /api/trash":   {m{"items": []m{other}}, m{"items": []m{out}}}, "POST /api/pages": {m{"space": "mine", "dir": "Private", "title": "x"}, m{"space": "mine", "dir": "", "title": "x"}},
 		"PUT /api/page": {m{"space": "mine", "path": "Private/Page.md", "text": "x"}}, "POST /api/shares": {m{"kind": "files", "items": []m{other}}, m{"kind": "request", "title": "x", "to": out}},
+		"GET /api/comments": {"?space=mine&path=Private/Page.md"}, "POST /api/comments": {m{"space": "mine", "path": "Private/Page.md", "text": "x"}}, "PUT /api/comments/places": {m{"space": "mine", "path": "Private/Page.md", "items": []m{}}},
+		"PUT /api/comments/{id}": {"/" + word}, "DELETE /api/comments/{id}": {"/" + word},
 		"GET /api/uploads/{id}": {"/" + id}, "PUT /api/uploads/{id}": {"/" + id + "?at=0"}, "POST /api/uploads/{id}/done": {"/" + id + "/done"}, "DELETE /api/uploads/{id}": {"/" + id},
 	}
 	for _, rt := range routes {

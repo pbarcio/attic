@@ -49,33 +49,15 @@ func (a *App) tell(person int64, title, message, click string) {
 	}()
 }
 
-// tellFiles waits until nothing has come for a minute: fifty photos are one piece of news.
+// tellFiles says that files have come for somebody.
 func (a *App) tellFiles(h *share) {
-	a.newsMu.Lock()
-	defer a.newsMu.Unlock()
-	if w := a.newsOf[h.id]; w != nil {
-		w.n++
-		w.t.Reset(a.quiet)
-		return
-	}
-	w := &waiting{n: 1}
-	w.t = time.AfterFunc(a.quiet, func() {
-		a.newsMu.Lock()
-		n := w.n
-		delete(a.newsOf, h.id)
-		a.newsMu.Unlock()
+	a.soon("files "+itoa(int(h.id)), func(n int) {
 		files := "1 file has"
 		if n > 1 {
 			files = fmt.Sprintf("%d files have", n)
 		}
 		a.tell(h.p.ID, "Files for “"+h.title+"”", files+" arrived.", a.cfg.Public.String()+"/#/shares")
 	})
-	a.newsOf[h.id] = w
-}
-
-type waiting struct {
-	n int
-	t *time.Timer
 }
 
 func (c *call) notifyChange() error {

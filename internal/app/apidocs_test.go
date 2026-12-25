@@ -318,6 +318,13 @@ func TestReference(t *testing.T) {
 	first(ask("searchPages", m{"q": "beans"}, nil), "items")
 	first(ask("listPages", nil, nil), "items")
 	first(ask("brokenLinks", nil, nil), "items")
+	said := ask("newComment", nil, m{"space": "mine", "path": "Documents/House/Garden.md", "text": "Which ones?", "quote": "beans", "before": "Tomatoes and ", "after": ".", "spot": 13}).m["id"]
+	ask("newComment", nil, m{"space": "mine", "path": "Documents/House/Garden.md", "text": "The red ones.", "parent": said})
+	first(ask("listComments", in("Documents/House/Garden.md"), nil), "items")
+	first(ask("openComments", nil, nil), "items")
+	ask("moveComments", nil, m{"space": "mine", "path": "Documents/House/Garden.md", "items": []m{{"id": said, "quote": "red beans", "before": "Tomatoes and ", "after": ".", "spot": 13}}})
+	ask("changeComment", m{"id": said}, m{"text": "Which ones do you mean?", "done": true})
+	ask("deleteComment", m{"id": said}, nil)
 	ask("orderPages", nil, m{"space": "mine", "dir": "Documents/House", "names": []string{"Garden"}})
 	ask("movePage", nil, m{"space": "mine", "path": "Documents/House/Garden.md", "title": "Vegetables"})
 	ask("trashPage", nil, in("Documents/House/Vegetables.md"))
@@ -334,6 +341,11 @@ func TestReference(t *testing.T) {
 	ask("linkFile", m{"token": k, "item": item, "path": "a.txt"}, nil)
 	ask("linkZip", m{"token": k}, nil)
 	ask("linkZip", m{"token": k, "item": item, "path": "a.txt"}, nil)
+	talk := token(ask("newShare", nil, m{"kind": "files", "items": []m{in("Documents/House.md")}, "title": "House", "comments": true}))
+	page := first(ask("openLink", m{"token": talk}, m{}), "items").(m)["item"]
+	ask("linkComment", m{"token": talk, "item": page}, m{"name": "Alex", "text": "Nice.", "quote": "the garden", "before": "See ", "after": " and", "spot": 4})
+	word := first(ask("linkComments", m{"token": talk, "item": page}, nil), "items").(m)["id"]
+	ask("linkUnsay", m{"token": talk, "id": word}, nil)
 	k = token(request)
 	ask("openLink", m{"token": k}, m{})
 	up = ask("linkBegin", m{"token": k}, m{"name": "beach.jpg", "size": 5, "from": "Alex"}).m["id"]

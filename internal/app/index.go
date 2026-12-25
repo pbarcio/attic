@@ -94,8 +94,8 @@ func (a *App) indexMove(key, from, to string) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, table := range []string{"files", "favorites", "opened", "pages", "page_order", "versions", "share_items"} {
-		if table != "versions" && table != "share_items" { // something the index still had in the new place
+	for _, table := range []string{"files", "favorites", "opened", "pages", "page_order", "versions", "share_items", "comments"} {
+		if !slices.Contains([]string{"versions", "share_items", "comments"}, table) { // something the index still had in the new place
 			if _, err := tx.Exec("DELETE FROM "+table+" WHERE space = ? AND "+below, key, to, to, to); err != nil {
 				return err
 			}

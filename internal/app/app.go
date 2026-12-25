@@ -48,7 +48,7 @@ type App struct {
 	roomMu  sync.Mutex
 	secret  []byte // for the cookies of share links
 	newsMu  sync.Mutex
-	newsOf  map[int64]*waiting
+	newsOf  map[string]*waiting
 	quiet   time.Duration
 	pageMu  sync.Mutex // one change of pages at a time
 	treeMu  sync.Mutex // something gets another place on the disk and in the index, or the index forgets something: one at a time
@@ -86,7 +86,7 @@ func New(cfg Config, web fs.FS) (*App, error) {
 		return nil, err
 	}
 	a := &App{cfg: cfg, db: d, disk: files, web: web, steps: newSteps(), limit: newLimiter(), now: time.Now, began: time.Now(), log: log.New(os.Stdout, "", log.LstdFlags)}
-	a.newsOf, a.quiet = map[int64]*waiting{}, time.Minute
+	a.newsOf, a.quiet = map[string]*waiting{}, time.Minute
 	a.unread, a.freshed = make(chan struct{}, 1), map[string]time.Time{}
 	a.jobs.all, a.jobs.turn, a.patience = map[string]*job{}, make(chan struct{}, jobsAtOnce), time.Second
 	a.davs.locks, a.davs.junk = map[string]webdav.LockSystem{}, map[string]*junk{}
