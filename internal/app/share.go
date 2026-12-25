@@ -113,7 +113,10 @@ func (c *call) shareNew() error {
 		}
 		tok = q.Name
 	}
-	var keys []spot
+	var keys []struct {
+		s *disk.Space
+		p string
+	}
 	dirSpace, dir := "", ""
 	switch q.Kind {
 	case shareFiles:
@@ -131,7 +134,10 @@ func (c *call) shareNew() error {
 			if _, err := s.Stat(p); err != nil {
 				return err
 			}
-			keys = append(keys, spot{s, p})
+			keys = append(keys, struct {
+				s *disk.Space
+				p string
+			}{s, p})
 		}
 		if q.Title == "" {
 			q.Title = path.Base(keys[0].p)
@@ -725,7 +731,7 @@ func (c *call) sharedZip() error {
 		if err != nil {
 			return err
 		}
-		return c.takenZip([]spot{{s, p}}, path.Base(p)+".zip")
+		return c.takenZip([]spot{{here{s}, p}}, path.Base(p)+".zip")
 	}
 	rows, err := c.a.db.Query("SELECT space, path FROM share_items WHERE share = ? ORDER BY id", c.sh.id)
 	if err != nil {
@@ -744,7 +750,7 @@ func (c *call) sharedZip() error {
 			return err
 		}
 		if _, err := s.Stat(p); err == nil {
-			spots = append(spots, spot{s, p})
+			spots = append(spots, spot{here{s}, p})
 		}
 	}
 	rows.Close()

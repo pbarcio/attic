@@ -4,6 +4,7 @@ package app
 import (
 	"errors"
 	"net"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
@@ -25,6 +26,8 @@ type Config struct {
 	OIDCSecret string
 	OIDCName   string
 	NoPasskeys bool
+	Servers    string         // from where servers can be opened: home, anywhere, off
+	Home       []netip.Prefix // what else counts as home
 }
 
 func env(name, otherwise string) string {
@@ -38,7 +41,10 @@ func env(name, otherwise string) string {
 func FromEnv() (Config, error) {
 	c := Config{Port: env("PORT", "8080"), SharePort: env("SHARE_PORT", ""), Ntfy: strings.TrimRight(env("NTFY_URL", "https://ntfy.sh"), "/"), Files: env("FILES_DIR", "/files"), Data: env("DATA_DIR", "/data"),
 		OIDCIssuer: env("OIDC_ISSUER", ""), OIDCID: env("OIDC_CLIENT_ID", ""), OIDCSecret: env("OIDC_CLIENT_SECRET", ""), OIDCName: env("OIDC_NAME", "Single sign-on"),
-		NoPasskeys: env("PASSKEYS", "on") == "off"}
+		NoPasskeys: env("PASSKEYS", "on") == "off", Servers: env("SERVERS", "home")}
+	if c.Servers != "home" && c.Servers != "anywhere" && c.Servers != "off" {
+		return c, errors.New("SERVERS is home, anywhere or off")
+	}
 	if f := env("OIDC_CLIENT_SECRET_FILE", ""); f != "" {
 		b, err := os.ReadFile(f)
 		if err != nil {
@@ -64,20 +70,72 @@ func FromEnv() (Config, error) {
 	if c.NoPasskeys && c.OIDCIssuer == "" {
 		return c, errors.New("PASSKEYS=off needs OIDC_ISSUER, or nobody can sign in")
 	}
-	for _, p := range strings.FieldsFunc(env("TRUSTED_PROXIES", ""), func(r rune) bool { return r == ',' || r == ' ' }) {
+	if c.Proxies, err = ranges("TRUSTED_PROXIES"); err != nil {
+		return c, err
+	}
+	c.Home, err = ranges("HOME_NETWORKS")
+	return c, err
+}
+
+func ranges(name string) (out []netip.Prefix, err error) {
+	for _, p := range strings.FieldsFunc(env(name, ""), func(r rune) bool { return r == ',' || r == ' ' }) {
 		if !strings.Contains(p, "/") {
 			if a, err := netip.ParseAddr(p); err == nil {
-				c.Proxies = append(c.Proxies, netip.PrefixFrom(a, a.BitLen()))
+				out = append(out, netip.PrefixFrom(a, a.BitLen()))
 				continue
 			}
 		}
 		n, err := netip.ParsePrefix(p)
 		if err != nil {
-			return c, errors.New("TRUSTED_PROXIES: " + p + " is not an address or a range")
+			return nil, errors.New(name + ": " + p + " is not an address or a range")
 		}
-		c.Proxies = append(c.Proxies, n)
+		out = append(out, n)
 	}
-	return c, nil
+	return out, nil
+}
+
+var vpn = netip.MustParsePrefix("100.64.0.0/10") // Tailscale and others
+
+// home says whether somebody asks from the house or over a VPN. Every address on the way has to be a private one, also those
+// a proxy only passes on: this is the one place where nobody is believed who says less than they could.
+func (c Config) home(r *http.Request) bool {
+	near := func(s string) bool {
+		s = strings.Trim(strings.TrimSpace(s), `"`)
+		if host, _, err := net.SplitHostPort(s); err == nil {
+			s = host
+		}
+		a, err := netip.ParseAddr(strings.Trim(s, "[]"))
+		if err != nil {
+			return false
+		}
+		a = a.Unmap()
+		for _, p := range c.Home {
+			if p.Contains(a) {
+				return true
+			}
+		}
+		return a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || vpn.Contains(a)
+	}
+	if !near(r.RemoteAddr) {
+		return false
+	}
+	for _, name := range []string{"X-Forwarded-For", "X-Real-Ip", "Cf-Connecting-Ip", "True-Client-Ip", "X-Client-Ip", "Fly-Client-Ip"} {
+		for _, v := range r.Header.Values(name) {
+			for one := range strings.SplitSeq(v, ",") {
+				if !near(one) {
+					return false
+				}
+			}
+		}
+	}
+	for _, v := range r.Header.Values("Forwarded") {
+		for one := range strings.FieldsFuncSeq(v, func(r rune) bool { return r == ',' || r == ';' }) {
+			if k, who, _ := strings.Cut(strings.TrimSpace(one), "="); strings.EqualFold(k, "for") && !near(who) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func address(name, example string) (*url.URL, error) {

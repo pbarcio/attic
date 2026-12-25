@@ -39,6 +39,7 @@ type Session struct {
 	Kind  string
 	Seen  int64
 	Fresh int64 // when they last showed that it is them
+	hash  string
 }
 
 const (
@@ -108,8 +109,8 @@ func (c *call) whoAsks() error {
 	if key == "" {
 		return nil
 	}
-	p, s := &Person{}, &Session{}
-	err := c.a.db.QueryRow("SELECT "+personRow+", s.id, s.kind, s.seen, s.fresh FROM sessions s JOIN people p ON p.id = s.person WHERE s.hash = ? AND s.kind = ?", hash(key), kind).
+	p, s := &Person{}, &Session{hash: hash(key)}
+	err := c.a.db.QueryRow("SELECT "+personRow+", s.id, s.kind, s.seen, s.fresh FROM sessions s JOIN people p ON p.id = s.person WHERE s.hash = ? AND s.kind = ?", s.hash, kind).
 		Scan(append(p.row(), &s.ID, &s.Kind, &s.Seen, &s.Fresh)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -179,7 +180,7 @@ func (c *call) signIn(p *Person) error {
 		return err
 	}
 	id, _ := res.LastInsertId()
-	c.p, c.s = p, &Session{ID: id, Kind: "web", Seen: now, Fresh: now}
+	c.p, c.s = p, &Session{ID: id, Kind: "web", Seen: now, Fresh: now, hash: hash(key)}
 	c.a.setCookie(c.w, "attic", key, sessionFor)
 	c.note("signin", "", "", name)
 	return nil

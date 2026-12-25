@@ -53,6 +53,12 @@ type App struct {
 	setupMu sync.Mutex
 	now     func() time.Time
 	log     *log.Logger
+
+	jobs     jobs
+	patience time.Duration // before something that broke off is tried again
+	lines    lines
+	opened   map[string]time.Time // which servers are open in which browsers; lines.mu guards it
+	vaultMu  sync.Mutex
 }
 
 // New opens the files and the database.
@@ -71,6 +77,8 @@ func New(cfg Config, web fs.FS) (*App, error) {
 	a := &App{cfg: cfg, db: d, disk: files, web: web, steps: newSteps(), limit: newLimiter(), now: time.Now, log: log.New(os.Stdout, "", log.LstdFlags)}
 	a.newsOf, a.quiet = map[int64]*waiting{}, time.Minute
 	a.unread, a.freshed = make(chan struct{}, 1), map[string]time.Time{}
+	a.jobs.all, a.jobs.turn, a.patience = map[string]*job{}, make(chan struct{}, jobsAtOnce), time.Second
+	a.lines.open, a.opened = map[int64]*held{}, map[string]time.Time{}
 	var secret string
 	if err := d.QueryRow("INSERT INTO settings (key, value) VALUES ('secret', ?) ON CONFLICT DO UPDATE SET value = value RETURNING value", token()).Scan(&secret); err != nil {
 		return nil, err
@@ -94,7 +102,7 @@ func New(cfg Config, web fs.FS) (*App, error) {
 }
 
 // Close ends it.
-func (a *App) Close() { a.db.Close() }
+func (a *App) Close() { a.jobs.end(); a.db.Close() }
 
 func (a *App) newSetupCode() {
 	code := words(16)

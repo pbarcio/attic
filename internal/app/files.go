@@ -315,13 +315,30 @@ func (c *call) zip() error {
 	}
 	spots := make([]spot, len(paths))
 	for i, p := range paths {
-		spots[i] = spot{s, p}
+		spots[i] = spot{here{s}, p}
 	}
 	return c.sendZip(spots, name)
 }
 
+// source is where the files of a ZIP come from.
+type source interface {
+	Stat(p string) (disk.Entry, error)
+	Walk(p string, each func(disk.Entry) error) error
+	Read(p string) (io.ReadCloser, disk.Entry, error)
+}
+
+type here struct{ *disk.Space }
+
+func (h here) Read(p string) (io.ReadCloser, disk.Entry, error) {
+	f, e, err := h.Space.Read(p)
+	if err != nil {
+		return nil, e, err
+	}
+	return f, e, nil
+}
+
 type spot struct {
-	s *disk.Space
+	s source
 	p string
 }
 

@@ -236,6 +236,18 @@ func (s *Space) Mkdir(dir, name string) (string, error) {
 	return p, nil
 }
 
+// MkdirFree makes a folder that isn't there yet: with a number behind its name if need be.
+func (s *Space) MkdirFree(dir, name string) (string, error) {
+	name, err := Name(name)
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := Join(dir, s.free(dir, name))
+	return p, s.root.Mkdir(p, 0o755)
+}
+
 // Folders makes all the folders of a path (for a folder that is uploaded as a whole).
 func (s *Space) Folders(p string) error {
 	if p == "" {

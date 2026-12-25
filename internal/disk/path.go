@@ -55,6 +55,9 @@ func Name(n string) (string, error) {
 	return n, nil
 }
 
+// Good says whether a name is one a file here could have.
+func Good(n string) bool { return checkName(n) == nil }
+
 func checkName(n string) error {
 	if n == "" || n == "." || n == ".." || len(n) > 255 || !utf8.ValidString(n) || strings.ContainsAny(n, "/\\") {
 		return ErrName

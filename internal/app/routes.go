@@ -68,6 +68,23 @@ var routes = []route{
 	{method: "PUT", path: "/api/page", who: person, body: 4 << 20, do: (*call).pageSave},
 	{method: "GET", path: "/api/inside", who: person, do: (*call).inside},
 
+	// what takes longer
+	{method: "GET", path: "/api/jobs", who: person, do: (*call).jobList},
+	{method: "DELETE", path: "/api/jobs/{id}", who: person, do: (*call).jobStop},
+
+	// other servers, to grab a file from
+	{method: "GET", path: "/api/servers", who: owner, do: (*call).serverList},
+	{method: "POST", path: "/api/servers", who: owner, fresh: true, do: (*call).serverNew},
+	{method: "PUT", path: "/api/servers/{id}", who: owner, fresh: true, do: far((*call).serverChange)},
+	{method: "DELETE", path: "/api/servers/{id}", who: owner, fresh: true, do: far((*call).serverDrop)},
+	{method: "POST", path: "/api/servers/{id}/key", who: owner, fresh: true, do: far((*call).serverKey)},
+	{method: "POST", path: "/api/servers/{id}/open", who: owner, fresh: true, do: far((*call).serverOpen)},
+	{method: "POST", path: "/api/servers/{id}/close", who: owner, do: far((*call).serverClose)},
+	{method: "GET", path: "/api/servers/{id}/files", who: owner, do: inside((*call).serverFiles)},
+	{method: "GET", path: "/api/servers/{id}/raw", who: owner, do: inside((*call).serverRaw)},
+	{method: "GET", path: "/api/servers/{id}/zip", who: owner, do: inside((*call).serverZip)},
+	{method: "POST", path: "/api/servers/{id}/copy", who: owner, body: 1 << 20, do: inside((*call).serverCopy)},
+
 	// share links, for whoever makes them
 	{method: "GET", path: "/api/shares", who: person, do: (*call).shareList},
 	{method: "POST", path: "/api/shares", who: person, body: 1 << 20, do: (*call).shareNew},

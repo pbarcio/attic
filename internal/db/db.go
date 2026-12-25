@@ -67,6 +67,14 @@ CREATE TABLE page_links (page INTEGER NOT NULL REFERENCES pages(id) ON DELETE CA
 CREATE INDEX page_links_path ON page_links (path);
 CREATE TABLE page_order (space TEXT NOT NULL, path TEXT NOT NULL, pos INTEGER NOT NULL, PRIMARY KEY (space, path)) WITHOUT ROWID;
 CREATE INDEX files_pages ON files (space, path) WHERE folder = 0 AND substr(folded, -3) = '.md';
+`, `
+CREATE TABLE servers (
+  id INTEGER PRIMARY KEY, person INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, name TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL, user TEXT NOT NULL,
+  dir TEXT NOT NULL DEFAULT '', public TEXT NOT NULL, key BLOB NOT NULL, known TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0);
+ALTER TABLE sessions ADD COLUMN scope TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN space TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN dir TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN expires INTEGER NOT NULL DEFAULT 0;
 `}
 
 // Open opens the file, and makes it if need be.
