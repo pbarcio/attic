@@ -1,0 +1,84 @@
+// Attic: your files, pages and share links on a server you run.
+package main
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"runtime/debug"
+	"syscall"
+	"time"
+
+	"github.com/pbarcio/attic/internal/app"
+)
+
+//go:embed web
+var web embed.FS
+
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "health" { // for Docker: is the one that is running all right?
+		c := http.Client{Timeout: 4 * time.Second}
+		r, err := c.Get("http://127.0.0.1:" + port() + "/api/health")
+		if err != nil || r.StatusCode != 200 {
+			os.Exit(1)
+		}
+		return
+	}
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(96 << 20) // collects garbage more eagerly from here on; not a hard limit
+	}
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(50)
+	}
+	cfg, err := app.FromEnv()
+	if err != nil {
+		log.Fatal(err)
+	}
+	pages, _ := fs.Sub(web, "web")
+	a, err := app.New(cfg, pages)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer a.Close()
+	if len(os.Args) > 2 && os.Args[1] == "recovery" { // for somebody who can't get in any more: attic recovery sam
+		code, err := a.NewRecovery(os.Args[2])
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("Sign in with this code. It works once:\n\n       ", code)
+		return
+	}
+	if len(os.Args) > 1 {
+		log.Fatal("attic, attic health, or attic recovery <name of the folder>")
+	}
+	stop := make(chan struct{})
+	go a.Work(stop)
+	srv := &http.Server{Addr: ":" + cfg.Port, Handler: a.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}
+	go func() {
+		sig := make(chan os.Signal, 1)
+		signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
+		<-sig
+		close(stop)
+		ctx, end := context.WithTimeout(context.Background(), 8*time.Second)
+		defer end()
+		srv.Shutdown(ctx)
+	}()
+	log.Printf("Attic %s: %s, port %s", app.Version, cfg.Public, cfg.Port)
+	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+}
+
+func port() string {
+	if p := os.Getenv("PORT"); p != "" {
+		return p
+	}
+	return "8080"
+}

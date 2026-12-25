@@ -1,0 +1,8 @@
+/attic
+/data/
+/files/
+*.db
+*.db-*
+.DS_Store
+.env
+design/out/*.html

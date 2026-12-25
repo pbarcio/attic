@@ -1,0 +1,200 @@
+package app
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"path"
+	"strings"
+	"time"
+
+	"github.com/pbarcio/attic/internal/disk"
+)
+
+// The door. Every address of the server is in one list (routes.go) with who may use it, and everything goes through
+// ServeHTTP below. There is no other way in: a test goes through the list and tries each one as somebody who may not.
+
+type who int
+
+const (
+	anyone who = iota // also people who are not signed in
+	person
+	owner
+)
+
+type route struct {
+	method, path string
+	who          who
+	fresh        bool  // asks for the passkey again if that was a while ago
+	body         int64 // largest body; 0 = the usual 64 KB
+	do           func(*call) error
+}
+
+// call is one question to the server.
+type call struct {
+	a    *App
+	w    http.ResponseWriter
+	r    *http.Request
+	p    *Person  // who is asking (nil: not signed in)
+	s    *Session // with what
+	ip   string
+	done bool // answered already
+}
+
+func (c *call) json(v any) error {
+	c.done = true
+	say(c.w, 200, v)
+	return nil
+}
+
+// read reads the question's body. What it doesn't know is refused: a typo shouldn't pass silently.
+func (c *call) read(v any) error {
+	if ct, _, _ := strings.Cut(c.r.Header.Get("Content-Type"), ";"); ct != "application/json" {
+		return no(415, "type")
+	}
+	d := json.NewDecoder(c.r.Body)
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		if _, ok := err.(*http.MaxBytesError); ok {
+			return err
+		}
+		return no(400, "question")
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return no(400, "question")
+	}
+	return nil
+}
+
+func (c *call) query(name string) string { return c.r.URL.Query().Get(name) }
+
+// space is one of the two folders somebody can name: their own and the one everybody shares. Nobody can name anybody
+// else's, there is no word for it.
+func (c *call) space(name string) (*disk.Space, error) {
+	switch name {
+	case "mine":
+		return c.a.disk.Space(c.p.Slug)
+	case "shared":
+		return c.a.disk.Space(Shared)
+	}
+	return nil, no(400, "space")
+}
+
+// where is a space and a checked path in it.
+func (c *call) where(space, p string) (*disk.Space, string, error) {
+	p, err := disk.Clean(p)
+	if err != nil {
+		return nil, "", err
+	}
+	s, err := c.space(space)
+	return s, p, err
+}
+
+// spaceName is the other way round: what the person asking calls a space.
+func (c *call) spaceName(key string) string {
+	if key == Shared {
+		return "shared"
+	}
+	return "mine"
+}
+
+// Shared is the name of the folder everybody shares. People's folders are in small letters, so nobody gets it by their name.
+const Shared = "Shared"
+
+// Handler is the whole server.
+func (a *App) Handler() http.Handler {
+	mux := http.NewServeMux()
+	for _, rt := range routes {
+		mux.Handle(rt.method+" "+rt.path, a.guard(rt))
+	}
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { say(w, 404, fail{Code: "gone"}) })
+	mux.HandleFunc("/", a.page)
+	cross := http.NewCrossOriginProtection()
+	cross.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { say(w, 403, fail{Code: "elsewhere"}) }))
+	return a.headers(cross.Handler(mux))
+}
+
+const pagePolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; media-src 'self'; connect-src 'self'; manifest-src 'self'; " +
+	"form-action 'self'; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+
+func (a *App) headers(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+		h.Set("Content-Security-Policy", pagePolicy)
+		h.Set("X-Robots-Tag", "noindex, nofollow")
+		if a.cfg.Public.Scheme == "https" {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			h.Set("Cache-Control", "no-store")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (a *App) guard(rt route) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c := &call{a: a, w: w, r: r, ip: a.cfg.clientIP(r.RemoteAddr, r.Header.Values("X-Forwarded-For"))}
+		max := rt.body
+		if max == 0 {
+			max = 64 << 10
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, max)
+		err := func() error {
+			if err := c.whoAsks(); err != nil {
+				return err
+			}
+			if rt.who != anyone && c.p == nil {
+				return no(401, "signin")
+			}
+			if rt.who == owner && c.p.Role != "owner" {
+				return no(403, "owner")
+			}
+			if rt.fresh && a.now().Sub(time.Unix(c.s.Fresh, 0)) > freshFor {
+				return no(403, "confirm")
+			}
+			return rt.do(c)
+		}()
+		if err != nil {
+			f := a.asFail(r, err)
+			if c.done { // half an answer is out: break it off, so nobody takes it for a whole one
+				panic(http.ErrAbortHandler)
+			}
+			say(w, f.Status, f)
+		} else if !c.done {
+			say(w, 200, struct{}{})
+		}
+	})
+}
+
+// page is the website itself: a handful of files that are inside the program.
+func (a *App) page(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "GET" && r.Method != "HEAD" {
+		http.Error(w, "There is nothing here.", 405)
+		return
+	}
+	p := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+	if p == "" {
+		p = "index.html"
+	}
+	if f, err := a.web.Open(p); err == nil {
+		st, err := f.Stat()
+		f.Close()
+		if err == nil && !st.IsDir() {
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("ETag", `"`+hash(Version + p)[:16]+`"`)
+			if Version == "dev" {
+				w.Header().Del("ETag")
+			}
+			http.ServeFileFS(w, r, a.web, p)
+			return
+		}
+	}
+	http.Error(w, "There is nothing here.", 404)
+}

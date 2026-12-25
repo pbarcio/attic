@@ -1,0 +1,15 @@
+// One page with the pictures and the plan: node page.mjs PLAN.md [more.md] > index.html
+import { readFileSync } from 'node:fs';
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const inl=s=>esc(s).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/(^|[\s(])\*([^*]+)\*/g,'$1<i>$2</i>');
+const L=process.argv.slice(2).map(f=>readFileSync(f,'utf8')).join('\n\n').split('\n'); let h='',list='',item='',para=[],rows=[];
+const fp=()=>{if(para.length){h+=`<p>${inl(para.join(' '))}</p>`;para=[]}}, fi=()=>{if(item){h+=`<li>${inl(item)}</li>`;item=''}}, fl=()=>{fi();if(list){h+=`</${list}>`;list=''}};
+const ft=()=>{if(rows.length){const c=r=>r.slice(1,-1).split('|').map(x=>inl(x.trim()));const [a,,...b]=rows;h+='<div class="tw"><table>'+(c(a).some(Boolean)?`<tr>${c(a).map(x=>`<th>${x}</th>`).join('')}</tr>`:'')+b.map(r=>`<tr>${c(r).map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')+'</table></div>';rows=[]}};
+for(const l of [...L,'']){let m;
+ if(l.startsWith('|')){fp();fl();rows.push(l.trim());continue} ft();
+ if(m=l.match(/^(#+) (.*)/)){fp();fl();h+=`<h${m[1].length}>${inl(m[2])}</h${m[1].length}>`}
+ else if(m=l.match(/^\s*(-|\d+\.) (.*)/)){fp();const t=m[1]==='-'?'ul':'ol';if(list!==t){fl();list=t;h+=`<${t}>`}fi();item=m[2]}
+ else if(!l.trim()){fp();fl()} else if(list&&/^\s/.test(l)) item+=' '+l.trim(); else {fl();para.push(l.trim())}}
+const P=[['1-home','Home'],['2-share','Sharing a file'],['3-document','Documents, in dark'],['4-server','Grabbing a file from a server over SFTP'],['5-public','What somebody sees who gets a link'],['6-iphone','The iPhone app']];
+console.log(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Attic</title><style>
+@font-face{font-family:J;font-weight:200 800;src:url(plus-jakarta-sans-latin-wght-normal.woff2)}*{box-sizing:border-box}body{margin:0;background:#f5f6fa;color:#141a29;font:16px/1.6 J,system-ui,sans-serif}main{max-width:1080px;margin:0 auto;padding:28px 18px 80px}header{display:flex;gap:16px;align-items:center;font-size:34px;font-weight:800;color:#4338ca}header img{width:60px}h1,h2,h3{letter-spacing:-.02em;line-height:1.25}h2{margin:44px 0 10px}figure{margin:26px 0}figure img{display:block;width:100%;border:1px solid #dde2ec;border-radius:16px}figcaption{margin:0 0 8px;font-weight:700}.plan{max-width:780px;margin:60px auto 0}code{padding:2px 6px;border-radius:6px;background:#e6eaf2;font-size:.88em;overflow-wrap:anywhere}.tw{overflow-x:auto}table{border-collapse:collapse;width:100%}td,th{padding:9px 12px;border:1px solid #dde2ec;text-align:left;vertical-align:top;background:#fff}li{margin:5px 0}a{color:#4338ca}</style><main><header><img src="logo.svg" alt="">Attic</header><p><a href="#plan">Go to the plan</a> · tap a picture to see it large</p>${P.map(([f,t])=>`<figure><figcaption>${t}</figcaption><a href="${f}.png"><img src="${f}.png" alt="${t}"></a></figure>`).join('')}<div class="plan" id="plan">${h}</div></main></html>`);

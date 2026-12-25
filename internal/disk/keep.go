@@ -1,0 +1,253 @@
+package disk
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"regexp"
+	"time"
+)
+
+// What Attic keeps in its hidden folder: uploads that are not done, old versions, the trash. Each has a random name; what
+// it was is in the database.
+
+func newID() string { b := make([]byte, 12); rand.Read(b); return hex.EncodeToString(b) }
+
+var idShape = regexp.MustCompile(`^[0-9a-f]{24}$`)
+
+// NewID makes a name for something in the hidden folder.
+func NewID() string { return newID() }
+
+func kept(kind, id string) (string, error) {
+	if !idShape.MatchString(id) {
+		return "", ErrName
+	}
+	return Hidden + "/" + kind + "/" + id, nil
+}
+
+// ErrOffset: a piece of an upload that doesn't go on where the last one ended.
+var ErrOffset = errors.New("offset")
+
+// UploadStart makes the empty file an upload is collected in.
+func (s *Space) UploadStart(id string) error {
+	p, err := kept("uploads", id)
+	if err != nil {
+		return err
+	}
+	f, err := s.root.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+// UploadAt is how much of an upload has arrived.
+func (s *Space) UploadAt(id string) (int64, error) {
+	p, err := kept("uploads", id)
+	if err != nil {
+		return 0, err
+	}
+	st, err := s.root.Lstat(p)
+	if err != nil {
+		return 0, err
+	}
+	return st.Size(), nil
+}
+
+// UploadWrite adds a piece at the end. check is called when all of it is there; if it isn't as it should be, or the
+// connection broke, the file is as long as before and the piece can come again.
+func (s *Space) UploadWrite(id string, at, max int64, r io.Reader, check func() error) (int64, error) {
+	p, err := kept("uploads", id)
+	if err != nil {
+		return 0, err
+	}
+	f, err := s.root.OpenFile(p, os.O_WRONLY, 0)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	if st.Size() != at {
+		return st.Size(), ErrOffset
+	}
+	if _, err := f.Seek(at, io.SeekStart); err != nil {
+		return at, err
+	}
+	n, err := io.Copy(f, io.LimitReader(r, max-at+1))
+	if err == nil && at+n > max {
+		err = fs.ErrInvalid // more than was announced
+	}
+	if err == nil {
+		err = check()
+	}
+	if err != nil {
+		if terr := f.Truncate(at); terr != nil {
+			return at, terr
+		}
+		return at, err
+	}
+	return at + n, nil
+}
+
+// How something new gets along with something of the same name.
+const (
+	KeepBoth = "both"    // the new one gets a free name
+	Replace  = "replace" // the old one becomes a version
+	Ask      = "ask"     // neither: say so
+)
+
+// Finish puts an upload that is complete into its place. It returns the path, and the id of the version the old file became ("" if there was none).
+func (s *Space) Finish(id, dir, name, how string, mtime time.Time) (string, string, error) {
+	p, err := kept("uploads", id)
+	if err != nil {
+		return "", "", err
+	}
+	// all of it is on the disk before the old one goes
+	f, err := s.root.OpenFile(p, os.O_WRONLY, 0)
+	if err != nil {
+		return "", "", err
+	}
+	err = f.Sync()
+	f.Close()
+	if err != nil {
+		return "", "", err
+	}
+	if !mtime.IsZero() {
+		if err := s.root.Chtimes(p, mtime, mtime); err != nil {
+			return "", "", err
+		}
+	}
+	return s.place(p, dir, name, how)
+}
+
+func (s *Space) place(from, dir, name, how string) (string, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.root.MkdirAll(or(dir), 0o755); err != nil {
+		return "", "", err
+	}
+	to, version := Join(dir, name), ""
+	if old, err := s.root.Lstat(to); err == nil {
+		switch {
+		case how == KeepBoth, how == Replace && !old.Mode().IsRegular():
+			to = Join(dir, s.free(dir, name))
+		case how == Replace:
+			version = newID()
+			v, _ := kept("versions", version)
+			if err := s.root.Rename(to, v); err != nil {
+				return "", "", err
+			}
+		default:
+			return "", "", ErrExists
+		}
+	}
+	if err := s.root.Rename(from, to); err != nil {
+		if version != "" { // put the old one back
+			v, _ := kept("versions", version)
+			s.root.Rename(v, to)
+		}
+		return "", "", err
+	}
+	return to, version, nil
+}
+
+// UploadDrop forgets an upload.
+func (s *Space) UploadDrop(id string) error { return s.drop("uploads", id) }
+
+func (s *Space) drop(kind, id string) error {
+	p, err := kept(kind, id)
+	if err != nil {
+		return err
+	}
+	if err := s.root.RemoveAll(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// VersionRead opens an old version.
+func (s *Space) VersionRead(id string) (*os.File, error) {
+	p, err := kept("versions", id)
+	if err != nil {
+		return nil, err
+	}
+	return s.root.Open(p)
+}
+
+// VersionRestore puts an old version back. What is there now becomes a version itself, so nothing is lost.
+func (s *Space) VersionRestore(id, at string) (string, string, error) {
+	p, err := kept("versions", id)
+	if err != nil {
+		return "", "", err
+	}
+	if _, err := s.root.Lstat(p); err != nil {
+		return "", "", err
+	}
+	name := at
+	if d := Dir(at); d != "" {
+		name = at[len(d)+1:]
+	}
+	return s.place(p, Dir(at), name, Replace)
+}
+
+// VersionDrop deletes an old version for good.
+func (s *Space) VersionDrop(id string) error { return s.drop("versions", id) }
+
+// Trash moves something into the trash.
+func (s *Space) Trash(p string) (string, Entry, error) {
+	if p == "" {
+		return "", Entry{}, ErrInside
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, err := s.Stat(p)
+	if err != nil {
+		return "", e, err
+	}
+	id := newID()
+	to, _ := kept("trash", id)
+	return id, e, s.root.Rename(p, to)
+}
+
+// Untrash puts something back where it was, under a free name if that one is taken, with the folders it needs.
+func (s *Space) Untrash(id, at string) (string, error) {
+	p, err := kept("trash", id)
+	if err != nil {
+		return "", err
+	}
+	if _, err := s.root.Lstat(p); err != nil {
+		return "", err
+	}
+	dir, name := Dir(at), at
+	if dir != "" {
+		name = at[len(dir)+1:]
+	}
+	to, _, err := s.place(p, dir, name, KeepBoth)
+	return to, err
+}
+
+// TrashDrop deletes something in the trash for good.
+func (s *Space) TrashDrop(id string) error { return s.drop("trash", id) }
+
+// Leftovers are the names in one of the hidden folders, to find what the database knows nothing about.
+func (s *Space) Leftovers(kind string) ([]Entry, error) {
+	f, err := s.root.Open(Hidden + "/" + kind)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	list, err := f.ReadDir(-1)
+	var out []Entry
+	for _, e := range list {
+		if info, err := e.Info(); err == nil {
+			out = append(out, entry("", info))
+		}
+	}
+	return out, err
+}

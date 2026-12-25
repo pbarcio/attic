@@ -1,0 +1,650 @@
+package app
+
+import (
+	"archive/zip"
+	"encoding/hex"
+	"errors"
+	"io"
+	"io/fs"
+	"mime"
+	"net/http"
+	"net/url"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/pbarcio/attic/internal/disk"
+)
+
+// item is one file or folder, as the website gets it.
+type item struct {
+	Space  string `json:"space"`
+	Path   string `json:"path"`
+	Name   string `json:"name"`
+	Folder bool   `json:"folder,omitempty"`
+	Size   int64  `json:"size"`
+	Time   int64  `json:"time"`
+	Star   bool   `json:"star,omitempty"`
+	At     int64  `json:"at,omitempty"`
+	Old    int    `json:"versions,omitempty"`
+}
+
+type place struct{ Space, Path string }
+
+func (c *call) list() error {
+	s, p, err := c.where(c.query("space"), c.query("path"))
+	if err != nil {
+		return err
+	}
+	list, err := s.List(p)
+	if err != nil {
+		return err
+	}
+	if err := c.a.indexFolder(s.Key, p, list); err != nil {
+		return err
+	}
+	stars, err := c.marks("SELECT path, 1 FROM favorites WHERE person = ? AND space = ?", c.p.ID, s.Key)
+	if err != nil {
+		return err
+	}
+	old, err := c.marks("SELECT path, count(*) FROM versions WHERE space = ? AND path > ? AND path < ? GROUP BY path", s.Key, disk.Join(p, "")+"", disk.Join(p, "\U0010FFFF"))
+	if err != nil {
+		return err
+	}
+	out := make([]item, 0, len(list))
+	for _, e := range list {
+		out = append(out, item{Space: c.query("space"), Path: e.Path, Name: e.Name, Folder: e.Dir, Size: e.Size, Time: e.Time.Unix(), Star: stars[e.Path] > 0, Old: old[e.Path]})
+	}
+	return c.json(map[string]any{"items": out})
+}
+
+func (c *call) marks(q string, args ...any) (map[string]int, error) {
+	rows, err := c.a.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var p string
+		var n int
+		if err := rows.Scan(&p, &n); err != nil {
+			return nil, err
+		}
+		out[p] = n
+	}
+	return out, rows.Err()
+}
+
+func (c *call) folderNew() error {
+	var q struct{ Space, Path, Name string }
+	if err := c.read(&q); err != nil {
+		return err
+	}
+	s, p, err := c.where(q.Space, q.Path)
+	if err != nil {
+		return err
+	}
+	to, err := s.Mkdir(p, q.Name)
+	if err != nil {
+		return err
+	}
+	e, err := s.Stat(to)
+	if err != nil {
+		return err
+	}
+	c.note("folder", s.Key, to, "")
+	if err := c.a.indexPut(c.a.db, s.Key, e, 0); err != nil {
+		return err
+	}
+	return c.json(map[string]any{"path": to})
+}
+
+// move gives things another place; with a name, one thing another name.
+func (c *call) move() error {
+	var q struct {
+		Items []place
+		To    place
+		Name  string
+	}
+	if err := c.read(&q); err != nil {
+		return err
+	}
+	if len(q.Items) == 0 || len(q.Items) > 1000 || (q.Name != "" && len(q.Items) != 1) {
+		return no(400, "question")
+	}
+	to, dir, err := c.where(q.To.Space, q.To.Path)
+	if err != nil {
+		return err
+	}
+	var paths []string
+	for _, i := range q.Items {
+		s, p, err := c.where(i.Space, i.Path)
+		if err != nil {
+			return err
+		}
+		name := q.Name
+		if name == "" {
+			name = path.Base(p)
+		}
+		var at string
+		if s == to {
+			if at, err = s.Move(p, dir, name, q.Name == ""); err != nil {
+				return err
+			}
+			if err := c.a.indexMove(s.Key, p, at); err != nil {
+				return err
+			}
+		} else { // into the other space: a copy, and the old one goes into the trash once all of it has arrived
+			if at, err = s.Copy(p, to, dir, func(n int64) error { return c.room(to, n) }); err != nil {
+				return err
+			}
+			if err := c.a.indexTree(to, at); err != nil {
+				return err
+			}
+			if err := c.throwAway(s, p); err != nil {
+				return err
+			}
+		}
+		c.note("move", to.Key, at, p)
+		paths = append(paths, at)
+	}
+	return c.json(map[string]any{"paths": paths})
+}
+
+func (c *call) copy() error {
+	var q struct {
+		Items []place
+		To    place
+	}
+	if err := c.read(&q); err != nil {
+		return err
+	}
+	if len(q.Items) == 0 || len(q.Items) > 1000 {
+		return no(400, "question")
+	}
+	to, dir, err := c.where(q.To.Space, q.To.Path)
+	if err != nil {
+		return err
+	}
+	var paths []string
+	for _, i := range q.Items {
+		s, p, err := c.where(i.Space, i.Path)
+		if err != nil {
+			return err
+		}
+		at, err := s.Copy(p, to, dir, func(n int64) error { return c.room(to, n) })
+		if err != nil {
+			return err
+		}
+		if err := c.a.indexTree(to, at); err != nil {
+			return err
+		}
+		c.note("copy", to.Key, at, p)
+		paths = append(paths, at)
+	}
+	return c.json(map[string]any{"paths": paths})
+}
+
+// ---- looking at files and taking them along
+
+// shown are the kinds of files a browser may open by itself. Everything else, web pages and SVG pictures above all, is only
+// ever a download: it could be a program that runs as whoever looks at it.
+var shown = map[string]string{
+	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif", ".bmp": "image/bmp",
+	".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
+	".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "audio/ogg", ".opus": "audio/ogg", ".wav": "audio/wav", ".flac": "audio/flac",
+	".pdf": "application/pdf",
+}
+
+const (
+	filePolicy = "default-src 'none'; sandbox; frame-ancestors 'none'"
+	pdfPolicy  = "default-src 'none'; object-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'" // a sandbox would keep the browser's own PDF viewer out
+)
+
+func sendHeaders(h http.Header, name string, download, asText bool) {
+	h.Set("Content-Security-Policy", filePolicy)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cache-Control", "private, no-cache")
+	kind := shown[strings.ToLower(path.Ext(name))]
+	how := "inline"
+	switch {
+	case download || (kind == "" && !asText):
+		kind, how = "application/octet-stream", "attachment"
+	case asText:
+		kind = "text/plain; charset=utf-8"
+	case kind == "application/pdf":
+		h.Set("Content-Security-Policy", pdfPolicy)
+	}
+	h.Set("Content-Type", kind)
+	h.Set("Content-Disposition", disposition(how, name))
+}
+
+func disposition(how, name string) string {
+	if v := mime.FormatMediaType(how, map[string]string{"filename": name}); v != "" {
+		return v
+	}
+	return how + "; filename*=UTF-8''" + url.PathEscape(name)
+}
+
+func (c *call) raw() error {
+	s, p, err := c.where(c.query("space"), c.query("path"))
+	if err != nil {
+		return err
+	}
+	f, e, err := s.Read(p)
+	if err != nil {
+		if errors.Is(err, fs.ErrInvalid) {
+			return no(400, "folder")
+		}
+		return err
+	}
+	defer f.Close()
+	sendHeaders(c.w.Header(), e.Name, c.query("download") != "", c.query("text") != "")
+	c.done = true
+	http.ServeContent(c.w, c.r, "", e.Time, f)
+	return nil
+}
+
+func (c *call) thumb() error {
+	s, p, err := c.where(c.query("space"), c.query("path"))
+	if err != nil {
+		return err
+	}
+	size := 480
+	if c.query("large") != "" {
+		size = 2048
+	}
+	return c.sendThumb(s, p, size)
+}
+
+func (c *call) sendThumb(s *disk.Space, p string, size int) error {
+	f, e, err := s.Read(p)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	pic, err := c.a.thumbs.get(c.r.Context(), f, s.Key, e, size)
+	if err != nil {
+		return err
+	}
+	defer pic.Close()
+	h := c.w.Header()
+	h.Set("Content-Type", "image/webp")
+	h.Set("Content-Security-Policy", filePolicy)
+	h.Set("Cache-Control", "private, max-age=604800")
+	c.done = true
+	http.ServeContent(c.w, c.r, "", e.Time, pic)
+	return nil
+}
+
+// zip sends several things, or a folder, as one file that is made while it is sent.
+func (c *call) zip() error {
+	paths := c.r.URL.Query()["path"]
+	if len(paths) == 0 || len(paths) > 1000 {
+		return no(400, "question")
+	}
+	s, _, err := c.where(c.query("space"), "")
+	if err != nil {
+		return err
+	}
+	for i, p := range paths {
+		if paths[i], err = disk.Clean(p); err != nil {
+			return err
+		}
+		if _, err := s.Stat(paths[i]); err != nil {
+			return err
+		}
+	}
+	name := "Attic.zip"
+	if len(paths) == 1 && paths[0] != "" {
+		name = path.Base(paths[0]) + ".zip"
+	}
+	return c.sendZip(s, paths, name)
+}
+
+func (c *call) sendZip(s *disk.Space, paths []string, name string) error {
+	c.w.Header().Set("Content-Type", "application/zip")
+	c.w.Header().Set("Content-Disposition", disposition("attachment", name))
+	c.done = true
+	z := zip.NewWriter(c.w)
+	for _, p := range paths {
+		e, err := s.Stat(p)
+		if err != nil {
+			return err
+		}
+		cut := len(disk.Join(disk.Dir(p), ""))
+		add := func(e disk.Entry) error {
+			if err := c.r.Context().Err(); err != nil {
+				return err
+			}
+			// stored as it is: photos, films and PDFs don't get any smaller, and it costs nothing
+			h := &zip.FileHeader{Name: e.Path[cut:], Modified: e.Time, Method: zip.Store}
+			if e.Dir {
+				h.Name += "/"
+				_, err := z.CreateHeader(h)
+				return err
+			}
+			f, _, err := s.Read(e.Path)
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			w, err := z.CreateHeader(h)
+			if err != nil {
+				return err
+			}
+			_, err = io.Copy(w, f)
+			return err
+		}
+		if p != "" {
+			if err := add(e); err != nil {
+				return err
+			}
+		}
+		if e.Dir {
+			if err := s.Walk(p, add); err != nil {
+				return err
+			}
+		}
+	}
+	return z.Close()
+}
+
+// ---- finding things again
+
+const itemRow = "f.space, f.path, f.name, f.folder, f.size, f.mtime"
+
+func (c *call) items(q string, args ...any) error {
+	rows, err := c.a.db.Query(q, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	out := []item{}
+	for rows.Next() {
+		var i item
+		if err := rows.Scan(&i.Space, &i.Path, &i.Name, &i.Folder, &i.Size, &i.Time, &i.At, &i.Star); err != nil {
+			return err
+		}
+		i.Space = c.spaceName(i.Space)
+		out = append(out, i)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return c.json(map[string]any{"items": out})
+}
+
+const starred = "EXISTS (SELECT 1 FROM favorites v WHERE v.person = ? AND v.space = f.space AND v.path = f.path)"
+
+func (c *call) search() error {
+	words := strings.Fields(fold(c.query("q")))
+	if len(words) == 0 || len(words) > 10 {
+		return no(400, "question")
+	}
+	q, args := "SELECT "+itemRow+", f.added, "+starred+" FROM files f WHERE f.space IN (?, ?)", []any{c.p.ID, c.p.Slug, Shared}
+	for _, w := range words {
+		q += ` AND f.folded LIKE ? ESCAPE '\'`
+		args = append(args, "%"+strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(w)+"%")
+	}
+	return c.items(q+" ORDER BY f.folded LIKE ? DESC, f.folder DESC, f.mtime DESC LIMIT 200", append(args, words[0]+"%")...)
+}
+
+func (c *call) recent() error {
+	return c.items("SELECT "+itemRow+", f.added, "+starred+" FROM files f WHERE f.space IN (?, ?) AND f.folder = 0 ORDER BY f.added DESC, f.mtime DESC LIMIT 60", c.p.ID, c.p.Slug, Shared)
+}
+
+func (c *call) openedList() error {
+	return c.items("SELECT "+itemRow+", o.at, "+starred+" FROM opened o JOIN files f ON f.space = o.space AND f.path = o.path WHERE o.person = ? AND o.space IN (?, ?) ORDER BY o.at DESC LIMIT 8", c.p.ID, c.p.ID, c.p.Slug, Shared)
+}
+
+func (c *call) favorites() error {
+	return c.items("SELECT "+itemRow+", f.added, 1 FROM favorites v JOIN files f ON f.space = v.space AND f.path = v.path WHERE v.person = ? AND v.space IN (?, ?) ORDER BY f.folder DESC, f.folded", c.p.ID, c.p.Slug, Shared)
+}
+
+func (c *call) star() error {
+	var q struct {
+		Space, Path string
+		On          bool
+	}
+	if err := c.read(&q); err != nil {
+		return err
+	}
+	s, p, err := c.where(q.Space, q.Path)
+	if err != nil {
+		return err
+	}
+	if !q.On {
+		_, err = c.a.db.Exec("DELETE FROM favorites WHERE person = ? AND space = ? AND path = ?", c.p.ID, s.Key, p)
+		return err
+	}
+	if _, err := s.Stat(p); err != nil {
+		return err
+	}
+	_, err = c.a.db.Exec("INSERT OR IGNORE INTO favorites (person, space, path) VALUES (?, ?, ?)", c.p.ID, s.Key, p)
+	return err
+}
+
+func (c *call) openedNote() error {
+	var q place
+	if err := c.read(&q); err != nil {
+		return err
+	}
+	s, p, err := c.where(q.Space, q.Path)
+	if err != nil {
+		return err
+	}
+	if e, err := s.Stat(p); err != nil {
+		return err
+	} else if e.Dir {
+		return nil
+	}
+	_, err = c.a.db.Exec("INSERT INTO opened (person, space, path, at) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET at = excluded.at", c.p.ID, s.Key, p, c.a.now().Unix())
+	return err
+}
+
+// ---- uploads: announced, sent in pieces, put into place
+
+// Piece is the largest piece. Proxies in front of Attic may refuse more than 100 MB at once.
+const Piece = 16 << 20
+
+func (c *call) uploadNew() error {
+	var q struct {
+		Space, Path, Folder, Name, How string
+		Size, Time                     int64
+	}
+	if err := c.read(&q); err != nil {
+		return err
+	}
+	if q.How == "" {
+		q.How = disk.Ask
+	}
+	if q.Size < 0 || (q.How != disk.Ask && q.How != disk.Replace && q.How != disk.KeepBoth) {
+		return no(400, "question")
+	}
+	s, dir, err := c.where(q.Space, q.Path)
+	if err != nil {
+		return err
+	}
+	name, err := disk.Name(q.Name)
+	if err != nil {
+		return err
+	}
+	if q.Folder != "" { // part of a folder that is sent as a whole
+		if dir, err = disk.Clean(disk.Join(dir, strings.Trim(q.Folder, "/"))); err != nil {
+			return err
+		}
+	} else if e, err := s.Stat(dir); err != nil {
+		return err
+	} else if !e.Dir {
+		return no(404, "gone")
+	}
+	if e, err := s.Stat(disk.Join(dir, name)); err == nil && q.How == disk.Ask {
+		return fail{Status: 409, Code: "exists", Params: map[string]any{"name": name, "size": e.Size, "time": e.Time.Unix(), "folder": e.Dir}}
+	}
+	now := c.a.now().Unix()
+	// the same file again, and it wasn't done: go on where it stopped
+	var id string
+	if c.a.db.QueryRow("SELECT id FROM uploads WHERE person = ? AND space = ? AND dir = ? AND name = ? AND size = ? AND mtime = ? ORDER BY touched DESC LIMIT 1", c.p.ID, s.Key, dir, name, q.Size, q.Time).Scan(&id) == nil {
+		if at, err := s.UploadAt(id); err == nil {
+			if _, err := c.a.db.Exec("UPDATE uploads SET how = ?, touched = ? WHERE id = ?", q.How, now, id); err != nil {
+				return err
+			}
+			return c.json(map[string]any{"id": id, "at": at, "piece": Piece})
+		}
+		c.a.db.Exec("DELETE FROM uploads WHERE id = ?", id)
+	}
+	if err := c.room(s, q.Size); err != nil {
+		return err
+	}
+	id = disk.NewID()
+	if err := s.UploadStart(id); err != nil {
+		return err
+	}
+	if _, err := c.a.db.Exec("INSERT INTO uploads (id, person, space, dir, name, size, mtime, how, created, touched) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", id, c.p.ID, s.Key, dir, name, q.Size, q.Time, q.How, now, now); err != nil {
+		s.UploadDrop(id)
+		return err
+	}
+	return c.json(map[string]any{"id": id, "at": 0, "piece": Piece})
+}
+
+type upload struct {
+	id, key, dir, name, how string
+	size, mtime             int64
+}
+
+// upload finds an upload, if it is of whoever asks.
+func (c *call) upload() (upload, *disk.Space, error) {
+	u := upload{id: c.r.PathValue("id")}
+	if err := c.a.db.QueryRow("SELECT space, dir, name, how, size, mtime FROM uploads WHERE id = ? AND person = ?", u.id, c.p.ID).Scan(&u.key, &u.dir, &u.name, &u.how, &u.size, &u.mtime); err != nil {
+		return u, nil, err
+	}
+	s, err := c.a.disk.Space(u.key)
+	return u, s, err
+}
+
+func (c *call) uploadPiece() error {
+	u, s, err := c.upload()
+	if err != nil {
+		return err
+	}
+	at, err := strconv.ParseInt(c.query("at"), 10, 64)
+	if err != nil || at < 0 {
+		return no(400, "question")
+	}
+	if !c.a.busy.take(u.id) { // two pieces of the same file at once would be mixed up
+		return no(409, "busy")
+	}
+	defer c.a.busy.give(u.id)
+	http.NewResponseController(c.w).SetReadDeadline(time.Now().Add(10 * time.Minute))
+	sum := newSum()
+	said, _ := hex.DecodeString(c.r.Header.Get("X-Piece-Sha256"))
+	now, err := s.UploadWrite(u.id, at, u.size, io.TeeReader(c.r.Body, sum), func() error {
+		if len(said) > 0 && !equal(sum.Sum(nil), said) {
+			return no(400, "broken")
+		}
+		return nil
+	})
+	if errors.Is(err, disk.ErrOffset) {
+		return fail{Status: 409, Code: "offset", Params: map[string]any{"at": now}}
+	} else if errors.Is(err, fs.ErrInvalid) {
+		return no(400, "size")
+	} else if err != nil {
+		return err
+	}
+	c.a.db.Exec("UPDATE uploads SET touched = ? WHERE id = ?", c.a.now().Unix(), u.id)
+	return c.json(map[string]any{"at": now})
+}
+
+func (c *call) uploadAt() error {
+	u, s, err := c.upload()
+	if err != nil {
+		return err
+	}
+	at, err := s.UploadAt(u.id)
+	if err != nil {
+		return err
+	}
+	return c.json(map[string]any{"at": at, "size": u.size, "piece": Piece})
+}
+
+func (c *call) uploadDone() error {
+	u, s, err := c.upload()
+	if err != nil {
+		return err
+	}
+	if !c.a.busy.take(u.id) {
+		return no(409, "busy")
+	}
+	defer c.a.busy.give(u.id)
+	if at, err := s.UploadAt(u.id); err != nil {
+		return err
+	} else if at != u.size {
+		return fail{Status: 409, Code: "offset", Params: map[string]any{"at": at}}
+	}
+	var mtime time.Time
+	if u.mtime > 0 {
+		mtime = time.Unix(u.mtime, 0)
+	}
+	to, err := c.a.finish(s, u.id, u.dir, u.name, u.how, mtime, c.p.Name)
+	if err != nil {
+		return err
+	}
+	if _, err := c.a.db.Exec("DELETE FROM uploads WHERE id = ?", u.id); err != nil {
+		return err
+	}
+	c.note("upload", s.Key, to, "")
+	return c.json(map[string]any{"path": to})
+}
+
+// finish puts an upload into place and writes down what that did.
+func (a *App) finish(s *disk.Space, id, dir, name, how string, mtime time.Time, by string) (string, error) {
+	before, _ := s.Stat(disk.Join(dir, name))
+	to, version, err := s.Finish(id, dir, name, how, mtime)
+	if err != nil {
+		return "", err
+	}
+	if version != "" {
+		if err := a.versionNote(version, s.Key, to, before, by); err != nil {
+			return "", err
+		}
+	}
+	return to, a.placed(s, to)
+}
+
+// placed tells the index about a new file, with the folders that may have come along.
+func (a *App) placed(s *disk.Space, p string) error {
+	for ; p != ""; p = disk.Dir(p) {
+		e, err := s.Stat(p)
+		if err != nil {
+			return err
+		}
+		if err := a.indexPut(a.db, s.Key, e, 0); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *App) versionNote(id, key, p string, e disk.Entry, by string) error {
+	_, err := a.db.Exec("INSERT INTO versions (id, space, path, size, mtime, created, by) VALUES (?, ?, ?, ?, ?, ?, ?)", id, key, p, e.Size, e.Time.Unix(), a.now().Unix(), by)
+	return err
+}
+
+func (c *call) uploadDrop() error {
+	u, s, err := c.upload()
+	if err != nil {
+		return err
+	}
+	if !c.a.busy.take(u.id) {
+		return no(409, "busy")
+	}
+	defer c.a.busy.give(u.id)
+	if err := s.UploadDrop(u.id); err != nil {
+		return err
+	}
+	_, err = c.a.db.Exec("DELETE FROM uploads WHERE id = ?", u.id)
+	return err
+}

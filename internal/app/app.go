@@ -1,0 +1,166 @@
+package app
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/go-webauthn/webauthn/webauthn"
+
+	"github.com/pbarcio/attic/internal/db"
+	"github.com/pbarcio/attic/internal/disk"
+)
+
+// Version is set when it is built.
+var Version = "dev"
+
+// App is a running Attic.
+type App struct {
+	cfg     Config
+	db      *sql.DB
+	disk    *disk.Disk
+	web     fs.FS
+	keys    *webauthn.WebAuthn
+	oidc    *provider
+	steps   *steps
+	limit   *limiter
+	thumbs  *thumbs
+	busy    busy
+	setup   string // hash of the code for the first person, while there is nobody
+	setupMu sync.Mutex
+	now     func() time.Time
+	log     *log.Logger
+}
+
+// New opens the files and the database.
+func New(cfg Config, web fs.FS) (*App, error) {
+	if err := os.MkdirAll(filepath.Join(cfg.Data, "thumbs"), 0o700); err != nil {
+		return nil, err
+	}
+	d, err := db.Open(filepath.Join(cfg.Data, "attic.db"))
+	if err != nil {
+		return nil, err
+	}
+	files, err := disk.Open(cfg.Files)
+	if err != nil {
+		return nil, err
+	}
+	a := &App{cfg: cfg, db: d, disk: files, web: web, steps: newSteps(), limit: newLimiter(), now: time.Now, log: log.New(os.Stdout, "", log.LstdFlags)}
+	a.thumbs = &thumbs{dir: filepath.Join(cfg.Data, "thumbs"), log: a.log}
+	if a.keys, err = webauthn.New(&webauthn.Config{RPID: cfg.Public.Hostname(), RPDisplayName: "Attic", RPOrigins: []string{cfg.Public.String()}}); err != nil {
+		return nil, err
+	}
+	if cfg.OIDCIssuer != "" {
+		a.oidc = &provider{cfg: cfg}
+	}
+	var n int
+	if err := d.QueryRow("SELECT count(*) FROM people").Scan(&n); err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		a.newSetupCode()
+	}
+	return a, nil
+}
+
+// Close ends it.
+func (a *App) Close() { a.db.Close() }
+
+func (a *App) newSetupCode() {
+	code := words(16)
+	a.setup = hash(plain(code))
+	a.log.Printf("Nobody lives here yet. Open %s and use this code to become the owner:\n\n        %s\n", a.cfg.Public, code)
+}
+
+// token is a long random key; hash is what is kept of it.
+func token() string {
+	b := make([]byte, 32)
+	rand.Read(b)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+func hash(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
+
+// words is a code for people to type: no letters that look alike, in groups of four. Each letter is worth five bits.
+func words(n int) string {
+	const letters = "abcdefghjkmnpqrstuvwxyz23456789" // 31 of them
+	out := make([]byte, 0, n+n/4)
+	b := make([]byte, 1)
+	for len(out)-len(out)/5 < n {
+		if rand.Read(b); b[0] >= 248 {
+			continue // 248 = 8 * 31: all letters equally likely
+		}
+		if (len(out)+1)%5 == 0 {
+			out = append(out, '-')
+		}
+		out = append(out, letters[int(b[0])%31])
+	}
+	return string(out)
+}
+
+// plain is a typed code without what people put between the letters.
+func plain(code string) string {
+	return strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			return r
+		}
+		return -1
+	}, strings.ToLower(code))
+}
+
+// fail is an answer that isn't what was asked for: a code the website has words for.
+type fail struct {
+	Status int            `json:"-"`
+	Code   string         `json:"error"`
+	Params map[string]any `json:"params,omitempty"`
+}
+
+func (f fail) Error() string { return f.Code }
+
+func no(status int, code string) error { return fail{Status: status, Code: code} }
+
+// asFail turns every error into something that can be said. What it can't, stays in the log.
+func (a *App) asFail(r *http.Request, err error) fail {
+	var f fail
+	var big *http.MaxBytesError
+	switch {
+	case errors.As(err, &f):
+		return f
+	case errors.Is(err, disk.ErrName):
+		return fail{Status: 400, Code: "name"}
+	case errors.Is(err, disk.ErrExists):
+		return fail{Status: 409, Code: "exists"}
+	case errors.Is(err, disk.ErrInside):
+		return fail{Status: 409, Code: "inside"}
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, sql.ErrNoRows):
+		return fail{Status: 404, Code: "gone"}
+	case errors.As(err, &big):
+		return fail{Status: 413, Code: "big"}
+	case errors.Is(err, context.Canceled), errors.Is(err, io.ErrUnexpectedEOF):
+		return fail{Status: 400, Code: "broken"}
+	case strings.Contains(err.Error(), "no space left"):
+		a.log.Printf("the disk is full: %v", err)
+		return fail{Status: 507, Code: "full"}
+	}
+	a.log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
+	return fail{Status: 500, Code: "trouble"}
+}
+
+func say(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
