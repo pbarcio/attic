@@ -114,7 +114,7 @@ export async function start() {
 let last = '';
 addEventListener('hashchange', async () => {
   if (old && idle() && (!docs || await docs.clean())) { location.reload(); return; } // the server was updated: this is the moment nobody minds
-  const base = location.hash.split('?')[0]; if (base !== last) scrollTo(0, 0); last = base; document.querySelector('dialog.view')?.close(); show().catch(oops);
+  const base = location.hash.split('?')[0]; if (base !== last) scrollTo(0, 0); last = base; document.querySelector('dialog.view')?.close(); document.querySelector('.menu[popover=auto]:popover-open')?.hidePopover(); show().catch(oops);
 });
 addEventListener('attic:out', () => { if (status.signedIn) { status.signedIn = false; frame = null; start(); } });
 addEventListener('keydown', (e) => { if (e.key === '/' && !e.ctrlKey && !e.metaKey && frame && !e.target.isContentEditable && !e.target.closest('input, textarea, select, dialog, [popover]')) { e.preventDefault(); frame.input.focus(); } });

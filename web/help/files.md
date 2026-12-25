@@ -18,7 +18,7 @@ To do something with several at once, select them: with the small box, or with <
 
 ## Finding something
 
-Press <kbd>/</kbd> or use the field at the top. A part of the name is enough. In your pages it also searches what is written.
+Press <kbd>/</kbd> or use the field at the top. A part of the name is enough. In your pages it also searches what is written, and their [tags and properties](documents.md).
 
 A star (“Favorite” in the menu) keeps something close by.
 

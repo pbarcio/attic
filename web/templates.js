@@ -3,6 +3,7 @@
 //   {{title}} {{date}} {{time}} {{day}} {{month}} {{year}} {{yyyy-mm-dd}} {{name}}   are known
 //   {{Place}}   {{When: date}}   {{State: open / done}}                             are asked for
 import { schema, read, write } from './markdown.js';
+import { quote } from './props.js';
 import { h, dialog } from './lib.js';
 import { me } from './app.js';
 
@@ -42,7 +43,12 @@ function questions(names) {
   }
   return [...out.values()];
 }
-/** The text of a template with everything filled in. value(name) says what; moved(href) writes a link or a picture as seen from the new page. */
+/** One line of the head: what is filled in may need quotes there. */
+function inHead(s, value) {
+  const is = s.replace(FIELD, (all, k) => value(k)?.replace(/["\\\n]/g, '') ?? all).trim();
+  return is === s || /^["'[{]/.test(s) && !/^\{\{/.test(s) ? is : quote(is);
+}
+/** The text of a template with everything filled in. value(name, sorted) says what, sorted: a date as 2027-03-01; moved(href) writes a link or a picture as seen from the new page. */
 export function filled(text, value, moved = (x) => x) {
   const page = read(text), { type } = page.doc, put = (s) => s.replace(FIELD, (all, k) => value(k) ?? all);
   const go = (n, parent) => {
@@ -62,7 +68,7 @@ export function filled(text, value, moved = (x) => x) {
   };
   const kids = [];
   page.doc.forEach((n) => kids.push(go(n, page.doc)));
-  return write(type.create(null, kids), { ...page, head: page.head.replace(FIELD, (all, k) => value(k)?.replace(/["\n]/g, '') ?? all) });
+  return write(type.create(null, kids), { ...page, head: page.head.replace(/^([ \t]*-[ \t]+|[^\n:]+:[ \t]*)([^\n]*)$/gm, (all, name, s) => (s.includes('{{') ? name + inHead(s, (k) => value(k, true)) : all)) });
 }
 /** What a template is called where it is offered: without what will be filled in. */
 export const called = (name) => name.replace(FIELD, (_, k) => (known(k, '') === undefined ? `${k.replace(/:.*/, '')}` : '')).replace(/\s+/g, ' ').replace(/^[\s,:–-]+|[\s,:–-]+$/g, '') || name;
@@ -71,7 +77,7 @@ export function fromTemplate(name, text, moved) {
   const list = questions([...[...name.matchAll(FIELD)].map((m) => m[1]), ...fieldsIn(read(text).doc).map(([, , k]) => k), ...[...read(text).head.matchAll(FIELD)].map((m) => m[1])]);
   return dialog(`New page from “${called(name)}”`, (close) => {
     const inputs = list.map((q) => [q, q.kind === 'choice' ? h('select', q.options.map((x) => h('option', { value: x }, x))) : h('input', { type: q.kind === 'date' ? 'date' : 'text', autocomplete: 'off', maxlength: '500' })]);
-    const value = (title) => (raw) => { const key = raw.split(':')[0].trim().toLowerCase(), k = known(key, title); if (k !== undefined) return k; const [q, el] = inputs.find(([x]) => x.key === key) || []; if (!q) return undefined; return q.kind === 'date' ? (el.value ? new Date(`${el.value}T12:00`).toLocaleDateString([], { dateStyle: 'long' }) : '') : el.value.trim(); };
+    const value = (title) => (raw, sorted) => { const key = raw.split(':')[0].trim().toLowerCase(), k = known(sorted && key === 'date' ? 'yyyy-mm-dd' : key, title); if (k !== undefined) return k; const [q, el] = inputs.find(([x]) => x.key === key) || []; if (!q) return undefined; return q.kind === 'date' && !sorted ? (el.value ? new Date(`${el.value}T12:00`).toLocaleDateString([], { dateStyle: 'long' }) : '') : el.value.trim(); };
     const guess = () => name.replace(FIELD, (_, k) => value('')(k) ?? '').replace(/\s+/g, ' ').trim(), title = h('input', { value: guess(), autofocus: true, autocomplete: 'off', spellcheck: 'false', maxlength: '200' });
     let own = false;
     title.addEventListener('input', () => { own = true; });

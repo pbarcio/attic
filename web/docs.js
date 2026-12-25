@@ -14,6 +14,9 @@ import { difference } from './diff.js';
 import { fromTemplate, fieldsIn, called, KNOWN } from './templates.js';
 import { counted, brief1, countDialog } from './count.js';
 import { talk, passages, spoken } from './talk.js';
+import { props, setProp, isTags } from './props.js';
+import { facts } from './facts.js';
+import { asked, sifted, catalog, bar, about } from './sift.js';
 import { inApp } from './phone.js';
 
 const TOP = 'Documents', up = (p) => p.split('/').slice(0, -1).join('/'), last = (p) => p.split('/').pop(), stem = (p) => p.replace(/\.md$/i, ''), isPage = (p) => /.\.md$/i.test(p);
@@ -36,7 +39,7 @@ async function load() {
     return all.get(id);
   };
   for (const space of Object.keys(SPACES)) at(space, TOP);
-  for (const i of items) { const n = at(i.space, i.folder ? i.path : stem(i.path)); if (i.pos) n.pos = i.pos; if (!i.folder) Object.assign(n, { page: true, path: i.path, icon: i.icon, time: i.time, folder: i.beside }); else n.folder = true; }
+  for (const i of items) { const n = at(i.space, i.folder ? i.path : stem(i.path)); if (i.pos) n.pos = i.pos; if (!i.folder) Object.assign(n, { page: true, path: i.path, icon: i.icon, time: i.time, folder: i.beside, tags: i.tags, props: i.props }); else n.folder = true; }
   for (const n of [...all.values()]) if (n.key !== TOP) { let k = n; for (let p = up(k.key); ; p = up(p)) { const parent = at(k.space, p); if (!parent.kids.includes(k)) parent.kids.push(k); if (p === TOP || !p) break; k = parent; } }
   for (const n of all.values()) n.kids.sort((a, b) => (a.pos || 1e9) - (b.pos || 1e9) || natural(a.title, b.title));
   nodes = all;
@@ -207,19 +210,20 @@ function edge(set) {
   return el;
 }
 /** The overview, or one collection. */
-export async function overview([space, ...rest]) {
+export async function overview([space, ...rest], q = {}) {
   leave();
   const key = rest.join('/');
   const id = here = key ? `${space}/${key}` : '';
   const [{ items: lost }, { items: said }] = await Promise.all([get('/api/pages/broken'), get('/api/comments/open'), load()]);
-  const n = nodes.get(id), all = [...nodes.values()].filter((x) => x.page), parts = (n ? n.kids : all.sort((a, b) => b.time - a.time).slice(0, 30));
+  const n = nodes.get(id), all = [...nodes.values()].filter((x) => x.page), s = asked(q), below = (x) => x.kids.flatMap((k) => [...(k.page ? [k] : []), ...below(k)]);
+  const scope = n ? below(n) : all.filter((x) => up(x.key) !== TEMPLATES), found = s.on ? sifted([...scope], s) : scope, parts = s.on ? found.slice(0, 300) : n ? n.kids : all.sort((a, b) => b.time - a.time).slice(0, 30);
   if (key && !n) return framed(empty('page', 'It isn’t there any more', '', h('a.btn.ghost', { href: to('docs') }, 'All documents')));
   if (!all.length && !n && !roots().some((r) => r.kids.length)) {
     return h('div.hero', h('div.hero-top', h('div', h('div.eyebrow', 'Documents'), h('h1', 'Write it down'), h('p', 'Recipes, plans, how things are set up: pages with headings, tables, pictures and checklists. Each one is a plain text file in your own files.'),
       h('div.btns', h('button.btn.primary.pill', { onclick: act(() => create('mine', TOP)) }, icon('edit'), 'Write the first page'), h('button.btn.ghost.pill', { onclick: act(async () => (await import('./import.js')).dialog()) }, icon('inbox'), 'Import')))));
   }
-  const sheets = (el) => (n ? el : wholeRows(el)), cards = parts.length ? sheets(h('div.sheets', parts.map((x) => h('div.card-of', h('a.sheet', { href: link(x) }, h('span.sheet-pic', picture(x)), h('b', x.title), h('small', x.page ? [!n && placeOf(x), when(x.time)].filter(Boolean).join(' · ') : many(count(x), 'page'))), quick(x.title, (at) => nodeMenu(at, x)))))) : empty('page', 'Nothing in it yet', '', h('button.btn.primary.pill', { onclick: act(() => create(space, key)) }, icon('edit'), 'Write a page'));
-  return framed(h('div.head', h('div', h('h1', n ? n.title : 'Documents'), h('p', n ? many(count(n), 'page') : `${many(all.length, 'page')}. The latest ones:`)), h('div.btns', !n && lost.length > 0 && h('button.btn.ghost', { onclick: () => lostLinks(lost) }, icon('link'), many(lost.reduce((s, x) => s + x.missing.length, 0), 'broken link')), !n && said.length > 0 && h('button.btn.ghost', { onclick: () => openTalk(said) }, icon('talk'), many(said.length, 'comment')), n && quick('this collection', (at) => nodeMenu(at, n)), h('button.btn.primary', { onclick: (e) => (n ? act(() => create(space, key))(e) : newMenu(e.currentTarget)) }, icon('plus'), 'New page'))), cards);
+  const sheets = (el) => (n || s.on ? el : wholeRows(el)), sift = bar(scope, found, s, (to1) => go('docs', ...(n ? [n.space, ...n.key.split('/')] : []), ...(Object.keys(to1).length ? [to1] : []))), fresh1 = () => create(n ? space : 'mine', n ? key : (roots()[0].kids.find((k) => !k.page && k.key !== TEMPLATES) || roots()[0]).key, { text: setProp('', 'tags', s.tags, true) }), cards = parts.length ? sheets(h('div.sheets', parts.map((x) => h('div.card-of', h('a.sheet', { href: link(x) }, h('span.sheet-pic', picture(x)), h('b', x.title), h('small', x.page ? [(!n || s.on) && placeOf(x), when(x.time)].filter(Boolean).join(' · ') : many(count(x), 'page')), x.page && about(x, s)), quick(x.title, (at) => nodeMenu(at, x)))))) : s.on ? empty('search', 'No page is like that', '', h('a.btn.ghost', { href: n ? link(n) : to('docs') }, 'Show all')) : empty('page', 'Nothing in it yet', '', h('button.btn.primary.pill', { onclick: act(() => create(space, key)) }, icon('edit'), 'Write a page'));
+  return framed(h('div.head', h('div', h('h1', n ? n.title : 'Documents'), h('p', s.on ? `${many(found.length, 'page')}${found.length > 300 ? '. The first 300:' : ''}` : n ? many(count(n), 'page') : many(all.length, 'page'))), h('div.btns', !n && lost.length > 0 && h('button.btn.ghost', { onclick: () => lostLinks(lost) }, icon('link'), many(lost.reduce((s, x) => s + x.missing.length, 0), 'broken link')), !n && said.length > 0 && h('button.btn.ghost', { onclick: () => openTalk(said) }, icon('talk'), many(said.length, 'comment')), n && quick('this collection', (at) => nodeMenu(at, n)), h('button.btn.primary', { onclick: (e) => (s.tags.length ? act(fresh1)(e) : n ? act(() => create(space, key))(e) : newMenu(e.currentTarget)) }, icon('plus'), 'New page'))), sift, !s.on && !n && all.length > 0 && h('div.row-head', h('h2', 'Latest')), cards);
 }
 const placeOf = (n) => [n.space === 'shared' && 'Shared', ...up(n.key).split('/').slice(1)].filter(Boolean).join(' › ');
 
@@ -283,6 +287,7 @@ export function leave(gone) {
   const names = foldedNames(p.editor.view.state).join('\n');
   if (names) remember(foldKey(p), names); else forget(p, foldKey(p));
   p.talk.end();
+  p.facts.end();
   p.source?.destroy();
   p.editor.destroy();
 }
@@ -291,7 +296,7 @@ async function flush() { if (now?.dirty || now?.saving) await store(now); }
 export async function clean() { await flush().catch(() => {}); return !now?.dirty; }
 function text(p) { return p.source ? p.source.text() : write(p.editor.doc(), p.page); }
 /** Shows another text: somebody else has written, or the page was moved. */
-function show1(p, t) { p.folded = foldedNames(p.editor.view.state); p.page = read(t); p.editor.replace(p.page.doc); p.source?.set(t); p.talk.place(true); }
+function show1(p, t) { p.folded = foldedNames(p.editor.view.state); p.page = read(t); p.editor.replace(p.page.doc); p.source?.set(t); p.talk.place(true); p.facts.draw(); }
 function status(p, what) {
   p.badge.className = `badge ${{ saved: 'ok', saving: '', waiting: 'warn', quarrel: 'warn' }[what]}`;
   p.badge.replaceChildren(icon({ saved: 'check', saving: 'up', waiting: 'warn', quarrel: 'warn' }[what]), { saved: 'Saved', saving: 'Saving', waiting: 'Kept on this device', quarrel: 'Not saved' }[what]);
@@ -347,6 +352,14 @@ function chooseIcon(at, p) {
 }
 /** Changes one of the settings at the beginning of the file. */
 function setHead(p, key, v) { if (p.source) { const t = p.source.text(), { head } = read(t); p.source.set(headSet(head, key, v) + t.slice(head.length)); } else p.page.head = headSet(p.page.head, key, v); }
+/** Another head for a page that isn't shown as text just now. */
+function reshape(p, f) {
+  p.page.head = f(p.page.head);
+  if (!p.page.head) p.page.before = p.page.before.replace(/^\n+/, '');
+  const n = nodes?.get(`${p.space}/${stem(p.path)}`), all = props(p.page.head).filter((x) => x.key !== 'icon' && !x.fixed);
+  if (n) Object.assign(n, { tags: all.find((x) => isTags(x.key))?.values, props: Object.fromEntries(all.filter((x) => !isTags(x.key)).map((x) => [x.key, x.list ? x.values : x.values[0]])) });
+  p.touched();
+}
 const drawIcon = (b, v) => { b.replaceChildren(v || icon('page')); b.classList.toggle('none', !v); };
 
 /** What the editor needs to know about where the page is. */
@@ -478,10 +491,11 @@ export async function page([space, ...rest], { at, talk: said } = {}) {
     list: () => get(`/api/comments?${where(p)}`), add: (c) => post('/api/comments', { space, path: p.path, ...c }), change: (id, c) => put(`/api/comments/${id}`, c), drop: (id) => del(`/api/comments/${id}`), places: (items) => put('/api/comments/places', { space, path: p.path, items }),
   });
   if (d.comments || said) p.talk.load().then(() => { if (said && p === now) p.talk.look(Number(said)); }).catch(oops);
-  const article = h('article', { class: remember('wide') ? 'wide' : '' }, h('div.doc-head', pic, name), tip, p.editor.el, h('div.doc-rest', { onclick: () => p.editor.focus(true, true) }), d.from.length > 0 && h('div.from', h('b', 'Linked from'), d.from.map((x) => h('a', { href: to('page', x.space, x.path) }, icon('page'), last(stem(x.path))))));
+  p.facts = facts({ head: () => p.page.head, change: (f) => reshape(p, f), known: () => catalog([...(nodes?.values() || [])].filter((x) => x.page && x.id !== here)) });
+  const article = h('article', { class: remember('wide') ? 'wide' : '' }, h('div.doc-head', pic, name), p.facts.el, tip, p.editor.el, h('div.doc-rest', { onclick: () => p.editor.focus(true, true) }), d.from.length > 0 && h('div.from', h('b', 'Linked from'), d.from.map((x) => h('a', { href: to('page', x.space, x.path) }, icon('page'), last(stem(x.path))))));
   const more = ({ currentTarget: at }) => menu(at, [
     ...(toc.firstChild && !toc.offsetWidth && !listBtn.offsetWidth ? [['list', 'On this page', () => listed(at)]] : []),
-    ['star', d.star ? 'No longer a favorite' : 'Favorite', async () => { await post('/api/favorites', { space, path: p.path, on: !d.star }); d.star = !d.star; }], ['history', 'History', () => past(p, side)], ['talk', 'Comments', () => p.talk.toggle()], null,
+    ['star', d.star ? 'No longer a favorite' : 'Favorite', async () => { await post('/api/favorites', { space, path: p.path, on: !d.star }); d.star = !d.star; }], ['history', 'History', () => past(p, side)], ['talk', 'Comments', () => p.talk.toggle()], !p.source && ['tag', 'Add a tag', () => p.facts.tag()], !p.source && ['list2', 'Add a property', () => p.facts.add(at)], null,
     ['plus', 'New page below', () => create(space, stem(p.path))], ['move', 'Move', () => moveTo(node())], ['copy', 'Duplicate', () => duplicate(node())], !template && ['copy', 'Save as template', () => asTemplate(p)], null,
     ['search', 'Find and replace', () => search(true)], ...(!p.source && headings(p.editor.doc()).length > 1 ? [['fold', anyFolded(p.editor.view.state) ? 'Unfold everything' : 'Fold everything', () => flipAll(p.editor.view)]] : []),
     ['code', p.source ? 'Back to the page' : 'Edit as Markdown', () => asText(p)], ['text', 'How much is written', () => countDialog(p.editor.doc(), p.source ? null : p.editor.view.state.selection)], !inApp && !touch && ['expand', 'Only the text on the screen', () => quiet(true)],
@@ -579,6 +593,7 @@ async function asText(p) {
   p.cols.classList.remove('as-text');
   if (t !== p.before) { const old = p.page.from, names = foldedNames(view.state), next = read(t), { from } = next; p.page = { ...next, from: { get: (n) => from.get(n) ?? old.get(n), has: (n) => from.has(n) || old.has(n) } }; p.editor.swap(p.page.doc); refold(view, names); }
   p.talk.place(true);
+  p.facts.draw();
   write(p.editor.doc(), p.page, rows);
   const i = Math.max(0, rows.findLastIndex((r) => r <= row)), at = view.state.doc.resolve(0).posAtIndex(Math.min(i, view.state.doc.childCount - 1));
   reveal(view, at);

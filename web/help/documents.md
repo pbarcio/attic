@@ -79,6 +79,25 @@ Whoever said something, or shared the page, gets a notification about answers, i
 
 Comments aren’t in the file. They are in Attic, go along when a page is moved or renamed, and come back with it from the trash.
 
+## Tags and properties
+
+Below the title of a page is room for tags, such as `recipe` or `house/garden`, and for properties: a status, a day it is due, a price, a box to tick, a link. With the mouse over the title, “Tag” and “Property” appear; on a phone they are in the menu of the page. A press on the name of a property renames it, makes it another kind, or takes it away.
+
+“Documents” shows all tags with the number of their pages. Choose one or several, and with “Filter” what a property says, such as everything due in the next 7 days. The pages can be sorted by any property too. What you have chosen is in the address, so it can be kept as a bookmark. With one tag chosen, the dots beside it rename it on all pages, or take it off them. A tag also finds what is below it: `house` finds `house/garden`.
+
+The search at the top knows them as well:
+
+| Search for | Finds pages |
+| --- | --- |
+| `tag:house` or `#house` | With this tag |
+| `status:open` | Whose status is open |
+| `due:<2027-03-01` | Due before that day; `>` for after |
+| `due:*` | With a due date, whatever it is |
+| `-tag:done` | Without this tag |
+| `tag:house paint` | With this tag, and “paint” in the text |
+
+They are in the first lines of the file, between two lines of `---`, the way many other programs know them. What Attic can’t show there it leaves as it is.
+
 ## When two people write
 
 Attic isn’t made for typing on the same page at the same moment. If somebody has changed the page while you were writing, Attic says so and keeps both: you choose whose goes on.

@@ -97,6 +97,8 @@ function read(lines) {
   }
   return out;
 }
+/** A word as it can stand after a name. */
+export const quote = (x) => written(x, false);
 function written(x, list) {
   const v = spaced(x);
   if (FIELD.exec(v)?.[0].length === v.length) return v;

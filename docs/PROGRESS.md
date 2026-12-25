@@ -90,4 +90,4 @@ Rule for all of it: a page stays plain Markdown that other programs can read. No
 - [x] 9 Templates that fill in the date, the title and what they ask for
 - [x] 10 Word count, and only the text on the screen
 - [x] 11 Comments on a passage, or on the page: answers, done, for visitors of a link too (`talk.go`, `talk.js`; not in the file, the words are found again by what is around them)
-- [ ] 12 Tags and properties, to filter and search by
+- [x] 12 Tags and properties, to filter and search by (in the head of the file; `internal/page/head.go` and `web/props.js` read it the same way, `facts.js` below the title, `sift.js` in the overview, `tags.go` in the search)

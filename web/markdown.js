@@ -456,7 +456,7 @@ export function write(doc, page, rows = []) {
   let out = '', last = null, seen = 0, row = 0;
   list.forEach((n, i) => {
     const was = from.get(n), before = i && list[i - 1].type === n.type && (n.type === N.bullets || n.type === N.numbers) ? careful(list[i - 1]) : '', s = was ? was.src : careful(n, before);
-    if (i) out += last && was && was.i === last.i + 1 ? last.after : n.type === N.footnote && list[i - 1].type === N.footnote && !page.airy ? '\n' : '\n\n'; else if (was?.i === 0) out += page.before;
+    if (i) out += last && was && was.i === last.i + 1 ? last.after : n.type === N.footnote && list[i - 1].type === N.footnote && !page.airy ? '\n' : '\n\n'; else if (was?.i === 0 || page.head) out += page.before; // the empty line below the head stays, whatever comes first
     row += lines(out.slice(seen)); seen = out.length;
     rows.push(row);
     out += s;
