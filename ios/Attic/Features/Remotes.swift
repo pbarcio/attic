@@ -391,8 +391,9 @@ struct RemoteFolder: View {
         Button("Copy into Attic", systemImage: "tray.and.arrow.down") { copying = e }
         Button("Look at it", systemImage: "eye") { look(e) }
         Button("Send a copy", systemImage: "square.and.arrow.up") { get(e) { u in
-            guard let top = Front.window?.rootViewController else { return }
+            guard let top = Front.window?.rootViewController else { return Scratch.clear(u) }
             let s = UIActivityViewController(activityItems: [u], applicationActivities: nil)
+            s.completionWithItemsHandler = { _, _, _, _ in Scratch.clear(u) }
             s.popoverPresentationController?.sourceView = top.view
             s.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: 90, width: 1, height: 1)
             top.present(s, animated: true)
@@ -407,7 +408,7 @@ struct RemoteFolder: View {
             defer { busy[e.name] = nil; tasks[e.name] = nil }
             do {
                 let s = try await remotes.session(id), to = try Scratch.room(e.name)
-                do { try await s.fetch(path, to: to) { n in Task { @MainActor in if busy[e.name] != nil { busy[e.name] = min(1, Double(n) / Double(max(1, e.size))) } } } } catch { try? FileManager.default.removeItem(at: to.deletingLastPathComponent()); throw error }
+                do { try await s.fetch(path, to: to) { n in Task { @MainActor in if busy[e.name] != nil { busy[e.name] = min(1, Double(n) / Double(max(1, e.size))) } } } } catch { Scratch.clear(to); throw error }
                 then(to)
             } catch { if !(error is CancellationError) { model.oops(error) } }
         }

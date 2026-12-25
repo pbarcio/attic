@@ -62,4 +62,9 @@ enum Scratch {
         try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d.appending(path: name.replacingOccurrences(of: "/", with: "-"))
     }
+    /// Takes such a file away again, with its folder. Anything else is left alone.
+    static func clear(_ u: URL) {
+        let d = u.deletingLastPathComponent()
+        if d.lastPathComponent.hasPrefix("up-") { try? FileManager.default.removeItem(at: d) }
+    }
 }

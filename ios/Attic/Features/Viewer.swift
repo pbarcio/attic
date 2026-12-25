@@ -30,6 +30,7 @@ struct ViewerView: View {
             .modifier(Actions(action: $action))
         }
         .onAppear { if now.isEmpty { now = viewing.item.id } }
+        .onDisappear { if let u = viewing.remote { Scratch.clear(u) } } // from another server: only here to be looked at
     }
 }
 
