@@ -77,6 +77,7 @@ export async function show() {
   const [path, params] = location.hash.replace(/^#\/?/, '').split('?');
   const [name = '', ...rest] = path.split('/').map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
   const q = Object.fromEntries(new URLSearchParams(params));
+  if (name === 'confirmed' && waiting()) { location.replace(waiting()); return undefined; }
   if (name === 'confirmed') { new BroadcastChannel('attic').postMessage('confirmed'); window.close(); }
   if (name === 'app') keepWaiting();
   if (!status.signedIn || name === 'join' || name === 'confirmed') { frame = null; return door(status, name, rest, q); }

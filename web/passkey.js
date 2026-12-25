@@ -1,5 +1,6 @@
 // Passkeys: between what the server says and what the browser wants, and "is it still you?".
 import { h, icon, get, post, dialog, act, Trouble, setConfirmer } from './lib.js';
+import { keepWaiting } from './phone.js';
 
 const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 const text = (b) => btoa(Array.from(new Uint8Array(b), (x) => String.fromCharCode(x)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -26,9 +27,11 @@ setConfirmer(() => (asking ||= (async () => {
   const [status, ways] = await Promise.all([get('/api/status'), get('/api/ways')]);
   const ok = await dialog('Is it still you?', (close) => {
     const other = async () => {
+      if (location.hash.startsWith('#/app/')) { keepWaiting(); return viaProvider('confirm'); } // the window the app has opened can't open another: it comes back here
       const w = window.open('', '_blank', 'popup,width=520,height=740'), news = new BroadcastChannel('attic');
       news.onmessage = (e) => { if (e.data === 'confirmed') { news.close(); w?.close(); close(true); } };
       try { const { go } = await post('/api/auth/provider', { for: 'confirm' }); if (w) w.location = go; else throw new Error('The browser didn’t open the window. Please allow it.'); } catch (e) { w?.close(); throw e; }
+      return undefined;
     };
     return [h('p.dialog-text', 'This is important enough to ask once more.'), h('div.modal-actions', h('button.btn.ghost', { onclick: () => close() }, 'Cancel'),
       ways.linked && status.provider && h('button.btn', { class: ways.passkeys.length ? 'ghost' : 'primary', onclick: act(other) }, status.provider),
