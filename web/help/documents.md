@@ -5,7 +5,7 @@ Pages are for what you write: notes, instructions, plans. They can have pages be
 ## Writing
 
 - `/` on an empty line shows everything you can put in: headings, tables, checklists, notes, code, diagrams, formulas, pictures.
-- `[[` links to another page. The link follows when that page gets another name.
+- `[[` links to another page. When that page gets another name the link follows, and shows the new name too. Words of your own stay as they are.
 - Pictures and files can be dragged in or pasted. They are kept next to the page.
 - What you know from Markdown works while you type: `#` for a heading, `-` for a list, `[ ]` for a task, `**bold**`.
 

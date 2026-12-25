@@ -25,6 +25,7 @@ type Link struct {
 	Dest       string // the address
 	Embed      bool   // it is shown in the page: a picture
 	angle      bool   // written as <address>
+	from, to   int    // where its words stand; both 0 if it has none
 }
 
 // Links finds the links of a page. What stands in code isn't one.
@@ -98,7 +99,9 @@ func inLine(text string, at, end int, out []Link) []Link {
 		case ']':
 			if i+1 < end && text[i+1] == '(' {
 				if l, ok := address(text[:end], i+2); ok {
-					l.Embed = embeds(text, at, i)
+					if n := opening(text, at, i); n >= 0 {
+						l.from, l.to, l.Embed = n+1, i, n > at && text[n-1] == '!'
+					}
 					out = append(out, l)
 				}
 			}
@@ -107,8 +110,8 @@ func inLine(text string, at, end int, out []Link) []Link {
 	return out
 }
 
-// embeds says whether the ] at i belongs to a ![
-func embeds(text string, from, i int) bool {
+// opening is where the [ stands that belongs to the ] at i; -1 if there is none.
+func opening(text string, from, i int) int {
 	depth := 0
 	for j := i; j >= from; j-- {
 		if j > from && text[j-1] == '\\' {
@@ -119,11 +122,11 @@ func embeds(text string, from, i int) bool {
 			depth++
 		case '[':
 			if depth--; depth == 0 {
-				return j > from && text[j-1] == '!'
+				return j
 			}
 		}
 	}
-	return false
+	return -1
 }
 
 func address(text string, i int) (Link, bool) {
@@ -232,7 +235,8 @@ func Address(dir, p string) string {
 }
 
 // Rewrite changes the links of a page that was in the folder was and is now in the folder is. where says where something
-// is now. Links that are right as they are stay letter for letter.
+// is now. Links that are right as they are stay letter for letter. A link that has the title of a page as its words gets the new
+// one along with it; one with words of its own keeps them.
 func Rewrite(text, was, is string, where func(string) string) string {
 	var b strings.Builder
 	at := 0
@@ -249,6 +253,13 @@ func Rewrite(text, was, is string, where func(string) string) string {
 			continue
 		}
 		_, rest := part(l.Dest)
+		if l.from >= at && l.to > l.from && !l.Embed && Is(old) && Is(now) {
+			if was, is := path.Base(Stem(old)), path.Base(Stem(now)); was != is && Name(escaped.ReplaceAllString(text[l.from:l.to], "$1")) == was {
+				b.WriteString(text[at:l.from])
+				b.WriteString(special.ReplaceAllString(is, `\$0`))
+				at = l.to
+			}
+		}
 		b.WriteString(text[at:l.Start])
 		b.WriteString(Address(is, now) + rest) // nothing in it needs the < > any more
 		at = l.End
@@ -258,6 +269,11 @@ func Rewrite(text, was, is string, where func(string) string) string {
 	}
 	return b.String() + text[at:]
 }
+
+var (
+	escaped = regexp.MustCompile("\\\\([!-/:-@\\[-`{-~])")
+	special = regexp.MustCompile("[\\\\`*_\\[\\]<>~$=|&]")
+)
 
 var head = regexp.MustCompile(`^---[ \t]*\n(?s:.*?\n)?---[ \t]*(?:\n|$)`)
 

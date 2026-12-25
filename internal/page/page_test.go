@@ -86,6 +86,24 @@ func TestRewrite(t *testing.T) {
 	if got := Rewrite(text, "D", "E", move("D", "E")); got != text {
 		t.Error("a folder moved as a whole changes nothing inside of it: ", got)
 	}
+	for in, want := range map[string]string{
+		"[Bread](Bread.md) [the Bread](Bread.md#top) [**Bread**](Bread.md)": `[Käse \[alt\]](Käse%20%5Balt%5D.md) [the Bread](Käse%20%5Balt%5D.md#top) [**Bread**](Käse%20%5Balt%5D.md)`,
+		"![Bread](Bread.md) `[Bread](Bread.md)`":                            "![Bread](Käse%20%5Balt%5D.md) `[Bread](Bread.md)`",
+		"[Bread](Bread/Rye.md) [Bread](Other.md)":                           "[Bread](Bread/Rye.md) [Bread](Other.md)",
+		"[![Bread](Bread.md)](Bread.md)":                                    "[![Bread](Käse%20%5Balt%5D.md)](Käse%20%5Balt%5D.md)",
+		"[Bread]: Bread.md":                                                 "[Bread]: Käse%20%5Balt%5D.md",
+		"Bread](Bread.md)":                                                  "Bread](Käse%20%5Balt%5D.md)",
+	} {
+		if got := Rewrite(in, "D", "D", move("D/Bread.md", "D/Käse [alt].md")); got != want {
+			t.Errorf("%s: %s", in, got)
+		}
+	}
+	if got := Rewrite(`[Salt \& Pepper \(old\)](Salt%20&%20Pepper%20%28old%29.md)`, "D", "D", move("D/Salt & Pepper (old).md", "D/Salt.md")); got != "[Salt](Salt.md)" {
+		t.Error(got)
+	}
+	if got := Rewrite("[Bread](Bread.md)", "D", "D", move("D/Bread.md", "D/E/Bread.md")); got != "[Bread](E/Bread.md)" {
+		t.Error(got)
+	}
 }
 
 func TestPlain(t *testing.T) {
