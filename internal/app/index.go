@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"io/fs"
+	"slices"
 	"strings"
 	"time"
 
@@ -49,6 +50,40 @@ func (a *App) indexDrop(x execer, key, p string) error {
 	return nil
 }
 
+// indexLost is for what a look at the disk hasn't met. The look is a moment old, and by now it may be there: so the disk is asked again,
+// before anything is forgotten and after.
+func (a *App) indexLost(s *disk.Space, p string) error {
+	a.treeMu.Lock()
+	_, err := s.Stat(p)
+	if !errors.Is(err, fs.ErrNotExist) {
+		a.treeMu.Unlock()
+		return err
+	}
+	err = a.indexDrop(a.db, s.Key, p)
+	a.treeMu.Unlock()
+	if err != nil {
+		return err
+	}
+	if _, err := s.Stat(p); err == nil {
+		return a.indexTree(s, p)
+	}
+	return nil
+}
+
+// move gives something another place in the same space, and says which one it is.
+func (a *App) move(s *disk.Space, from, dir, name string, both bool) (string, error) {
+	a.treeMu.Lock()
+	to, err := s.Move(from, dir, name, both)
+	if err == nil {
+		err = a.indexMove(s.Key, from, to)
+	}
+	a.treeMu.Unlock()
+	if err == nil && from != to {
+		a.relink(s.Key, from, to)
+	}
+	return to, err
+}
+
 // indexMove follows something to its new place, with what hangs on it: versions, favorites, share links, what was opened.
 func (a *App) indexMove(key, from, to string) error {
 	if from == to {
@@ -84,15 +119,12 @@ func (a *App) indexMove(key, from, to string) error {
 	if _, err := tx.Exec("UPDATE files SET dir = ?, name = ?, folded = ? WHERE space = ? AND path = ?", disk.Dir(to), name, fold(name), key, to); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	a.relink(key, from, to)
-	return nil
+	return tx.Commit()
 }
 
 // indexFolder compares one folder that was just read with what the index has.
-func (a *App) indexFolder(key, dir string, list []disk.Entry) error {
+func (a *App) indexFolder(s *disk.Space, dir string, list []disk.Entry) error {
+	key := s.Key
 	type row struct {
 		folder      bool
 		size, mtime int64
@@ -113,9 +145,13 @@ func (a *App) indexFolder(key, dir string, list []disk.Entry) error {
 	}
 	rows.Close()
 	var put []disk.Entry
+	var look []string
 	for _, e := range list {
 		if r, ok := have[e.Path]; !ok || r.folder != e.Dir || r.size != e.Size || r.mtime != e.Time.Unix() {
 			put = append(put, e)
+			if !ok {
+				look = append(look, e.Path) // it may have been moved on while we were looking
+			}
 		}
 		delete(have, e.Path)
 	}
@@ -132,13 +168,19 @@ func (a *App) indexFolder(key, dir string, list []disk.Entry) error {
 			return err
 		}
 	}
+	defer a.look()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
 	for p := range have {
-		if err := a.indexDrop(tx, key, p); err != nil {
+		look = append(look, p)
+	}
+	for _, p := range look {
+		if err := a.indexLost(s, p); err != nil {
 			return err
 		}
 	}
-	defer a.look()
-	return tx.Commit()
+	return nil
 }
 
 // indexTree reads a folder with everything in it.
@@ -167,7 +209,7 @@ func (a *App) indexTree(s *disk.Space, p string) error {
 	}
 	e, err := s.Stat(p)
 	if errors.Is(err, fs.ErrNotExist) {
-		return a.indexDrop(a.db, s.Key, p)
+		return a.indexLost(s, p)
 	} else if err != nil {
 		return err
 	}
@@ -185,14 +227,63 @@ func (a *App) indexTree(s *disk.Space, p string) error {
 		return err
 	}
 	defer a.look()
-	// what wasn't met is gone. (Unless it came in the meantime: then it has been added after the scan began.)
+	// what wasn't met is gone, unless it came or was moved in the meantime; and what is new may have been moved on already
 	began := time.Unix(0, scan).Unix()
-	if p == "" {
-		_, err = a.db.Exec("DELETE FROM files WHERE space = ? AND scan < ? AND added < ?", s.Key, scan, began)
-	} else {
-		_, err = a.db.Exec("DELETE FROM files WHERE space = ? AND scan < ? AND added < ? AND "+below, s.Key, scan, began, p, p, p)
+	q, args := "SELECT path FROM files WHERE space = ? AND ((scan < ? AND added <= ?) OR (scan = ? AND added >= ?))", []any{s.Key, scan, began, scan, began}
+	if p != "" {
+		q, args = q+" AND "+below, append(args, p, p, p)
 	}
-	return err
+	rows, err := a.db.Query(q, args...)
+	if err != nil {
+		return err
+	}
+	var lost []string
+	for rows.Next() {
+		var x string
+		if err := rows.Scan(&x); err != nil {
+			rows.Close()
+			return err
+		}
+		lost = append(lost, x)
+	}
+	rows.Close()
+	for some := range slices.Chunk(lost, 500) {
+		if err := a.forget(s, some); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// forget takes those out of the list that aren't on the disk.
+func (a *App) forget(s *disk.Space, paths []string) error {
+	a.treeMu.Lock()
+	defer a.treeMu.Unlock()
+	paths = slices.DeleteFunc(paths, func(x string) bool { _, err := s.Stat(x); return !errors.Is(err, fs.ErrNotExist) })
+	if len(paths) == 0 {
+		return nil
+	}
+	tx, err := a.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, x := range paths {
+		if _, err := tx.Exec("DELETE FROM files WHERE space = ? AND path = ?", s.Key, x); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	for _, x := range paths { // an upload may have put it there just now
+		if e, err := s.Stat(x); err == nil {
+			if err := a.indexPut(a.db, s.Key, e, 0); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // used is how much of somebody's room is taken: files, old versions, the trash and what is just coming in.

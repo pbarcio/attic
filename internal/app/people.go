@@ -198,6 +198,9 @@ func (c *call) signIn(p *Person) error {
 	c.p, c.s = p, &Session{ID: id, Kind: "web", Seen: now, Fresh: now, hash: hash(key)}
 	c.a.setCookie(c.w, "attic", key, sessionFor)
 	c.note("signin", "", "", name)
+	if !c.known(p) {
+		c.a.tell(p.ID, "Signed in on a new device", name+", from "+c.ip+". If that wasn’t you, sign out all others under Account, and look at your ways to sign in.", c.a.cfg.Public.String()+"/#/account")
+	}
 	return nil
 }
 

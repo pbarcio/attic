@@ -47,9 +47,11 @@ type App struct {
 	newsOf  map[int64]*waiting
 	quiet   time.Duration
 	pageMu  sync.Mutex // one change of pages at a time
+	treeMu  sync.Mutex // something gets another place on the disk and in the index, or the index forgets something: one at a time
 	readMu  sync.Mutex
 	unread  chan struct{}
 	freshed map[string]time.Time
+	began   time.Time
 	setup   string // hash of the code for the first person, while there is nobody
 	setupMu sync.Mutex
 	now     func() time.Time
@@ -76,7 +78,7 @@ func New(cfg Config, web fs.FS) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{cfg: cfg, db: d, disk: files, web: web, steps: newSteps(), limit: newLimiter(), now: time.Now, log: log.New(os.Stdout, "", log.LstdFlags)}
+	a := &App{cfg: cfg, db: d, disk: files, web: web, steps: newSteps(), limit: newLimiter(), now: time.Now, began: time.Now(), log: log.New(os.Stdout, "", log.LstdFlags)}
 	a.newsOf, a.quiet = map[int64]*waiting{}, time.Minute
 	a.unread, a.freshed = make(chan struct{}, 1), map[string]time.Time{}
 	a.jobs.all, a.jobs.turn, a.patience = map[string]*job{}, make(chan struct{}, jobsAtOnce), time.Second

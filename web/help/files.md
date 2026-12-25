@@ -1,0 +1,29 @@
+# Files
+
+There are two places: **My files**, which only you can see, and **Shared**, which everybody in this Attic can see and change.
+
+## Putting something in
+
+Use “Add”, or drag files and whole folders into the window. On an iPhone, “Upload files” offers your photos, the camera and the Files app.
+
+You can go on using Attic meanwhile. If the connection breaks, the upload goes on by itself where it stopped. If you closed the page, choose the same file again within a week, and only what is missing is sent.
+
+If there is a file of that name already, Attic asks: replace it, keep both, or skip.
+
+## Finding something
+
+Press <kbd>/</kbd> or use the field at the top. A part of the name is enough. In your pages it also searches what is written.
+
+A star (“Favorite” in the menu) keeps something close by.
+
+## Getting something back
+
+- **Thrown away:** it is in the trash for 30 days.
+- **Overwritten:** open the file and choose “Details and versions”. The last 30 versions are kept, for half a year. Pages keep 300, without an end.
+- **Undo:** right after you moved or threw away something, the message at the bottom has an “Undo”.
+
+Trash and versions take up room too. They are no backup: that is what whoever runs the server has to take care of.
+
+## The files are really there
+
+Attic doesn’t hide your files in a database. On the server each person has a folder, and in it are the same names and folders that you see here. What is put there by other means shows up here within a day, or as soon as you open the folder.

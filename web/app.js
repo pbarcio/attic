@@ -8,6 +8,7 @@ import * as shares from './shares.js';
 import { chooseFiles, watch } from './upload.js';
 import { moveIn } from './drive.js';
 import * as servers from './servers.js';
+import { system } from './system.js';
 
 let docs = null, help = null; // with the editor it is large, so it comes when it is needed
 const later = (what) => async (...a) => { docs ??= await import('./docs.js'); return docs[what](...a); };
@@ -26,9 +27,9 @@ export const go = (...where) => { location.hash = to(...where); };
 // page: [name in the menu, picture, what draws it, only for owners]
 const PAGES = {
   '': ['Home', 'home', pages.home], files: ['Files', 'folder', files.page], docs: ['Documents', 'page', later('overview')], page: ['Documents', 'page', later('page')], favorites: ['Favorites', 'star', pages.favorites], recent: ['Recent', 'clock', pages.recent], search: ['Search', 'search', pages.search],
-  shares: ['Shares', 'link', shares.page], servers: ['Servers', 'server', servers.page, true], trash: ['Trash', 'trash', pages.trash], activity: ['Activity', 'pulse', pages.activity], people: ['People', 'users', account.people, true], account: ['Account', 'user', account.account], help: ['Help', 'idea', async (rest) => { help ??= await import('./help.js'); return help.page(rest); }],
+  shares: ['Shares', 'link', shares.page], servers: ['Servers', 'server', servers.page, true], trash: ['Trash', 'trash', pages.trash], activity: ['Activity', 'pulse', pages.activity], people: ['People', 'users', account.people, true], system: ['This server', 'gear', system, true], account: ['Account', 'user', account.account], help: ['Help', 'idea', async (rest) => { help ??= await import('./help.js'); return help.page(rest); }],
 };
-const MENU = ['', 'files', 'docs', 'shares', 'servers', 'favorites', null, 'activity', 'trash', 'people', 'help'];
+const MENU = ['', 'files', 'docs', 'shares', 'servers', 'favorites', null, 'activity', 'trash', 'people', 'system', 'help'];
 
 const mayGo = (k) => k !== null && (!PAGES[k][3] || me.role === 'owner') && (k !== 'servers' || me.servers);
 function menuLinks() {

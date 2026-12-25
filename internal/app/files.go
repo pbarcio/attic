@@ -43,7 +43,7 @@ func (c *call) list() error {
 	if err != nil {
 		return err
 	}
-	if err := c.a.indexFolder(s.Key, p, list); err != nil {
+	if err := c.a.indexFolder(s, p, list); err != nil {
 		return err
 	}
 	stars, err := c.marks("SELECT path, 1 FROM favorites WHERE person = ? AND space = ?", c.p.ID, s.Key)
@@ -139,10 +139,7 @@ func (c *call) move() error {
 		}
 		var at string
 		if s == to {
-			if at, err = s.Move(p, dir, name, q.Name == ""); err != nil {
-				return err
-			}
-			if err := c.a.indexMove(s.Key, p, at); err != nil {
+			if at, err = c.a.move(s, p, dir, name, q.Name == ""); err != nil {
 				return err
 			}
 		} else if at, err = c.across(s, p, to, dir, ""); err != nil {

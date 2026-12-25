@@ -368,6 +368,9 @@ func (a *App) Work(stop <-chan struct{}) {
 			continue
 		}
 		a.tidy()
+		if err := a.copyDB(); err != nil {
+			a.log.Printf("copying the database: %v", err)
+		}
 		if n%24 == 0 {
 			a.scanAll()
 		}

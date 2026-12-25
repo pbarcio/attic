@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -296,4 +297,53 @@ func TestSharedPage(t *testing.T) {
 	try(v, at+"&path=Day.md", "unused.png", true)
 	try(v, at+"&path=Day.md", "../Other.md", false)
 	try(v, at+"&path=Day.md", "../../b.png", false)
+}
+
+// Things are moved while the whole folder is being read in the background: nothing may get lost from the list on the way.
+func TestIndexWhileMoving(t *testing.T) {
+	h := newHouse(t)
+	sam := h.owner("Sam")
+	for _, f := range []string{"a", "b"} {
+		sam.must("POST", "/api/folders", map[string]any{"space": "mine", "path": "", "name": f})
+		for i := range 40 {
+			sam.upload("mine", f, fmt.Sprint(f, i, ".txt"), "x", "ask")
+		}
+	}
+	h.at = h.at.Add(time.Minute)
+	h.a.now = time.Now
+	s, _ := h.a.disk.Space("sam")
+	stop, done := make(chan struct{}), make(chan struct{})
+	for range 2 {
+		go func() {
+			defer func() { done <- struct{}{} }()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					h.a.indexTree(s, "")
+				}
+			}
+		}()
+	}
+	at := "a/a7.txt"
+	for i := range 120 {
+		to := []string{"b", "a"}[i%2]
+		sam.must("POST", "/api/move", map[string]any{"items": []any{map[string]any{"space": "mine", "path": at}}, "to": map[string]any{"space": "mine", "path": to}})
+		at = to + "/a7.txt"
+	}
+	close(stop)
+	<-done
+	<-done
+	var n int
+	if h.a.db.QueryRow("SELECT count(*) FROM files WHERE space = 'sam' AND name = 'a7.txt'").Scan(&n); n != 1 {
+		t.Errorf("a7.txt is %d times in the index", n)
+	}
+	if h.a.db.QueryRow("SELECT count(*) FROM files WHERE space = 'sam' AND folder = 0").Scan(&n); n != 80 {
+		t.Errorf("%d of 80 files are in the index", n)
+	}
+	h.a.indexTree(s, "")
+	if h.a.db.QueryRow("SELECT count(*) FROM files WHERE space = 'sam' AND path = ?", at).Scan(&n); n != 1 {
+		t.Error("it isn't where it is")
+	}
 }

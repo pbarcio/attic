@@ -296,9 +296,7 @@ func (d *davFS) Rename(_ context.Context, from, to string) error {
 	}
 	var at string
 	if s == t {
-		if at, err = s.Move(p, disk.Dir(q), path.Base(q), false); err == nil {
-			err = d.c.a.indexMove(s.Key, p, at)
-		}
+		at, err = d.c.a.move(s, p, disk.Dir(q), path.Base(q), false)
 	} else {
 		at, err = d.c.across(s, p, t, disk.Dir(q), path.Base(q))
 	}

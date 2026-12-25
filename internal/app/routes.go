@@ -115,6 +115,7 @@ var routes = []route{
 	{method: "DELETE", path: "/api/s/{token}/uploads/{id}", who: anyone, share: true, do: visiting(shareRequest, (*call).uploadDrop)},
 
 	// for the owner
+	{method: "GET", path: "/api/system", who: owner, do: (*call).system},
 	{method: "GET", path: "/api/people", who: owner, do: (*call).people},
 	{method: "PUT", path: "/api/people/{id}", who: owner, fresh: true, do: (*call).personChange},
 	{method: "DELETE", path: "/api/people/{id}", who: owner, fresh: true, do: (*call).personDrop},

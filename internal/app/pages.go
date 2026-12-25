@@ -548,10 +548,7 @@ func (c *call) pageMove() error {
 		}
 		var now string
 		if to == s {
-			if now, err = s.Move(from, dir, n, false); err != nil {
-				return err
-			}
-			if err := c.a.indexMove(s.Key, from, now); err != nil {
+			if now, err = c.a.move(s, from, dir, n, false); err != nil {
 				return err
 			}
 		} else {
@@ -581,7 +578,7 @@ func (c *call) across(s *disk.Space, p string, to *disk.Space, dir, name string)
 		return "", err
 	}
 	if want := disk.Join(dir, name); name != "" && at != want {
-		if at, err = to.Move(at, dir, name, false); err != nil {
+		if at, err = c.a.move(to, at, dir, name, false); err != nil {
 			return "", err
 		}
 	}
