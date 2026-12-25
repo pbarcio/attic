@@ -14,7 +14,7 @@ struct DocsView: View {
             if let roots {
                 if roots.allSatisfy(\.kids.isEmpty) { EmptyNote(symbol: "doc.text", title: "No pages yet", text: "Notes, plans, recipes: everything with more words than a file name.", again: nil).listRowBackground(Color.clear); Button { model.newPage() } label: { Label("Write the first one", systemImage: "square.and.pencil") }.buttonStyle(PrimaryPill()).frame(maxWidth: .infinity).listRowBackground(Color.clear) }
                 ForEach(roots.filter { !$0.kids.isEmpty }) { r in Section { ForEach(shown(r, 0), id: \.0.id) { n, depth in row(n, depth) } } header: { Text(r.space == "mine" ? "My pages" : "Shared").font(.jakarta(12.5, .bold)) } }
-            } else if let wrong { EmptyNote(symbol: "wifi.exclamationmark", title: wrong, again: { Task { await load() } }).listRowBackground(Color.clear) } else { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
+            } else if let wrong { EmptyNote(symbol: "wifi.exclamationmark", title: wrong, text: Away.hint, again: { Task { await load() } }).listRowBackground(Color.clear) } else { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
         }
         .canvas().navigationTitle("Documents").refreshable { await load() }
         .toolbar { ToolbarItem(placement: .primaryAction) { Button("New page", systemImage: "square.and.pencil") { model.newPage() } } }
@@ -41,30 +41,29 @@ struct DocsView: View {
     }
     private func flip(_ n: Node) { withAnimation(.snappy) { if open.remove(n.id) == nil { open.insert(n.id) } } }
     private func load() async {
-        guard let s = model.server else { return }
-        do {
-            let items = try await (s.get("/api/pages") as Items<Entry>).items
-            var all: [String: Node] = [:]
-            func at(_ space: String, _ key: String) -> Node { let id = "\(space)/\(key)"; if let n = all[id] { return n }; let n = Node(space, key); all[id] = n; return n }
-            let tops = ["mine", "shared"].map { at($0, "Documents") }
-            for i in items {
-                let page = i.folder != true, n = at(i.space, page ? String(i.path.dropLast(3)) : i.path)
-                if let p = i.pos { n.pos = p }
-                if page { n.path = i.path; n.icon = i.icon ?? "" }
+        do { try await model.look("/api/pages", fresh: roots == nil) { (l: Items<Entry>) in show(l.items) } } catch { let t = Trouble.of(error); if t.code == "signin" { model.oops(error) } else if t.code != "cancelled" { wrong = t.localizedDescription } }
+    }
+    private func show(_ items: [Entry]) {
+        var all: [String: Node] = [:]
+        func at(_ space: String, _ key: String) -> Node { let id = "\(space)/\(key)"; if let n = all[id] { return n }; let n = Node(space, key); all[id] = n; return n }
+        let tops = ["mine", "shared"].map { at($0, "Documents") }
+        for i in items {
+            let page = i.folder != true, n = at(i.space, page ? String(i.path.dropLast(3)) : i.path)
+            if let p = i.pos { n.pos = p }
+            if page { n.path = i.path; n.icon = i.icon ?? "" }
+        }
+        for n in Array(all.values) where n.key != "Documents" {
+            var k = n
+            while true { // folders on the way that nobody named
+                let up = (k.key as NSString).deletingLastPathComponent, had = all["\(k.space)/\(up)"] != nil, parent = at(k.space, up)
+                if !parent.kids.contains(where: { $0 === k }) { parent.kids.append(k) }
+                if had || up.isEmpty { break }
+                k = parent
             }
-            for n in Array(all.values) where n.key != "Documents" {
-                var k = n
-                while true { // folders on the way that nobody named
-                    let up = (k.key as NSString).deletingLastPathComponent, had = all["\(k.space)/\(up)"] != nil, parent = at(k.space, up)
-                    if !parent.kids.contains(where: { $0 === k }) { parent.kids.append(k) }
-                    if had || up.isEmpty { break }
-                    k = parent
-                }
-            }
-            for n in all.values { n.kids.sort { ($0.pos == 0 ? .max : $0.pos, $0.title.lowercased()) < ($1.pos == 0 ? .max : $1.pos, $1.title.lowercased()) } }
-            roots = tops
-            wrong = nil
-        } catch { let t = Trouble.of(error); if t.code == "signin" { model.oops(error) } else if t.code != "cancelled" { wrong = t.localizedDescription } }
+        }
+        for n in all.values { n.kids.sort { ($0.pos == 0 ? .max : $0.pos, $0.title.lowercased()) < ($1.pos == 0 ? .max : $1.pos, $1.title.lowercased()) } }
+        roots = tops
+        wrong = nil
     }
 }
 
@@ -83,7 +82,27 @@ extension AppModel {
 /// A page, in the website's own editor: tables, pictures, diagrams and history are the same everywhere.
 struct PageView: View {
     let place: Place
-    var body: some View { WebPage(to: "page/\(place.space)/\(place.path)", title: String(place.name.dropLast(3)), page: true) }
+    @Environment(AppModel.self) private var model
+    @State private var old: String?
+    var body: some View {
+        Group {
+            if let old, model.away { PageText(text: old, place: place).navigationTitle(String(place.name.dropLast(3))).navigationBarTitleDisplayMode(.inline) } else { WebPage(to: "page/\(place.space)/\(place.path)", title: String(place.name.dropLast(3)), page: true) }
+        }
+        .task(id: "\(place) \(model.away)") { await remember() }
+    }
+    /// The text of the page stays here for when there is no connection.
+    private func remember() async {
+        guard let s = model.server else { return }
+        if old == nil { old = (model.kept.whatever(place.space + "/" + place.path) ?? Last.data(s, "/api/raw", place.query)).flatMap { String(data: $0, encoding: .utf8) } }
+        if model.away { return }
+        var r = s.request("GET", "/api/raw", place.query)
+        r.timeoutInterval = 12
+        do {
+            let (d, a) = try await Server.session.data(for: r)
+            try Server.check(d, a)
+            if d.count < 2_000_000 { Last.keep(d, s, "/api/raw", place.query); old = String(data: d, encoding: .utf8) }
+        } catch { if Trouble.of(error).code == "offline" { model.away = true } }
+    }
 }
 
 struct WebPage: View {
@@ -96,7 +115,7 @@ struct WebPage: View {
     var body: some View {
         ZStack {
             if let s = model.server, wrong == nil { Web(server: s, to: to, loading: $loading, wrong: $wrong, title: $now) { model.leave($0) }.ignoresSafeArea(.container, edges: .bottom).id(s) }
-            if let wrong { EmptyNote(symbol: "wifi.exclamationmark", title: wrong, again: { self.wrong = nil; loading = true }) } else if loading { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.canvas) }
+            if let wrong { EmptyNote(symbol: "wifi.exclamationmark", title: wrong, text: Away.hint, again: { self.wrong = nil; loading = true }) } else if loading { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.canvas) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.canvas.ignoresSafeArea())
         .navigationTitle(now.isEmpty ? title : now).navigationBarTitleDisplayMode(.inline)
@@ -148,7 +167,9 @@ struct Web: UIViewRepresentable {
         v.isInspectable = true
         #endif
         context.coordinator.watch(v)
-        v.load(server.request("GET", "/api/app/page", [("to", to)]))
+        var r = server.request("GET", "/api/app/page", [("to", to)])
+        r.timeoutInterval = 15
+        v.load(r)
         return v
     }
     func updateUIView(_: WKWebView, context: Context) {}

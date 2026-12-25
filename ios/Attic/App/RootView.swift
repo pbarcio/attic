@@ -60,7 +60,7 @@ struct Pages<Root: View>: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { UploadsBar() }
+        .safeAreaInset(edge: .bottom, spacing: 0) { VStack(spacing: 0) { AwayBar(); UploadsBar() }.animation(.snappy, value: model.away) }
     }
 }
 

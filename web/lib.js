@@ -80,11 +80,16 @@ export class Trouble extends Error {
 let confirmer = null; // account.js puts in what asks for the passkey again
 export const setConfirmer = (f) => { confirmer = f; };
 
+let version = '';
+/** The server has been updated since this website was opened. */
+export let old = false;
 export async function api(method, path, body, more = {}) {
   let res;
   try {
     res = await fetch(path, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), ...more });
   } catch (e) { throw e.name === 'AbortError' ? e : new Trouble('offline'); }
+  const now = res.headers.get('X-Attic');
+  if (now) { version ||= now; old ||= now !== version; }
   const said = await res.json().catch(() => ({}));
   if (res.ok) return said;
   if (res.status === 401 && said.error === 'signin') dispatchEvent(new Event('attic:out'));

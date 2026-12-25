@@ -45,7 +45,7 @@ struct SettingsView: View {
             Section {
                 Toggle("Show in the Files app", isOn: $inFiles).onChange(of: inFiles) { Files.on = inFiles; Files.domains() }
             } footer: { Text("Then Attic stands beside iCloud Drive in Files, and in every app that opens or saves files. The lock doesn’t count there.").font(.jakarta(12.5)) }.listRowBackground(Color.panel)
-            Section("Room") { LabeledContent("Kept on this device", value: Say.size(kept.size)); Button("Forget what was looked at") { for f in ["seen", "pictures"] { try? FileManager.default.removeItem(at: URL.cachesDirectory.appending(path: f)) }; model.toast("Done") } }.listRowBackground(Color.panel)
+            Section("Room") { LabeledContent("Kept on this device", value: Say.size(kept.size)); Button("Forget what was looked at") { Last.forget(); model.toast("Done") } }.listRowBackground(Color.panel)
             if let a = model.account {
                 Section { Button("Sign out of \(a.host)", role: .destructive) { out = true } } footer: { Text("Attic \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))").font(.jakarta(12.5)) }.listRowBackground(Color.panel)
             }

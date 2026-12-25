@@ -21,6 +21,12 @@ final class CoreTests: XCTestCase {
     }
     func testWords() { XCTAssertEqual(Trouble(code: "gone").localizedDescription, "It isn’t there any more."); XCTAssertEqual(Trouble(code: "?").localizedDescription, "Something went wrong.") }
     func testSizes() { XCTAssertEqual(Say.size(999), "999 B"); XCTAssertEqual(Say.size(1_500), "1.5 KB"); XCTAssertEqual(Say.size(999_950), "1.0 MB"); XCTAssertEqual(Say.size(52_428_800), "52 MB") }
+    func testLinksInPages() {
+        let p = Place(space: "mine", path: "Documents/House/Garden.md")
+        XCTAssertEqual(PageText.beside(p, "Garden/Watering%20%C3%BC.md")?.path, "Documents/House/Garden/Watering ü.md")
+        XCTAssertEqual(PageText.beside(p, "../Plan.md")?.path, "Documents/Plan.md")
+        XCTAssertNil(PageText.beside(p, "../../../x.md"))
+    }
     func testPairing() {
         XCTAssertEqual(Pairing(URLComponents(string: "attic://pair?server=https%3A%2F%2Fa.example&code=x")!)?.address.host(), "a.example")
         XCTAssertNil(Pairing(URLComponents(string: "https://pair?server=https%3A%2F%2Fa.example&code=x")!))

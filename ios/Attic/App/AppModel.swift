@@ -20,6 +20,8 @@ enum TabName: String, Hashable { case home, files, docs, servers, more }
     var sharing: ShareDraft?
     var pairing: Pairing?
     var ended: String?
+    /// The server didn't answer the last time
+    var away = false
     let uploads = Uploads()
     let kept = Kept()
     @ObservationIgnored private let toaster = Toaster()
@@ -49,6 +51,7 @@ enum TabName: String, Hashable { case home, files, docs, servers, more }
         if a != nil, server == nil { Accounts.remove(a!); account = nil } // the key is gone (another device's backup)
         Accounts.current = account
         me = nil
+        away = false
         paths = [:]
         kept.use(server)
         Task { await refreshMe() }
@@ -64,6 +67,7 @@ enum TabName: String, Hashable { case home, files, docs, servers, more }
     func signOut(_ a: Account, tell: Bool = true) async {
         if tell, let s = Server(a) { try? await s.tell("POST", "/api/signout") }
         kept.forget(a)
+        Last.forget()
         Accounts.remove(a)
         Files.domains()
         if account?.id == a.id { use(Accounts.current) }

@@ -1,11 +1,11 @@
 // The frame: who is here, the menu, which page is shown.
-import { h, icon, get, add, size, oops, spinner, menu, empty, toast, Trouble } from './lib.js';
+import { h, icon, get, add, size, oops, spinner, menu, empty, toast, old, Trouble } from './lib.js';
 import * as files from './files.js';
 import * as pages from './pages.js';
 import * as account from './account.js';
 import { door } from './door.js';
 import * as shares from './shares.js';
-import { chooseFiles, watch } from './upload.js';
+import { chooseFiles, watch, idle } from './upload.js';
 import { moveIn } from './drive.js';
 import * as servers from './servers.js';
 import { system } from './system.js';
@@ -109,7 +109,10 @@ export async function start() {
 }
 
 let last = '';
-addEventListener('hashchange', () => { const base = location.hash.split('?')[0]; if (base !== last) scrollTo(0, 0); last = base; document.querySelector('dialog.view')?.close(); show().catch(oops); });
+addEventListener('hashchange', async () => {
+  if (old && idle() && (!docs || await docs.clean())) { location.reload(); return; } // the server was updated: this is the moment nobody minds
+  const base = location.hash.split('?')[0]; if (base !== last) scrollTo(0, 0); last = base; document.querySelector('dialog.view')?.close(); show().catch(oops);
+});
 addEventListener('attic:out', () => { if (status.signedIn) { status.signedIn = false; frame = null; start(); } });
 addEventListener('keydown', (e) => { if (e.key === '/' && frame && !e.target.isContentEditable && !e.target.closest('input, textarea, select, dialog, [popover]')) { e.preventDefault(); frame.input.focus(); } });
 addEventListener('attic:changed', () => refreshMe().catch(() => {}));

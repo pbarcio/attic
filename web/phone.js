@@ -14,7 +14,8 @@ export const keepWaiting = () => store.set(location.hash);
 const card = (...inside) => document.body.replaceChildren(h('main.door', h('div.door-card', h('img', { src: '/logo.svg', alt: '' }), ...inside)));
 
 /** The app has opened the website and asks to be let in: #/app/<what it proves itself with>/<its number>/<the device> */
-export async function connect([challenge, state, device = 'iPhone']) {
+export async function connect([challenge, state, asked]) {
+  const device = asked === 'iPad' ? 'iPad' : 'iPhone'; // it comes from outside, so not just anything
   store.set('');
   document.title = 'Attic';
   if (!me.name) Object.assign(me, await get('/api/me'));

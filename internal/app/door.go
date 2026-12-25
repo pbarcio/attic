@@ -183,6 +183,9 @@ func (a *App) guard(rt route) http.Handler {
 			if err := c.whoAsks(rt.dav); err != nil {
 				return err
 			}
+			if c.p != nil {
+				w.Header().Set("X-Attic", Version) // so that an open website notices that it is an old one
+			}
 			if rt.who != anyone && c.p == nil {
 				if rt.dav {
 					w.Header().Set("WWW-Authenticate", `Basic realm="Attic", charset="UTF-8"`)

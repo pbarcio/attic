@@ -34,7 +34,7 @@ Read this first when going on. The plan is in PLAN.md; every step there ends up 
 - [x] Work that goes on by itself (`jobs.go`), shown where uploads are shown
 - [x] "From another drive": the exports of Google, Dropbox and Apple; ZIP files are unpacked on the server (`unpack.go`)
 - [x] Keys for apps (`keys.go`): look, change or share; everything or one folder; only from home; with an end
-- [x] A file in one go (`PUT /api/raw`) and WebDAV (`dav.go`). Tried with rclone and litmus; not yet with the Finder and Windows
+- [x] A file in one go (`PUT /api/raw`) and WebDAV (`dav.go`). Tried with rclone, litmus and a Mac; not yet with Windows
 - [x] MCP for Claude and other assistants (`mcp.go`), with a key. Sign-in with OAuth, which claude.ai needs, is missing
 - [x] The help (`web/help/*.md`, shown by `help.js`), with all addresses for scripts; a test compares it with `routes.go`
 - [ ] Writing on servers, if it is wanted

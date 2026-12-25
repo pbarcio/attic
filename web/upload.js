@@ -64,6 +64,8 @@ export async function watch(quiet) {
 }
 const seen = new Set(), DOING = { fetch: ['Copying', 'Copied'], unpack: ['Unpacking', 'Unpacked'] };
 let watching = 0;
+/** Nothing is on its way from this window. */
+export const idle = () => !queue.some((u) => !u.job && (u.state === 'run' || u.state === 'wait'));
 /** Ends when nothing is on its way any more. */
 export const arrived = () => new Promise((ok) => { const look = () => { if (queue.some((u) => u.state === 'run' || u.state === 'wait')) setTimeout(look, 300); else ok(!queue.some((u) => u.state === 'bad')); }; look(); });
 

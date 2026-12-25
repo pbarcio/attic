@@ -36,7 +36,7 @@ struct HomeView: View {
                 }
                 if let top = opened.first ?? recent.first { hero(top) } else if loaded {
                     EmptyNote(symbol: "house", title: "Your attic is empty", text: "What you put in here is on your own server and nowhere else.")
-                } else if let wrong { EmptyNote(symbol: "wifi.exclamationmark", title: wrong, text: model.kept.chosen.isEmpty ? "" : "What you keep on this device is there all the same.", again: { Task { await load() } }) } else { ProgressView().frame(maxWidth: .infinity).padding(40) }
+                } else if let wrong { EmptyNote(symbol: "wifi.exclamationmark", title: wrong, text: Away.hint + (model.kept.chosen.isEmpty ? "" : " What you keep on this device is there all the same."), again: { Task { await load() } }) } else { ProgressView().frame(maxWidth: .infinity).padding(40) }
                 row("Favorites", stars, .favorites)
                 row("New here", recent, .recent)
             }
@@ -75,12 +75,12 @@ struct HomeView: View {
         }
     }
     private func load() async {
-        guard let s = model.server else { return }
+        let first = !loaded
         do {
-            async let a: Items<Item> = s.get("/api/opened")
-            async let b: Items<Item> = s.get("/api/recent")
-            async let c: Items<Item> = s.get("/api/favorites")
-            (opened, recent, stars) = try await (a.items, b.items, c.items)
+            async let a: Void = model.look("/api/opened", fresh: first) { (l: Items<Item>) in opened = l.items }
+            async let b: Void = model.look("/api/recent", fresh: first) { (l: Items<Item>) in recent = l.items }
+            async let c: Void = model.look("/api/favorites", fresh: first) { (l: Items<Item>) in stars = l.items; loaded = true }
+            _ = try await (a, b, c)
             loaded = true
             wrong = nil
         } catch { let t = Trouble.of(error); if t.code == "signin" { model.oops(error) } else if t.code != "cancelled" { wrong = t.localizedDescription } }

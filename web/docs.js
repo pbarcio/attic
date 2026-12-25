@@ -214,6 +214,8 @@ export function leave(gone) {
   p.editor.destroy();
 }
 async function flush() { if (now?.dirty || now?.saving) await store(now); }
+/** Is everything written down on the server? */
+export async function clean() { await flush().catch(() => {}); return !now?.dirty; }
 function text(p) { return write(p.editor.doc(), p.page); }
 function status(p, what) {
   p.badge.className = `badge ${{ saved: 'ok', saving: '', waiting: 'warn', quarrel: 'warn' }[what]}`;

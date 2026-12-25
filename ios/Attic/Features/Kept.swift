@@ -46,6 +46,8 @@ import SwiftUI
     func has(_ i: Item) -> Bool { chosen.contains { $0.id == i.id } }
     /// The file, if it is here as it is on the server.
     func find(_ i: Item) -> URL? { if let h = here[i.id], h.time == i.time, h.size == i.size || i.time == 0, let f = file(h), FileManager.default.fileExists(atPath: f.path(percentEncoded: false)) { f } else { nil } }
+    /// What is kept of a file, whether it is the newest or not
+    func whatever(_ id: String) -> Data? { here[id].flatMap(file).flatMap { try? Data(contentsOf: $0) } }
     var size: Int64 { here.values.reduce(0) { $0 + $1.size } }
 
     func flip(_ i: Item) {

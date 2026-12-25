@@ -195,7 +195,7 @@ struct FolderView: View {
                 if items.isEmpty {
                     ScrollView { EmptyNote(symbol: "folder", title: "Nothing in here yet", text: "The plus at the top puts something in.").padding(.top, 60) }.refreshable { await load() }.canvas()
                 } else { Listing(items: sorted(items), reload: load) }
-            } else if let wrong { ScrollView { EmptyNote(symbol: "wifi.exclamationmark", title: wrong, text: "What you keep on this device is there without a connection, under More.", again: { Task { await load() } }).padding(.top, 60) }.canvas() } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.canvas) }
+            } else if let wrong { ScrollView { EmptyNote(symbol: "wifi.exclamationmark", title: wrong, text: Away.hint + (model.kept.chosen.isEmpty ? "" : " What you keep on this device is there all the same, under More."), again: { Task { await load() } }).padding(.top, 60) }.canvas() } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.canvas) }
         }
         .environment(\.editMode, $edit)
         .navigationTitle(place.name).navigationBarTitleDisplayMode(place.path.isEmpty ? .large : .inline)
@@ -216,8 +216,7 @@ struct FolderView: View {
         .dropDestination(for: URL.self) { urls, _ in model.uploads.add(urls.filter(\.isFileURL).map { .init(file: $0, name: $0.lastPathComponent, ours: false) }, to: place); return true }
     }
     private func load() async {
-        guard let s = model.server else { return }
-        do { items = try await (s.get("/api/files", place.query) as Items<Item>).items; wrong = nil } catch {
+        do { try await model.look("/api/files", place.query, fresh: items == nil) { (l: Items<Item>) in items = l.items; wrong = nil } } catch {
             let t = Trouble.of(error)
             if t.code == "cancelled" { return }
             if t.code == "signin" { model.oops(error) } else if items == nil || t.code == "gone" { items = nil; wrong = t.localizedDescription } else { model.oops(error) }
@@ -240,14 +239,13 @@ struct ListView: View {
     var body: some View {
         Group {
             if let items, !items.isEmpty { Listing(items: items, place: true, reload: load) } else {
-                ScrollView { Group { if items != nil { EmptyNote(symbol: symbol, title: nothing, text: text) } else if let wrong { EmptyNote(symbol: "wifi.exclamationmark", title: wrong, again: { Task { await load() } }) } else { ProgressView() } }.padding(.top, 60).frame(maxWidth: .infinity) }.canvas()
+                ScrollView { Group { if items != nil { EmptyNote(symbol: symbol, title: nothing, text: text) } else if let wrong { EmptyNote(symbol: "wifi.exclamationmark", title: wrong, text: Away.hint, again: { Task { await load() } }) } else { ProgressView() } }.padding(.top, 60).frame(maxWidth: .infinity) }.canvas()
             }
         }
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline).task(id: model.changes) { await load() }
     }
     private func load() async {
-        guard let s = model.server else { return }
-        do { items = try await (s.get(address) as Items<Item>).items } catch { let t = Trouble.of(error); if t.code == "signin" { model.oops(error) } else if t.code != "cancelled" { wrong = t.localizedDescription } }
+        do { try await model.look(address, fresh: items == nil) { (l: Items<Item>) in items = l.items } } catch { let t = Trouble.of(error); if t.code == "signin" { model.oops(error) } else if t.code != "cancelled" { wrong = t.localizedDescription } }
     }
 }
 

@@ -5,8 +5,8 @@ import XCTest
 @MainActor final class Walk: XCTestCase {
     let app = XCUIApplication(), env = ProcessInfo.processInfo.environment
     override func setUp() async throws { continueAfterFailure = false }
-    private func start(_ more: [String] = [], signedIn: Bool = true) {
-        app.launchArguments = (signedIn ? ["-server", env["SERVER"] ?? "", "-key", env["KEY"] ?? ""] : ["-signout", "YES"]) + more
+    private func start(_ more: [String] = [], signedIn: Bool = true, server: String? = nil) {
+        app.launchArguments = (signedIn ? ["-server", server ?? env["SERVER"] ?? "", "-key", env["KEY"] ?? ""] : ["-signout", "YES"]) + more
         app.launch()
     }
     private func shot(_ name: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a); if let d = env["SHOTS"] { try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(filePath: "\(d)/\(name).png")) } }
@@ -203,6 +203,28 @@ import XCTest
         wait(text("in your attic"), 40)
         shot("g-on")
         XCTAssertTrue(names("").contains("film.mp4"))
+    }
+
+    /// Without a connection the lists stay, and a page can be read
+    func testAway() {
+        start(["-tab", "files", "-go", "files/mine/House"])
+        wait(text("Lease 2026.pdf"))
+        app.terminate()
+        start(["-tab", "docs", "-go", "page/mine/Documents/House/Garden.md"])
+        wait(app.webViews.firstMatch.staticTexts["This year"].firstMatch, 20)
+        app.terminate()
+        let nobody = "http://localhost:9"
+        start(["-tab", "files", "-go", "files/mine/House"], server: nobody)
+        wait(text("The server can’t be reached"), 20)
+        XCTAssertTrue(text("Lease 2026.pdf").exists)
+        app.terminate()
+        start(["-tab", "docs", "-go", "page/mine/Documents/House/Garden.md"], server: nobody)
+        wait(text("Without a connection a page can only be read"), 20)
+        XCTAssertTrue(text("Two more raised beds").exists)
+        shot("n-page")
+        button("Try again").tap()
+        sleep(1)
+        XCTAssertTrue(text("The server can’t be reached").exists)
     }
 
     func testFilm() {
