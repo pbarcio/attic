@@ -8,10 +8,10 @@ Read this first when going on. The plan is in PLAN.md; every step there ends up 
 - [x] Sign-in: setup code, passkeys, OpenID Connect, recovery code, invitations, devices, "is it still you?"
 - [x] Addresses for files, search, favorites, versions, trash, ZIP, small pictures, people, activity
 - [x] Tests that attack all of it (`internal/app/app_test.go`)
-- [ ] Test of the sign-in with a provider (a pretend one)
-- [ ] Website
-- [ ] Docker image, memory test, 10 GB upload with a broken connection
-- [ ] Running at home, over the VPN only
+- [x] Test of the sign-in with a provider (a pretend one that also cheats, `provider_test.go`)
+- [x] Website (`web/`: plain modules, no build step, no HTML out of strings)
+- [x] Docker image (102 MB); 13 MB of memory idle, 23 MB at the most during a 10 GB upload with the server killed twice
+- [x] Running at home, over the VPN only
 
 ## Then
 Steps 2 to 6 of PLAN.md.
