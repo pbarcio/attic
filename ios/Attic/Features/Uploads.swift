@@ -1,0 +1,274 @@
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+import VisionKit
+
+/// What is on its way into Attic. One after the other; a broken connection is waited for.
+@MainActor @Observable final class Uploads {
+    struct Source { var file: URL, name: String, ours: Bool } // ours: a copy that is deleted afterwards
+    enum State: Equatable { case waits, runs, done, asks, bad(String) }
+    @MainActor @Observable final class Job: Identifiable {
+        let id = UUID(), source: Source, to: Place, size: Int64
+        var how = "ask"
+        var sent: Int64 = 0
+        var state = State.waits
+        init(_ s: Source, to p: Place) { source = s; to = p; size = Int64((try? s.file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+    }
+    private(set) var jobs: [Job] = []
+    /// While pictures are copied out of the photo library
+    var preparing = 0
+    @ObservationIgnored weak var model: AppModel?
+    @ObservationIgnored private var running: Task<Void, Never>?
+
+    var open: [Job] { jobs.filter { $0.state != .done } }
+    var asking: Job? { jobs.first { $0.state == .asks } }
+    var part: Double { let all = jobs.reduce(0) { $0 + max($1.size, 1) }; return all == 0 ? 0 : Double(jobs.reduce(0) { $0 + ($1.state == .done ? max($1.size, 1) : $1.sent) }) / Double(all) }
+
+    func add(_ s: [Source], to: Place) {
+        if jobs.allSatisfy({ $0.state == .done }) { jobs = [] }
+        jobs += s.map { Job($0, to: to) }
+        go()
+    }
+    func answer(_ j: Job, _ how: String?, all: Bool) {
+        for x in all ? jobs.filter({ $0.state == .asks || $0.state == .waits }) : [j] {
+            if let how { x.how = how; if x.state == .asks { x.state = .waits } } else if x.state == .asks { drop(x) }
+        }
+        go()
+    }
+    func again() { for j in jobs { if case .bad = j.state { j.state = .waits; j.sent = 0 } }; go() }
+    func clear() { running?.cancel(); running = nil; for j in jobs { tidy(j) }; jobs = [] }
+    private func drop(_ j: Job) { tidy(j); jobs.removeAll { $0.id == j.id } }
+    private func tidy(_ j: Job) { if j.source.ours { try? FileManager.default.removeItem(at: j.source.file.deletingLastPathComponent()) } }
+
+    private func go() {
+        guard running == nil, let server = model?.server else { return }
+        // some more seconds when the app is left; what isn't through then goes on when it is opened again
+        let app = UIApplication.shared, more = app.beginBackgroundTask()
+        app.isIdleTimerDisabled = true
+        running = Task {
+            var some = false
+            while let j = jobs.first(where: { $0.state == .waits }), !Task.isCancelled {
+                j.state = .runs
+                do {
+                    _ = try await server.upload(j.source.file, as: j.source.name, to: j.to, how: j.how) { n in Task { @MainActor in if j.state == .runs { j.sent = max(j.sent, min(n, j.size)) } } }
+                    j.sent = j.size
+                    j.state = .done
+                    tidy(j)
+                    some = true
+                    model?.changed()
+                } catch {
+                    let t = Trouble.of(error)
+                    if Task.isCancelled { break }
+                    if t.code == "signin" { j.state = .waits; model?.oops(error); break }
+                    j.state = t.code == "exists" ? .asks : .bad(error is Trouble || t.code == "offline" ? t.localizedDescription : error.localizedDescription)
+                }
+            }
+            running = nil
+            app.isIdleTimerDisabled = false
+            app.endBackgroundTask(more)
+            if some, open.isEmpty { let n = jobs.count; model?.toast(n == 1 ? "“\(Say.brief(jobs[0].source.name))” is in your attic" : "\(n) files are in your attic"); try? await Task.sleep(for: .seconds(2)); if open.isEmpty { jobs = [] } }
+        }
+    }
+
+    /// A folder of its own for each, so that names can't get in each other's way.
+    nonisolated static func room(_ name: String) throws -> URL {
+        let d = URL.temporaryDirectory.appending(path: "up-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d.appending(path: name.replacingOccurrences(of: "/", with: "-"))
+    }
+}
+
+/// How far the uploads are, over the menu at the bottom of every page.
+struct UploadsBar: View {
+    @Environment(Uploads.self) private var up
+    @State private var whole = false
+    var body: some View {
+        if up.preparing > 0 || !up.jobs.isEmpty {
+            Button { whole = true } label: {
+                HStack(spacing: 12) {
+                    icon.frame(width: 26)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(said).font(.jakarta(13.5, .bold)).foregroundStyle(Color.strong).lineLimit(1).truncationMode(.middle)
+                        if up.preparing == 0 { GradientBar(value: up.part, height: 5) }
+                    }
+                    Text("\(Int(up.part * 100)) %").font(.jakarta(12.5, .semibold)).monospacedDigit().foregroundStyle(Color.muted).opacity(up.preparing > 0 ? 0 : 1)
+                }
+                .padding(.horizontal, 15).padding(.vertical, 11).card(16).padding(.horizontal, 12).padding(.bottom, 8)
+            }
+            .buttonStyle(.plain).transition(.move(edge: .bottom).combined(with: .opacity))
+            .sheet(isPresented: $whole) { UploadsSheet() }
+            .alert("There is something with that name", isPresented: Binding { up.asking != nil && !whole } set: { _ in }, presenting: up.asking) { j in Answers(job: j) } message: { j in Text("“\(j.source.name)” is in “\(j.to.name)” already.") }
+        }
+    }
+    @ViewBuilder private var icon: some View {
+        if bad > 0 { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.bad) } else if up.open.isEmpty, up.preparing == 0 { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.good) } else { ProgressView() }
+    }
+    private var bad: Int { up.jobs.filter { if case .bad = $0.state { true } else { false } }.count }
+    private var said: String {
+        if up.preparing > 0 { return "Getting \(Say.many(up.preparing, "photo")) ready …" }
+        if bad > 0, up.jobs.allSatisfy({ $0.state != .runs && $0.state != .waits }) { return "\(Say.many(bad, "file")) didn’t arrive" }
+        if up.open.isEmpty { return "All there" }
+        let done = up.jobs.filter { $0.state == .done }.count
+        return up.jobs.count == 1 ? "Uploading \(up.jobs[0].source.name)" : "Uploading \(min(done + 1, up.jobs.count)) of \(up.jobs.count)"
+    }
+}
+private struct Answers: View {
+    @Environment(Uploads.self) private var up
+    let job: Uploads.Job
+    var body: some View {
+        Button("Keep both") { up.answer(job, "both", all: false) }
+        Button("Replace it") { up.answer(job, "replace", all: false) }
+        if up.jobs.filter({ $0.state == .asks || $0.state == .waits }).count > 1 { Button("Keep both, for all") { up.answer(job, "both", all: true) }; Button("Replace all") { up.answer(job, "replace", all: true) } }
+        Button("Skip it", role: .cancel) { up.answer(job, nil, all: false) }
+    }
+}
+struct UploadsSheet: View {
+    @Environment(Uploads.self) private var up
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            List(up.jobs) { j in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack { Text(j.source.name).font(.jakarta(14.5, .semibold)).foregroundStyle(Color.strong).lineLimit(1).truncationMode(.middle); Spacer(); state(j) }
+                    if j.state == .runs || j.state == .waits { GradientBar(value: Double(j.sent) / Double(max(1, j.size)), height: 5) }
+                    if case .bad(let w) = j.state { Text(w).font(.jakarta(12.5)).foregroundStyle(Color.bad) }
+                    if j.state == .asks { Text("There is something with that name already.").font(.jakarta(12.5)).foregroundStyle(Color.warn); HStack { Answers(job: j) }.buttonStyle(GlassPill(large: false)) }
+                }.listRowBackground(Color.panel)
+            }
+            .canvas().navigationTitle("Uploads").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) { if up.jobs.contains(where: { if case .bad = $0.state { true } else { false } }) { Button("Try again") { up.again() } } else { Button("Stop all", role: .destructive) { up.clear(); dismiss() } } }
+            }
+        }.presentationDetents([.medium, .large])
+    }
+    @ViewBuilder private func state(_ j: Uploads.Job) -> some View {
+        switch j.state {
+        case .done: Image(systemName: "checkmark").foregroundStyle(Color.good).accessibilityLabel("There")
+        case .runs: Text("\(Say.size(j.sent)) of \(Say.size(j.size))").font(.jakarta(12.5)).monospacedDigit().foregroundStyle(Color.muted)
+        default: Text(Say.size(j.size)).font(.jakarta(12.5)).foregroundStyle(Color.muted)
+        }
+    }
+}
+
+/// The plus: everything that puts something in.
+struct AddMenu<L: View>: View {
+    @Environment(AppModel.self) private var model
+    let to: Place
+    @ViewBuilder var label: () -> L
+    @State private var photos = false
+    @State private var picked: [PhotosPickerItem] = []
+    @State private var files = false
+    @State private var scan = false
+    @State private var camera = false
+    @State private var naming = false
+    @State private var name = ""
+    var body: some View {
+        Menu {
+            Button("Photos", systemImage: "photo.on.rectangle") { photos = true }
+            Button("Files", systemImage: "doc") { files = true }
+            if VNDocumentCameraViewController.isSupported { Button("Scan a document", systemImage: "doc.viewfinder") { scan = true } }
+            if UIImagePickerController.isSourceTypeAvailable(.camera) { Button("Take a photo", systemImage: "camera") { camera = true } }
+            Divider()
+            Button("New folder", systemImage: "folder.badge.plus") { name = ""; naming = true }
+            Button("New page", systemImage: "square.and.pencil") { model.newPage() }
+            Button("Ask others for files", systemImage: "tray.and.arrow.down") { model.sharing = ShareDraft(request: to) }
+        } label: { label() }
+        .accessibilityLabel("Add")
+        .photosPicker(isPresented: $photos, selection: $picked, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
+        .onChange(of: picked) { let p = picked; picked = []; if !p.isEmpty { take(p) } }
+        .fileImporter(isPresented: $files, allowedContentTypes: [.item], allowsMultipleSelection: true) { r in
+            switch r { case .success(let u): model.uploads.add(u.map { .init(file: $0, name: $0.lastPathComponent, ours: false) }, to: to); case .failure(let e): model.oops(e) }
+        }
+        .fullScreenCover(isPresented: $scan) { Scanner { pages in scan = false; if let pages { keep(pages) } }.ignoresSafeArea() }
+        .fullScreenCover(isPresented: $camera) { Snapshot { u in camera = false; if let u { model.uploads.add([.init(file: u, name: u.lastPathComponent, ours: true)], to: to) } }.ignoresSafeArea() }
+        .alert("New folder", isPresented: $naming) {
+            TextField("Name", text: $name)
+            Button("Cancel", role: .cancel) {}
+            Button("Make it") { model.act { let _: OnePath = try await model.server!.send("POST", "/api/folders", NewFolder(space: to.space, path: to.path, name: name)); model.changed() } }
+        }
+    }
+    private func take(_ p: [PhotosPickerItem]) {
+        let up = model.uploads, to = to
+        up.preparing += p.count
+        Task {
+            for i in p {
+                do { if let f = try await i.loadTransferable(type: Photo.self) { up.add([.init(file: f.file, name: f.file.lastPathComponent, ours: true)], to: to) } } catch { model.oops(error) }
+                up.preparing -= 1
+            }
+        }
+    }
+    private func keep(_ pdf: Data) {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        model.act { let u = try Uploads.room("Scan \(f.string(from: .now)).pdf"); try pdf.write(to: u); model.uploads.add([.init(file: u, name: u.lastPathComponent, ours: true)], to: to) }
+    }
+}
+extension AddMenu where L == Image { init(to: Place) { self.init(to: to) { Image(systemName: "plus") } } }
+
+/// A photo or a video as it is in the library, with its own name.
+struct Photo: Transferable {
+    let file: URL
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .movie) { try take($0) }
+        FileRepresentation(importedContentType: .image) { try take($0) }
+    }
+    private static func take(_ r: ReceivedTransferredFile) throws -> Photo {
+        let to = try Uploads.room(r.file.lastPathComponent)
+        try FileManager.default.copyItem(at: r.file, to: to)
+        return Photo(file: to)
+    }
+}
+
+/// Paper, as a PDF.
+struct Scanner: UIViewControllerRepresentable {
+    let done: @MainActor (Data?) -> Void
+    func makeCoordinator() -> Hears { Hears(done) }
+    func makeUIViewController(context: Context) -> VNDocumentCameraViewController { let v = VNDocumentCameraViewController(); v.delegate = context.coordinator; return v }
+    func updateUIViewController(_: VNDocumentCameraViewController, context: Context) {}
+    @MainActor final class Hears: NSObject, @preconcurrency VNDocumentCameraViewControllerDelegate {
+        let done: @MainActor (Data?) -> Void
+        init(_ d: @escaping @MainActor (Data?) -> Void) { done = d }
+        func documentCameraViewControllerDidCancel(_: VNDocumentCameraViewController) { done(nil) }
+        func documentCameraViewController(_: VNDocumentCameraViewController, didFailWithError _: Error) { done(nil) }
+        func documentCameraViewController(_: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan) {
+            let out = NSMutableData(), width: CGFloat = 595 // as wide as a sheet of A4; as high as the paper was
+            UIGraphicsBeginPDFContextToData(out, .zero, nil)
+            for n in 0..<scan.pageCount {
+                autoreleasepool {
+                    let i = scan.imageOfPage(at: n), box = CGRect(x: 0, y: 0, width: width, height: width * i.size.height / max(1, i.size.width))
+                    UIGraphicsBeginPDFPageWithInfo(box, nil)
+                    (i.jpegData(compressionQuality: 0.75).flatMap(UIImage.init) ?? i).draw(in: box) // the picture goes in as a JPEG, or it would be huge
+                }
+            }
+            UIGraphicsEndPDFContext()
+            done(scan.pageCount > 0 ? out as Data : nil)
+        }
+    }
+}
+struct Snapshot: UIViewControllerRepresentable {
+    let done: @MainActor (URL?) -> Void
+    func makeCoordinator() -> Hears { Hears(done) }
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let v = UIImagePickerController()
+        v.sourceType = .camera
+        v.mediaTypes = [UTType.image.identifier, UTType.movie.identifier]
+        v.videoQuality = .typeHigh
+        v.delegate = context.coordinator
+        return v
+    }
+    func updateUIViewController(_: UIImagePickerController, context: Context) {}
+    @MainActor final class Hears: NSObject, UINavigationControllerDelegate, @preconcurrency UIImagePickerControllerDelegate {
+        let done: @MainActor (URL?) -> Void
+        init(_ d: @escaping @MainActor (URL?) -> Void) { done = d }
+        func imagePickerControllerDidCancel(_: UIImagePickerController) { done(nil) }
+        func imagePickerController(_: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            let f = DateFormatter()
+            f.dateFormat = "yyyy-MM-dd HH.mm.ss"
+            let name = f.string(from: .now)
+            if let film = info[.mediaURL] as? URL, let to = try? Uploads.room("Video \(name).\(film.pathExtension)"), (try? FileManager.default.moveItem(at: film, to: to)) != nil { return done(to) }
+            guard let i = info[.originalImage] as? UIImage, let d = i.jpegData(compressionQuality: 0.9), let to = try? Uploads.room("Photo \(name).jpg"), (try? d.write(to: to)) != nil else { return done(nil) }
+            done(to)
+        }
+    }
+}

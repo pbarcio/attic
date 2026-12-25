@@ -148,3 +148,29 @@ func TestHelp(t *testing.T) {
 		}
 	}
 }
+
+// The app says things in the words of the website. WRITE=1 go test -run TestWordsOfTheApp writes them down anew.
+func TestWordsOfTheApp(t *testing.T) {
+	js, err := os.ReadFile("../../web/lib.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, block, _ := strings.Cut(string(js), "const WORDS = {")
+	block, _, _ = strings.Cut(block, "\n};")
+	words := map[string]string{}
+	for _, m := range regexp.MustCompile(`(\w+): '((?:[^'\\]|\\.)*)'`).FindAllStringSubmatch(block, -1) {
+		words[m[1]] = strings.ReplaceAll(m[2], `\\`, `\`)
+	}
+	var b strings.Builder
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	e.SetIndent("", " ")
+	e.Encode(words)
+	const file = "../../ios/Shared/Words.json"
+	if os.Getenv("WRITE") != "" {
+		os.WriteFile(file, []byte(b.String()), 0o644)
+	}
+	if is, _ := os.ReadFile(file); string(is) != b.String() || len(words) < 50 {
+		t.Errorf("%s is old; write it with WRITE=1", file)
+	}
+}

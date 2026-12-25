@@ -1,0 +1,100 @@
+import Foundation
+import UniformTypeIdentifiers
+
+struct Place: Codable, Hashable, Sendable {
+    var space: String
+    var path: String
+    static let mine = Place(space: "mine", path: ""), shared = Place(space: "shared", path: "")
+    var name: String { path.isEmpty ? (space == "mine" ? "My files" : "Shared") : (path as NSString).lastPathComponent }
+    var up: Place { Place(space: space, path: (path as NSString).deletingLastPathComponent) }
+    func into(_ name: String) -> Place { Place(space: space, path: path.isEmpty ? name : "\(path)/\(name)") }
+    var query: [(String, String)] { [("space", space), ("path", path)] }
+}
+
+struct Item: Codable, Hashable, Sendable, Identifiable {
+    var space: String
+    var path: String
+    var name: String
+    var folder = false
+    var size: Int64 = 0
+    var time: Int64 = 0
+    var star = false
+    var at: Int64 = 0
+    var versions = 0
+    var links = 0
+    var icon = ""
+    var id: String { "\(space)/\(path)" }
+    var place: Place { Place(space: space, path: path) }
+    /// Where it lies: "My files / Reports"
+    var whereabouts: String { let up = place.up; return up.path.isEmpty ? up.name : "\(up.space == "mine" ? "My files" : "Shared") / \(up.path.replacingOccurrences(of: "/", with: " / "))" }
+    var isPage: Bool { !folder && path.hasPrefix("Documents/") && name.lowercased().hasSuffix(".md") }
+    var title: String { isPage ? String(name.dropLast(3)) : name }
+
+    private enum K: String, CodingKey { case space, path, name, folder, size, time, star, at, versions, links, icon }
+    init(space: String, path: String, name: String, folder: Bool = false, size: Int64 = 0, time: Int64 = 0) { (self.space, self.path, self.name, self.folder, self.size, self.time) = (space, path, name, folder, size, time) }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: K.self)
+        space = try c.decode(String.self, forKey: .space)
+        path = try c.decode(String.self, forKey: .path)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? (path as NSString).lastPathComponent
+        folder = try c.decodeIfPresent(Bool.self, forKey: .folder) ?? false
+        size = try c.decodeIfPresent(Int64.self, forKey: .size) ?? 0
+        time = try c.decodeIfPresent(Int64.self, forKey: .time) ?? 0
+        star = try c.decodeIfPresent(Bool.self, forKey: .star) ?? false
+        at = try c.decodeIfPresent(Int64.self, forKey: .at) ?? 0
+        versions = try c.decodeIfPresent(Int.self, forKey: .versions) ?? 0
+        links = try c.decodeIfPresent(Int.self, forKey: .links) ?? 0
+        icon = try c.decodeIfPresent(String.self, forKey: .icon) ?? ""
+    }
+}
+
+struct Items<T: Decodable & Sendable>: Decodable, Sendable { var items: [T] }
+struct Things: Encodable { var items: [Place]; var to: Place?; var name: String? }
+struct Paths: Decodable { var paths: [String] }
+struct IDs: Codable { var ids: [String] }
+struct OnePath: Decodable { var path: String }
+
+struct Me: Decodable, Sendable { var name: String; var role: String; var used: Int64; var quota: Int64; var free: Int64 }
+struct Status: Decodable, Sendable { var version: String; var app: Int?; var signedIn: Bool; var demo: Int?; var setup: Bool? }
+
+/// What kind of thing a file is, by its ending. The same list as on the website.
+enum Kind: String {
+    case folder, image, video, audio, pdf, sheet, text, doc, slides, code, zip, page, other
+    private static let endings: [Kind: String] = [.image: "jpg jpeg png gif webp avif heic heif bmp tif tiff svg", .video: "mp4 mov m4v webm mkv avi", .audio: "mp3 m4a aac ogg opus wav flac", .pdf: "pdf", .sheet: "xls xlsx ods csv tsv numbers",
+        .text: "txt md markdown log rtf", .doc: "doc docx odt pages", .slides: "ppt pptx odp key", .code: "js mjs ts json yml yaml toml ini conf sh py go rs c h cpp java css html htm xml sql php rb swift env dockerfile", .zip: "zip tar gz tgz 7z rar bz2 xz dmg iso"]
+    private static let by: [String: Kind] = Dictionary(uniqueKeysWithValues: endings.flatMap { k, l in l.split(separator: " ").map { (String($0), k) } })
+    static func ending(_ name: String) -> String { (name as NSString).pathExtension.lowercased() }
+    init(_ i: Item) { self = i.folder ? .folder : i.isPage ? .page : Kind.by[Kind.ending(i.name)] ?? .other }
+    init(name: String, folder: Bool = false) { self = folder ? .folder : Kind.by[Kind.ending(name)] ?? .other }
+    var symbol: String {
+        switch self {
+        case .folder: "folder"; case .image: "photo"; case .video: "play"; case .audio: "music.note"; case .pdf, .text, .doc, .page: "doc.text"; case .sheet: "tablecells"
+        case .slides: "rectangle.on.rectangle"; case .code: "chevron.left.forwardslash.chevron.right"; case .zip: "archivebox"; case .other: "doc"
+        }
+    }
+    static func hasPicture(_ i: Item) -> Bool { !i.folder && ["jpg", "jpeg", "png", "gif", "webp", "avif", "heic", "heif", "tif", "tiff", "pdf"].contains(ending(i.name)) }
+    static func type(_ name: String) -> UTType { UTType(filenameExtension: ending(name)) ?? .data }
+}
+
+enum Say {
+    /// As on the website: thousands, not 1024
+    static func size(_ n: Int64) -> String {
+        if n < 1000 { return "\(n) B" }
+        var x = Double(n), u = -1
+        repeat { x /= 1000; u += 1 } while x >= 999.5 && u < 3
+        return "\(x < 9.95 ? x.formatted(.number.precision(.fractionLength(1))) : x.formatted(.number.precision(.fractionLength(0)))) \(["KB", "MB", "GB", "TB"][u])"
+    }
+    static func when(_ sec: Int64) -> String {
+        if sec <= 0 { return "" }
+        let d = Date(timeIntervalSince1970: Double(sec)), ago = -d.timeIntervalSinceNow, cal = Calendar.current
+        if ago >= 0, ago < 60 { return "Just now" }
+        if ago >= 0, ago < 3600 { return "\(Int(ago / 60)) min ago" }
+        if cal.isDateInToday(d) { return d.formatted(date: .omitted, time: .shortened) }
+        if cal.isDateInYesterday(d) { return "Yesterday" }
+        return cal.isDate(d, equalTo: .now, toGranularity: .year) ? d.formatted(.dateTime.month(.abbreviated).day()) : d.formatted(.dateTime.month(.abbreviated).day().year())
+    }
+    static func exact(_ sec: Int64) -> String { Date(timeIntervalSince1970: Double(sec)).formatted(date: .abbreviated, time: .shortened) }
+    static func many(_ n: Int, _ one: String, _ more: String? = nil) -> String { "\(n.formatted()) \(n == 1 ? one : more ?? one + "s")" }
+    /// A long name, shortened in the middle: the beginning and the ending say the most.
+    static func brief(_ name: String, _ max: Int = 34) -> String { name.count <= max ? name : "\(name.prefix(max - 13))…\(name.suffix(12))" }
+}
