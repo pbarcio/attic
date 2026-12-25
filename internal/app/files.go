@@ -2,6 +2,7 @@ package app
 
 import (
 	"archive/zip"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/pbarcio/attic/internal/disk"
@@ -593,12 +595,16 @@ type upload struct {
 	size, mtime, at         int64 // at: how much has arrived and was checked
 }
 
+func (c *call) sender() sender {
+	if c.sh != nil {
+		return c.sh.sender()
+	}
+	return sender{p: c.p}
+}
+
 // upload finds an upload, if it is of whoever asks.
 func (c *call) upload() (upload, *disk.Space, error) {
-	u, from := upload{id: c.r.PathValue("id")}, sender{p: c.p}
-	if c.sh != nil {
-		from = c.sh.sender()
-	}
+	u, from := upload{id: c.r.PathValue("id")}, c.sender()
 	if err := c.a.db.QueryRow("SELECT space, dir, name, how, size, mtime, at FROM uploads WHERE id = ? AND person = ? AND share = ? AND visitor = ?", u.id, from.p.ID, from.share, from.visitor).Scan(&u.key, &u.dir, &u.name, &u.how, &u.size, &u.mtime, &u.at); err != nil {
 		return u, nil, err
 	}
@@ -628,7 +634,6 @@ func (c *call) uploadPiece() error {
 	if err := s.UploadTrim(u.id, u.at); err != nil {
 		return err
 	}
-	http.NewResponseController(c.w).SetReadDeadline(time.Now().Add(10 * time.Minute))
 	sum := newSum()
 	said, _ := hex.DecodeString(c.r.Header.Get("X-Piece-Sha256"))
 	now, err := s.UploadWrite(u.id, at, u.size, io.TeeReader(c.r.Body, sum), func() error {
@@ -662,8 +667,52 @@ func (c *call) uploadAt() error {
 	return c.json(map[string]any{"at": min(at, u.at), "size": u.size, "piece": Piece})
 }
 
+// endings are how uploads ended, for an hour. A phone that falls asleep just then never hears the answer, and asks again.
+type endings struct {
+	mu   sync.Mutex
+	list map[string]ending
+}
+type ending struct {
+	from  sender
+	said  map[string]any
+	until time.Time
+}
+
+func (e *endings) keep(id string, x ending, now time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for k, old := range e.list {
+		if now.After(old.until) || len(e.list) >= 2000 {
+			delete(e.list, k)
+		}
+	}
+	if e.list == nil {
+		e.list = map[string]ending{}
+	}
+	e.list[id] = x
+}
+func (e *endings) of(id string, from sender) map[string]any {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if x, ok := e.list[id]; ok && x.from.p.ID == from.p.ID && x.from.share == from.share && x.from.visitor == from.visitor {
+		return x.said
+	}
+	return nil
+}
+
+// ends says how an upload ended, and remembers it.
+func (c *call) ends(id string, said map[string]any) error {
+	c.a.ended.keep(id, ending{c.sender(), said, c.a.now().Add(time.Hour)}, c.a.now())
+	return c.json(said)
+}
+
 func (c *call) uploadDone() error {
 	u, s, err := c.upload()
+	if errors.Is(err, sql.ErrNoRows) {
+		if said := c.a.ended.of(u.id, c.sender()); said != nil {
+			return c.json(said)
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -695,10 +744,10 @@ func (c *call) uploadDone() error {
 		return err
 	}
 	if c.sh != nil { // where it went is nothing for whoever sent it
-		return c.received(s.Key, to, u.size)
+		return c.received(u.id, s.Key, to, u.size)
 	}
 	c.note("upload", s.Key, to, "")
-	return c.json(map[string]any{"path": to})
+	return c.ends(u.id, map[string]any{"path": to})
 }
 
 // finish puts an upload into place and writes down what that did.

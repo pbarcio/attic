@@ -30,8 +30,8 @@ type pass struct {
 	until     time.Time
 }
 
-func (c *call) appPass(challenge string) (string, error) {
-	return c.a.steps.put(pass{c.p.ID, challenge, c.a.now().Add(appCode)}, c.a.now())
+func (c *call) appPass(challenge string) string {
+	return c.a.steps.put(pass{c.p.ID, challenge, c.a.now().Add(appCode)}, c.from(), c.a.now())
 }
 
 // appAllow is somebody saying yes on the website, which the app has opened.
@@ -43,20 +43,12 @@ func (c *call) appAllow() error {
 	if b, err := base64.RawURLEncoding.DecodeString(q.Challenge); err != nil || len(b) != sha256.Size {
 		return no(400, "question")
 	}
-	code, err := c.appPass(q.Challenge)
-	if err != nil {
-		return err
-	}
-	return c.json(map[string]any{"code": code})
+	return c.json(map[string]any{"code": c.appPass(q.Challenge)})
 }
 
 // appPair is the picture for a phone to scan.
 func (c *call) appPair() error {
-	code, err := c.appPass("")
-	if err != nil {
-		return err
-	}
-	link := appLink + "pair?" + url.Values{"server": {c.a.cfg.Public.String()}, "code": {code}}.Encode()
+	link := appLink + "pair?" + url.Values{"server": {c.a.cfg.Public.String()}, "code": {c.appPass("")}}.Encode()
 	q, err := qr.Encode(link, qr.M)
 	if err != nil {
 		return err
@@ -72,15 +64,15 @@ func (c *call) appKey() error {
 		return err
 	}
 	now := c.a.now()
-	if err := c.a.limit.ok("app "+c.ip, now); err != nil {
+	if err := c.a.limit.try("app "+c.from(), tries, now); err != nil {
 		return err
 	}
 	ps, ok := c.a.steps.take(q.Code, now).(pass)
 	sum := sha256.Sum256([]byte(q.Verifier))
 	if !ok || now.After(ps.until) || (ps.challenge != "" && !same(ps.challenge, base64.RawURLEncoding.EncodeToString(sum[:]))) {
-		c.a.limit.wrong("app "+c.ip, now)
 		return no(403, "pass")
 	}
+	c.a.limit.right("app " + c.from())
 	if c.s != nil && c.s.Kind == "app" {
 		if c.p.ID != ps.person {
 			return no(403, "other")

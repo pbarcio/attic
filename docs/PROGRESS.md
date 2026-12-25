@@ -46,6 +46,7 @@ Read this first when going on. The plan is in PLAN.md; every step there ends up 
 - [x] Demo (`DEMO=on`, `demo.go`): everybody gets an Attic of their own for three hours. Only in folders that were empty when it first started
 - [x] README, license, SECURITY.md, `docker-compose.yml`, Unraid template, licenses of what is built in (`tools/licenses.sh`)
 - [x] GitHub Actions: tests for pull requests, an image for each tag `v*` (never run so far)
+- [x] A second look at everything the internet can reach (`limit.go`): passwords of links tried all at the same moment, one address keeping others from signing in, bodies that are announced and never come, ZIPs whose sizes add up to more than a number holds
 - [ ] The first public release: making the repository public, and a tag
 - [ ] A public demo server, which Apple needs for the review of the app
 

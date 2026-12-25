@@ -105,6 +105,7 @@ func TestUnpack(t *testing.T) {
 		"no.zip":     {"this is no ZIP", "nozip"},
 		"locked.zip": {pack(t, entry{name: "a.txt", body: "a", flags: 1}), "locked"},
 		"bomb.zip":   {bomb(t), "bomb"},
+		"bombs.zip":  {bombs(t), "bomb"},
 		"many.zip":   {endless(), "big"},
 	} {
 		os.WriteFile(filepath.Join(h.dir, "files/sam/Google Drive", name), []byte(x.body), 0o644)
@@ -130,6 +131,19 @@ func bomb(t *testing.T) string {
 	at := bytes.Index(z, []byte("PK\x01\x02"))
 	binary.LittleEndian.PutUint32(z[at+24:], 3<<30)
 	return string(z)
+}
+
+// bombs says it has so many large files in it that their sum begins again below zero.
+func bombs(t *testing.T) string {
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	for i := range 8193 {
+		if _, err := w.CreateRaw(&zip.FileHeader{Name: itoa(i), UncompressedSize64: 1 << 50}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.Close()
+	return b.String()
 }
 
 // endless has a list that goes on and on.

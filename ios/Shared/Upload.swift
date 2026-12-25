@@ -47,7 +47,7 @@ extension Server {
     func patient<T>(_ f: () async throws -> T) async throws -> T {
         for wait in [0.5, 1, 2, 4, 8, 15, 30, 60, 60] {
             do { return try await f() } catch {
-                guard Trouble.of(error).code == "offline" else { throw error }
+                guard ["offline", "busy", "broken"].contains(Trouble.of(error).code) else { throw error } // busy: the server is still at it, only the line was cut. broken: it got damaged on the way
                 try await Task.sleep(for: .seconds(wait))
             }
         }

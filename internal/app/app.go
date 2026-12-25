@@ -41,6 +41,7 @@ type App struct {
 	limit   *limiter
 	thumbs  *thumbs
 	busy    busy
+	ended   endings
 	roomMu  sync.Mutex
 	secret  []byte // for the cookies of share links
 	newsMu  sync.Mutex

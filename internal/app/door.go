@@ -167,6 +167,7 @@ func (a *App) headers(next http.Handler) http.Handler {
 		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/mcp" {
 			h.Set("Cache-Control", "no-store")
 		}
+		patiently(w, r)
 		next.ServeHTTP(w, r)
 	})
 }

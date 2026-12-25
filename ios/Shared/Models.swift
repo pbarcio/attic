@@ -55,7 +55,7 @@ struct IDs: Codable { var ids: [String] }
 struct OnePath: Decodable { var path: String }
 
 struct Me: Decodable, Sendable { var name: String; var role: String; var used: Int64; var quota: Int64; var free: Int64 }
-struct Status: Decodable, Sendable { var version: String; var app: Int?; var signedIn: Bool; var demo: Int?; var setup: Bool? }
+struct Status: Decodable, Sendable { var app: Int?; var signedIn: Bool; var demo: Int?; var setup: Bool? }
 
 /// What kind of thing a file is, by its ending. The same list as on the website.
 enum Kind: String {

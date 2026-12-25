@@ -60,10 +60,9 @@ func (c *call) demoStart() error {
 	if !a.cfg.Demo {
 		return no(404, "gone")
 	}
-	if err := a.limit.okUpTo("demo "+c.ip, 12, a.now()); err != nil {
+	if err := a.limit.try("demo "+c.from(), 12, a.now()); err != nil {
 		return err
 	}
-	a.limit.wrong("demo "+c.ip, a.now())
 	a.demoTidy()
 	var n int
 	if err := a.db.QueryRow("SELECT count(*) FROM people").Scan(&n); err != nil {

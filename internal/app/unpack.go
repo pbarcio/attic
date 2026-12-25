@@ -170,16 +170,18 @@ func (c *call) unpack() error {
 					}
 				}
 				if f.Mode().IsRegular() {
-					if f.UncompressedSize64 > 1<<50 {
+					if f.UncompressedSize64 <= 1<<50 {
+						size += int64(f.UncompressedSize64)
+					}
+					if f.UncompressedSize64 > 1<<50 || size > 1<<50 { // looked at each time: very many of them would be more than a number can hold
 						z.Close()
 						return no(409, "bomb")
 					}
-					size += int64(f.UncompressedSize64)
 					files++
 				}
 			}
 			z.Close()
-			if size > 1<<50 || (size > 1<<30 && size/zipGrows > small) {
+			if size > 1<<30 && size/zipGrows > small {
 				return no(409, "bomb")
 			}
 		}

@@ -20,7 +20,10 @@ func (c *call) status() error {
 	c.a.setupMu.Lock()
 	first := c.a.setup != ""
 	c.a.setupMu.Unlock()
-	out := map[string]any{"setup": first, "signedIn": c.p != nil, "passkeys": !c.a.cfg.NoPasskeys, "version": Version, "app": appSpeaks}
+	out := map[string]any{"setup": first, "signedIn": c.p != nil, "passkeys": !c.a.cfg.NoPasskeys, "app": appSpeaks}
+	if c.p != nil { // nobody else has to know whether this one is an old one
+		out["version"] = Version
+	}
 	if c.a.cfg.Demo {
 		out["demo"], out["passkeys"] = int(demoFor.Hours()), false
 	}
@@ -33,12 +36,8 @@ func (c *call) status() error {
 // ---- becoming a person
 
 // begin remembers what somebody has started, and gives this browser (and no other) the key to go on.
-func (c *call) begin(v any) error {
-	id, err := c.a.steps.put(v, c.a.now())
-	if err == nil {
-		c.a.setCookie(c.w, "attic-step", id, 10*time.Minute)
-	}
-	return err
+func (c *call) begin(v any) {
+	c.a.setCookie(c.w, "attic-step", c.a.steps.put(v, c.from(), c.a.now()), 10*time.Minute)
 }
 func (c *call) resume() any { return c.a.steps.take(c.cookie("attic-step"), c.a.now()) }
 
@@ -47,21 +46,22 @@ func (c *call) setupCode() error {
 	if err := c.read(&q); err != nil {
 		return err
 	}
-	if err := c.a.limit.ok("code "+c.ip, c.a.now()); err != nil {
+	if err := c.a.limit.try("code "+c.from(), tries, c.a.now()); err != nil {
 		return err
 	}
 	c.a.setupMu.Lock()
 	right := same(c.a.setup, hash(plain(q.Code)))
 	c.a.setupMu.Unlock()
 	if !right {
-		c.a.limit.wrong("code "+c.ip, c.a.now())
 		return no(403, "code")
 	}
+	c.a.limit.right("code " + c.from())
 	name, err := personName(q.Name)
 	if err != nil {
 		return err
 	}
-	return c.begin(joining{Name: name, Role: "owner"})
+	c.begin(joining{Name: name, Role: "owner"})
+	return nil
 }
 
 func (c *call) inviteLook() error {
@@ -69,26 +69,24 @@ func (c *call) inviteLook() error {
 	if err := c.read(&q); err != nil {
 		return err
 	}
-	if err := c.a.limit.ok("code "+c.ip, c.a.now()); err != nil {
+	if err := c.a.limit.try("code "+c.from(), tries, c.a.now()); err != nil {
 		return err
 	}
 	j := joining{Invite: hash(q.Token)}
 	var by string
 	err := c.a.db.QueryRow("SELECT i.name, i.role, i.quota, coalesce(p.name, '') FROM invites i LEFT JOIN people p ON p.id = i.by WHERE i.hash = ? AND i.expires > ?", j.Invite, c.a.now().Unix()).Scan(&j.Name, &j.Role, &j.Quota, &by)
 	if err == sql.ErrNoRows {
-		c.a.limit.wrong("code "+c.ip, c.a.now())
 		return no(404, "invite")
 	} else if err != nil {
 		return err
 	}
+	c.a.limit.right("code " + c.from())
 	if q.Name != "" {
 		if j.Name, err = personName(q.Name); err != nil {
 			return err
 		}
 	}
-	if err := c.begin(j); err != nil {
-		return err
-	}
+	c.begin(j)
 	return c.json(map[string]any{"name": j.Name, "by": by})
 }
 
@@ -129,9 +127,7 @@ func (c *call) joinStart() error {
 		return err
 	}
 	j.ceremony = ceremony
-	if err := c.begin(j); err != nil {
-		return err
-	}
+	c.begin(j)
 	return c.json(options)
 }
 
@@ -168,7 +164,7 @@ func (c *call) badKey(err error) error {
 	if e, ok := err.(*protocol.Error); ok {
 		c.a.log.Printf("passkey refused: %s (%s)", e.Details, e.DevInfo)
 	}
-	c.a.limit.wrong("key "+c.ip, c.a.now())
+	c.a.limit.wrong("key "+c.from(), c.a.now())
 	return no(403, "passkey")
 }
 
@@ -176,7 +172,7 @@ func (c *call) keyStart() error {
 	if err := c.needPasskeys(); err != nil {
 		return err
 	}
-	if err := c.a.limit.ok("key "+c.ip, c.a.now()); err != nil {
+	if err := c.a.limit.ok("key "+c.from(), c.a.now()); err != nil {
 		return err
 	}
 	options, ceremony, err := c.a.keys.BeginDiscoverableLogin(webauthn.WithUserVerification(protocol.VerificationRequired))
@@ -187,9 +183,7 @@ func (c *call) keyStart() error {
 	if c.p != nil {
 		e.confirm = c.p.ID
 	}
-	if err := c.begin(e); err != nil {
-		return err
-	}
+	c.begin(e)
 	return c.json(options)
 }
 
@@ -249,9 +243,7 @@ func (c *call) keyAddStart() error {
 	if err != nil {
 		return err
 	}
-	if err := c.begin(adding{p.ID, ceremony}); err != nil {
-		return err
-	}
+	c.begin(adding{p.ID, ceremony})
 	return c.json(options)
 }
 
@@ -292,7 +284,7 @@ func (c *call) recover() error {
 	if err := c.read(&q); err != nil {
 		return err
 	}
-	if err := c.a.limit.ok("code "+c.ip, c.a.now()); err != nil {
+	if err := c.a.limit.try("code "+c.from(), tries, c.a.now()); err != nil {
 		return err
 	}
 	p, err := (*Person)(nil), error(sql.ErrNoRows)
@@ -300,11 +292,11 @@ func (c *call) recover() error {
 		p, err = c.a.personBy("p.recovery = ?", hash(plain(q.Code)))
 	}
 	if err == sql.ErrNoRows {
-		c.a.limit.wrong("code "+c.ip, c.a.now())
 		return no(403, "code")
 	} else if err != nil {
 		return err
 	}
+	c.a.limit.right("code " + c.from())
 	// it works once; there is a new one right away
 	code := words(24)
 	if _, err := c.a.db.Exec("UPDATE people SET recovery = ? WHERE id = ?", hash(plain(code)), p.ID); err != nil {
@@ -395,9 +387,7 @@ func (c *call) providerStart() error {
 	default:
 		return no(400, "question")
 	}
-	if err := c.begin(t); err != nil {
-		return err
-	}
+	c.begin(t)
 	return c.json(map[string]any{"go": conf.AuthCodeURL(t.state, extra...)})
 }
 

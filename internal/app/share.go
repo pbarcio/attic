@@ -344,7 +344,7 @@ func (c *call) sealed(s *disk.Space, u upload, share string) error {
 	if _, err := c.a.db.Exec("DELETE FROM uploads WHERE id = ?", u.id); err != nil {
 		return err
 	}
-	return c.json(map[string]any{})
+	return c.ends(u.id, map[string]any{})
 }
 
 // unseal deletes sealed files whose link is gone. Without the link nobody can ever read them again.
@@ -419,6 +419,8 @@ func (c *call) shareQR() error {
 
 const rounds = 600_000
 
+var hard = make(chan struct{}, 2) // looking at a password is work, on purpose. Not more than two at a time, so the rest goes on
+
 func lockUp(password string) string {
 	salt := make([]byte, 16)
 	rand.Read(salt)
@@ -432,6 +434,8 @@ func opens(password, locked string) bool {
 	if err != nil || err2 != nil || len(password) > 1000 {
 		return false
 	}
+	hard <- struct{}{}
+	defer func() { <-hard }()
 	key, err := pbkdf2.Key(sha256.New, password, salt, rounds, 32)
 	return err == nil && hmac.Equal(key, want)
 }
@@ -519,18 +523,18 @@ func (c *call) shareOpen() error {
 			if q.Password == "" {
 				return no(403, "password")
 			}
-			one, all, now := fmt.Sprintf("link %d %s", h.id, c.ip), fmt.Sprintf("link %d", h.id), c.a.now()
-			if err := c.a.limit.ok(one, now); err != nil {
+			one, all, now := fmt.Sprintf("link %d %s", h.id, c.from()), fmt.Sprintf("link %d", h.id), c.a.now()
+			if err := c.a.limit.try(one, tries, now); err != nil {
 				return err
 			}
-			if err := c.a.limit.okUpTo(all, 100, now); err != nil { // from very many addresses
+			if err := c.a.limit.try(all, 100, now); err != nil { // from very many addresses
 				return err
 			}
 			if !opens(q.Password, h.password) {
-				c.a.limit.wrong(one, now)
-				c.a.limit.wrong(all, now)
 				return no(403, "wrong")
 			}
+			c.a.limit.right(one)
+			c.a.limit.right(all)
 		}
 		own := c.p != nil && c.p.ID == h.p.ID // looking at it oneself isn't a view
 		if !own {
@@ -822,7 +826,7 @@ func (c *call) sharedUpload() error {
 }
 
 // received is the end of such an upload.
-func (c *call) received(key, to string, size int64) error {
+func (c *call) received(id, key, to string, size int64) error {
 	h := c.sh
 	if _, err := c.a.db.Exec("UPDATE shares SET got_files = got_files + 1, got_bytes = got_bytes + ?, seen = ? WHERE id = ?", size, c.a.now().Unix(), h.id); err != nil {
 		return err
@@ -833,5 +837,5 @@ func (c *call) received(key, to string, size int64) error {
 	if h.notify {
 		c.a.tellFiles(h)
 	}
-	return c.json(map[string]any{"path": path.Base(to)})
+	return c.ends(id, map[string]any{"path": path.Base(to)})
 }
