@@ -655,6 +655,9 @@ func (c *call) uploadDone() error {
 	} else if at != u.size || u.at != u.size {
 		return fail{Status: 409, Code: "offset", Params: map[string]any{"at": min(at, u.at)}}
 	}
+	if id, ok := strings.CutPrefix(u.how, "sealed "); ok {
+		return c.sealed(s, u, id)
+	}
 	var mtime time.Time
 	if u.mtime > 0 {
 		mtime = time.Unix(u.mtime, 0)

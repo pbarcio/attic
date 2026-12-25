@@ -1,7 +1,9 @@
 // Share links: making one, asking for files, and the page with all of them.
-import { h, icon, get, post, put, del, size, when, many, tile, empty, act, sure, toast, menu, dialog, copyText, brief, oops } from './lib.js';
+import { h, icon, get, post, put, del, size, when, many, tile, empty, act, sure, toast, menu, dialog, copyText, brief, oops, remember } from './lib.js';
 import { me, show, to } from './app.js';
 import { SPACES } from './files.js';
+import { send, arrived } from './upload.js';
+import { newKey, sealer } from './seal.js';
 
 const DAY = 86400;
 const date = (sec) => new Date(sec * 1000).toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' });
@@ -72,6 +74,28 @@ export async function askDialog(at) {
   show().catch(oops);
 }
 
+/** Files that not even this server can read. They are encrypted here; the key is only in the link. */
+export async function sealDialog() {
+  const set = options('sealed'), input = h('input', { type: 'file', multiple: true, hidden: true }), list = h('p.dialog-text', 'Nothing chosen yet');
+  let files = [];
+  input.addEventListener('change', () => { files = [...input.files]; list.textContent = files.length ? `${files.length === 1 ? brief(files[0].name) : many(files.length, 'file')} · ${size(files.reduce((n, f) => n + f.size, 0))}` : 'Nothing chosen yet'; });
+  set.title.placeholder = 'Sealed files';
+  const share = await dialog('Send something sealed', (close) => h('form', { onsubmit: (e) => { e.preventDefault(); act(async () => { if (!files.length) throw new Error('Please choose files first.'); close(await post('/api/shares', { kind: 'sealed', ...set.value() })); })({ currentTarget: e.submitter }); } },
+    h('p.dialog-text', 'The files are encrypted on this device. Neither this server nor anybody on the way can read them, only whoever has the whole link. They aren’t in your files, and they go when the link ends.'),
+    h('div.opt', list, h('button.btn.ghost.small', { type: 'button', style: { flex: 'none', 'margin-left': 'auto' }, onclick: () => input.click() }, icon('plus'), 'Choose files'), input), set.el,
+    h('p.dialog-text', h('small', 'Title and message aren’t encrypted.')),
+    h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: () => close() }, 'Cancel'), h('button.btn.primary', icon('lock'), 'Seal and send'))), { picture: h('span.ic.k-code', icon('lock')) });
+  if (!share) return;
+  const key = newKey();
+  share.link += `#${key.text}`;
+  remember(`sealed_${share.id}`, key.text);
+  send(files.map((file) => ({ file, folder: '' })), { space: 'mine', path: '', id: share.id, seal: sealer(key) });
+  const all = arrived();
+  await made(share, 'Here is the link', 'Keep this page open until the files are up. Copy the whole link now: the part after # is the key, and only this browser remembers it.');
+  if (!await all) toast('Some files didn’t arrive.', { bad: true });
+  show().catch(oops);
+}
+
 async function change(s) {
   const set = options(s.kind, s);
   const yes = await dialog('Change the link', (close) => h('form', { onsubmit: (e) => { e.preventDefault(); act(async () => { await put(`/api/shares/${s.id}`, { ...set.value(), off: false }); close(true); })({ currentTarget: e.submitter }); } }, set.el,
@@ -84,17 +108,18 @@ export async function page() {
   const { items } = await get('/api/shares'), now = Date.now() / 1000;
   const full = (s) => s.maxViews > 0 && s.views >= s.maxViews;
   const row = (s) => {
-    const over = s.over || full(s), asks = s.kind === 'request', first = s.items?.[0], left = s.expires - now;
+    const over = s.over || full(s), asks = s.kind === 'request', sealed = s.kind === 'sealed', key = sealed && remember(`sealed_${s.id}`), first = s.items?.[0], left = s.expires - now;
     const badge = (pic, text, cls = '') => h('span.badge', { class: cls }, icon(pic), text);
-    const what = asks ? `Into ${s.to.path.split('/').pop() || SPACES[s.to.space]} · ${s.files ? `${many(s.files, 'file')}, ${size(s.bytes)} so far` : 'nothing yet'}` : `${s.items.length > 1 ? `${many(s.items.length, 'thing')} · ` : ''}${many(s.views, 'view')}${s.downloads ? ` · ${many(s.downloads, 'download')}` : ''}${s.seen ? ` · last ${when(s.seen).toLowerCase()}` : ''}`;
-    return h('div.share', { class: over ? 'over' : '' }, asks ? h('span.ic.k-folder', icon('inbox')) : tile({ ...(first || { name: s.title }), until: 1 }), h('div', h('b', { title: s.title }, s.title), h('small', what),
+    if (key) s.link += `#${key}`;
+    const link = !over && (!sealed || key), what = sealed ? `${many(s.files, 'file')}, ${size(s.bytes)} · ${many(s.views, 'view')}` : asks ? `Into ${s.to.path.split('/').pop() || SPACES[s.to.space]} · ${s.files ? `${many(s.files, 'file')}, ${size(s.bytes)} so far` : 'nothing yet'}` : `${s.items.length > 1 ? `${many(s.items.length, 'thing')} · ` : ''}${many(s.views, 'view')}${s.downloads ? ` · ${many(s.downloads, 'download')}` : ''}${s.seen ? ` · last ${when(s.seen).toLowerCase()}` : ''}`;
+    return h('div.share', { class: over ? 'over' : '' }, sealed ? h('span.ic.k-code', icon('lock')) : asks ? h('span.ic.k-folder', icon('inbox')) : tile({ ...(first || { name: s.title }), until: 1 }), h('div', h('b', { title: s.title }, s.title), h('small', what),
       h('div.badges', s.off ? badge('x', 'Paused', 'warn') : s.expires && left <= 0 ? badge('clock', 'Over', 'warn') : full(s) ? badge('eye', 'All views used', 'warn') : s.expires ? badge('clock', left < DAY ? 'Less than a day left' : `${many(Math.ceil(left / DAY), 'day')} left`, left < 2 * DAY ? 'warn' : '') : badge('clock', 'Without an end'),
-        s.password && badge('lock', 'Password'), s.maxViews > 0 && !full(s) && badge('eye', `${s.views} of ${s.maxViews} views`), s.notify && badge('bell', 'Tells you'), s.items?.some((i) => i.gone) && badge('warn', s.items.every((i) => i.gone) ? 'The files are gone' : 'Some files are gone', 'warn'))),
-    h('div.btns', !over && h('button.btn.ghost.small', { onclick: act(() => copyText(s.link)) }, icon('copy'), 'Copy link'), h('button.icon-btn', { 'aria-label': `What to do with ${s.title}`, onclick: (e) => menu(e.currentTarget, [
-      !over && ['copy', 'Copy the link', () => copyText(s.link)], !over && ['qr', 'QR code, send', () => made(s, s.title, 'The link is copied.')], !over && ['eye', 'See what others see', () => { window.open(s.link, '_blank', 'noopener'); }],
-      asks ? ['folder', 'Open the folder', () => { location.hash = to('files', s.to.space, s.to.path); }] : first && !first.gone && ['folder', 'Show in its folder', () => { location.hash = to('files', first.space, first.path.split('/').slice(0, -1).join('/')); }],
+        sealed && badge('lock', key ? 'Encrypted' : 'Encrypted, link only on the device it was made on'), s.password && badge('key', 'Password'), s.maxViews > 0 && !full(s) && badge('eye', `${s.views} of ${s.maxViews} views`), s.notify && badge('bell', 'Tells you'), s.items?.some((i) => i.gone) && badge('warn', s.items.every((i) => i.gone) ? 'The files are gone' : 'Some files are gone', 'warn'))),
+    h('div.btns', link && h('button.btn.ghost.small', { onclick: act(() => copyText(s.link)) }, icon('copy'), 'Copy link'), h('button.icon-btn', { 'aria-label': `What to do with ${s.title}`, onclick: (e) => menu(e.currentTarget, [
+      link && ['copy', 'Copy the link', () => copyText(s.link)], link && !sealed && ['qr', 'QR code, send', () => made(s, s.title, 'The link is copied.')], link && ['eye', 'See what others see', () => { window.open(s.link, '_blank', 'noopener'); }],
+      asks ? ['folder', 'Open the folder', () => { location.hash = to('files', s.to.space, s.to.path); }] : !!first && !first.gone && ['folder', 'Show in its folder', () => { location.hash = to('files', first.space, first.path.split('/').slice(0, -1).join('/')); }],
       null, ['edit', 'Change', () => change(s)], s.off ? ['play', 'Go on', async () => { await same(s, { off: false }); await show(); }] : !over && ['clock', 'Pause', async () => { await same(s, { off: true }); await show(); }],
-      ['trash', 'End it', async () => { if (await sure('End this link?', 'It stops working for everybody at once. The files stay where they are.', 'End it', { danger: true })) { await del(`/api/shares/${s.id}`); await show(); } }, true]]) }, icon('more'))));
+      ['trash', 'End it', async () => { if (await sure('End this link?', 'It stops working for everybody at once. ' + (sealed ? 'The sealed files are deleted.' : 'The files stay where they are.'), 'End it', { danger: true })) { await del(`/api/shares/${s.id}`); await show(); } }, true]]) }, icon('more'))));
   };
   const live = items.filter((s) => !s.over && !full(s)), past = items.filter((s) => !live.includes(s));
   return [h('div.head', h('div', h('h1', 'Shares'), h('p', live.length ? `${many(live.length, 'link')} working` : '')), h('button.btn.primary', { onclick: act(() => askDialog({ space: 'mine', path: '' })) }, icon('inbox'), 'Ask for files')),

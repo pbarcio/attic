@@ -304,3 +304,45 @@ func TestShareRequest(t *testing.T) {
 		t.Error(told.Load(), n)
 	}
 }
+
+func TestShareSealed(t *testing.T) {
+	h := newHouse(t)
+	sam := h.owner("Sam")
+	alex := h.guest(sam, "Alex", 0)
+	id, tok := sam.share(obj{"kind": "sealed", "expires": h.at.Add(time.Hour).Unix()})
+	alex.refused(404, "gone", "POST", "/api/shares/"+id+"/sealed", obj{"size": 1, "meta": "x"})
+	up := sam.must("POST", "/api/shares/"+id+"/sealed", obj{"size": 5, "meta": "c2VjcmV0"}).m["id"].(string)
+	sam.must("PUT", "/api/uploads/"+up+"?at=0", []byte("#####"))
+	sam.must("POST", "/api/uploads/"+up+"/done", nil)
+	if n := names(sam.must("GET", "/api/files?space=mine&path=", nil)); n != "" {
+		t.Error("it is in the folder:", n)
+	}
+	guest, eve := h.browser(), h.browser()
+	i := guest.must("POST", "/api/s/"+tok, obj{}).m["items"].([]any)[0].(map[string]any)
+	if i["meta"] != "c2VjcmV0" || i["item"] != up {
+		t.Fatal(i)
+	}
+	if a := guest.must("GET", "/api/s/"+tok+"/sealed?item="+up, nil); string(a.raw) != "#####" {
+		t.Error(string(a.raw))
+	}
+	eve.refused(403, "password", "GET", "/api/s/"+tok+"/sealed?item="+up, nil)
+	_, other := alex.share(obj{"kind": "sealed"})
+	guest.must("POST", "/api/s/"+other, obj{})
+	guest.refused(404, "gone", "GET", "/api/s/"+other+"/sealed?item="+up, nil)
+	if m := sam.must("GET", "/api/me", nil).m; m["used"] != 5.0 {
+		t.Error("doesn't count:", m["used"])
+	}
+	// the link is over, and a week later the files are gone
+	h.at = h.at.Add(2 * time.Hour)
+	guest.refused(404, "link", "GET", "/api/s/"+tok+"/sealed?item="+up, nil)
+	h.a.tidy()
+	file := filepath.Join(h.dir, "files/sam/.attic/sealed", up)
+	if _, err := os.Stat(file); err != nil {
+		t.Error("too soon")
+	}
+	h.at = h.at.Add(8 * 24 * time.Hour)
+	h.a.tidy()
+	if _, err := os.Stat(file); err == nil {
+		t.Error("still there")
+	}
+}

@@ -52,7 +52,7 @@ function build() {
   );
 }
 function addMenu(at) {
-  menu(at, [['up', 'Upload files', () => chooseFiles(files.current())], !!('webkitdirectory' in h('input')) && !matchMedia('(pointer: coarse)').matches && ['folder', 'Upload a folder', () => chooseFiles(files.current(), true)], null, ['plus', 'New folder', () => files.newFolder(files.current())], ['inbox', 'Ask for files', () => shares.askDialog(files.current())]]);
+  menu(at, [['up', 'Upload files', () => chooseFiles(files.current())], !!('webkitdirectory' in h('input')) && !matchMedia('(pointer: coarse)').matches && ['folder', 'Upload a folder', () => chooseFiles(files.current(), true)], null, ['plus', 'New folder', () => files.newFolder(files.current())], ['inbox', 'Ask for files', () => shares.askDialog(files.current())], !!crypto.subtle && ['lock', 'Send something sealed', () => shares.sealDialog()]]);
 }
 export async function refreshMe() {
   Object.assign(me, await get('/api/me'));

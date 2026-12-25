@@ -255,6 +255,26 @@ func (s *Space) Untrash(id, at string) (string, error) {
 // TrashDrop deletes something in the trash for good.
 func (s *Space) TrashDrop(id string) error { return s.drop("trash", id) }
 
+// Seal keeps an upload that is complete where only a share link finds it: it is encrypted, so in a folder it would be of no use to anybody.
+func (s *Space) Seal(id string) error {
+	from, err := kept("uploads", id)
+	if err != nil {
+		return err
+	}
+	to, _ := kept("sealed", id)
+	return s.root.Rename(from, to)
+}
+
+// SealedRead opens it, and SealedDrop deletes it.
+func (s *Space) SealedRead(id string) (*os.File, error) {
+	p, err := kept("sealed", id)
+	if err != nil {
+		return nil, err
+	}
+	return s.root.Open(p)
+}
+func (s *Space) SealedDrop(id string) error { return s.drop("sealed", id) }
+
 // Leftovers are the names in one of the hidden folders, to find what the database knows nothing about.
 func (s *Space) Leftovers(kind string) ([]Entry, error) {
 	f, err := s.root.Open(Hidden + "/" + kind)

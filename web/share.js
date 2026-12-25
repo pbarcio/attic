@@ -1,6 +1,7 @@
 // What somebody sees who has a link: the files, or a place to put some.
 import { h, icon, get, post, size, many, tile, act, oops, kind, hasPicture, save, rawUrl, empty, spinner, Trouble } from './lib.js';
 import { view } from './view.js';
+import { opener } from './seal.js';
 import { chooseFiles, dropped, send } from './upload.js';
 
 const token = location.pathname.split('/')[2], DAY = 86400;
@@ -15,7 +16,7 @@ async function open(password = '') {
     return card(h('h1', e.code === 'link' ? 'This link is over' : 'That didn’t work'), h('p', e.message), e.code !== 'link' && h('button.btn.primary.wide-btn', { onclick: act(() => open()) }, 'Try again'));
   }
   document.title = s.title;
-  return s.kind === 'request' ? request(s) : files(s);
+  return s.kind === 'request' ? request(s) : s.kind === 'sealed' ? sealed(s) : files(s);
 }
 function ask() {
   const password = h('input', { type: 'password', autofocus: true, required: true, autocomplete: 'off', 'aria-label': 'Password' });
@@ -52,6 +53,19 @@ async function files(s) {
   }
   const back = act(async (n) => { const i = crumbs[n - 1]; crumbs.length = Math.max(0, n - 1); if (i) await into(i); else { crumbs.length = 0; show([...s.items]); } });
   if (only?.folder) await into(only); else show([...s.items]);
+}
+
+// ---- sealed files: decrypted here, with the key from the link
+
+async function sealed(s) {
+  let open1;
+  try { open1 = await opener(location.hash.slice(1)); for (const i of s.items) Object.assign(i, await open1.meta(i.meta)); } catch {
+    return page(hero(s, `${s.by} sent you something sealed`), empty('lock', 'The key is missing', 'It is the part of the link after the # sign. Ask for the whole link, and open it as it is.'));
+  }
+  const bar = (i) => { const line = h('i'), el = h('div.bar', { hidden: true }, line); i.bar = (x) => { el.hidden = false; line.style.width = `${x * 100}%`; }; return el; };
+  const take = async (i) => { const blob = await open1.file(`/api/s/${token}/sealed?item=${i.item}`, i.size, i.bar); const url = URL.createObjectURL(blob), a = h('a', { href: url, download: i.name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 6e4); };
+  return page(hero(s, `${s.by} sent you something sealed`, h('span.badge.ok', icon('lock'), 'End-to-end encrypted')), s.items.length ? h('div.panel', s.items.map((i) => h('div.r', h('div.n', tile({ name: i.name, until: 1 }), h('div', { style: { flex: '1' } }, h('span.name', i.name), h('small', size(i.plain)), bar(i))), h('span', size(i.plain)), h('button.icon-btn', { 'aria-label': `Download ${i.name}`, onclick: act(() => take(i)) }, icon('down')))))
+    : empty('clock', 'Not here yet', 'The files are still on their way. Try again in a moment.'), h('p.foot-note', 'Your browser unlocks the files. The server they are on can’t read them.'));
 }
 
 // ---- a request for files

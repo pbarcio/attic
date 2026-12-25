@@ -184,7 +184,8 @@ func (a *App) indexTree(s *disk.Space, p string) error {
 func (a *App) used(key string) (int64, error) {
 	var n int64
 	err := a.db.QueryRow(`SELECT (SELECT coalesce(sum(size), 0) FROM files WHERE space = ?1) + (SELECT coalesce(sum(size), 0) FROM versions WHERE space = ?1) +
-		(SELECT coalesce(sum(size), 0) FROM trash WHERE space = ?1) + (SELECT coalesce(sum(size), 0) FROM uploads WHERE space = ?1)`, key).Scan(&n)
+		(SELECT coalesce(sum(size), 0) FROM trash WHERE space = ?1) + (SELECT coalesce(sum(size), 0) FROM uploads WHERE space = ?1) +
+		(SELECT coalesce(sum(size), 0) FROM sealed WHERE space = ?1)`, key).Scan(&n)
 	return n, err
 }
 

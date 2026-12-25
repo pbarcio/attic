@@ -7,10 +7,12 @@ import { shareDialog, askDialog } from './shares.js';
 
 export const SPACES = { mine: 'My files', shared: 'Shared' };
 const up = (p) => p.split('/').slice(0, -1).join('/');
-let here = null; // the folder that is on the page
 
-/** Where something new goes: into the folder that is open. */
-export const current = () => (location.hash.startsWith('#/files') && here) || { space: 'mine', path: '' };
+/** Where something new goes: into the folder the address names, also while its list is still on the way. */
+export function current() {
+  const [page, space, ...rest] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/').map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
+  return page === 'files' && SPACES[space] ? { space, path: rest.join('/') } : { space: 'mine', path: '' };
+}
 export const placeName = (i) => [SPACES[i.space], ...up(i.path).split('/').filter(Boolean)].join(' › ');
 export const placeLink = (i) => to('files', i.space, up(i.path));
 
@@ -205,15 +207,19 @@ function zone(on) {
 addEventListener('dragover', (e) => { if (fromOutside(e) && !document.querySelector('dialog, .door')) { e.preventDefault(); zone(true); } });
 addEventListener('dragleave', (e) => { if (!e.relatedTarget) zone(false); });
 addEventListener('drop', act(async (e) => { if (!curtain) return; e.preventDefault(); zone(false); send(await dropped(e.dataTransfer), current()); }));
-addEventListener('attic:files', () => { if (/^#\/(files|recent|$)/.test(location.hash || '#/') && !document.querySelector('dialog, .picking')) show().catch(oops); });
+let later = 0;
+addEventListener('attic:files', function again() { // not behind a window that is open; as soon as it is closed
+  clearTimeout(later);
+  if (!/^#\/(files|recent|$)/.test(location.hash || '#/')) return;
+  if (document.querySelector('dialog, .picking')) later = setTimeout(again, 400); else show().catch(oops);
+});
 
 // ---- the page
 
 export async function page([space = 'mine', ...rest]) {
   if (!SPACES[space]) space = 'mine';
   const path = rest.join('/'), { items } = await get(`/api/files?${where({ space, path })}`);
-  here = { space, path };
-  const at = here, sorted = SORTS[remember('sort')] ? remember('sort') : 'name', grid = remember('view') === 'grid';
+  const at = { space, path }, sorted = SORTS[remember('sort')] ? remember('sort') : 'name', grid = remember('view') === 'grid';
   items.sort((a, b) => !!b.folder - !!a.folder || (a.folder ? byName(a, b) : SORTS[sorted][1](a, b)));
   const change = (k, v) => { remember(k, v); show().catch(oops); };
   const crumb = path && h('div.crumbs', crumbs(space, path));

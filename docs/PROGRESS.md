@@ -18,7 +18,7 @@ Read this first when going on. The plan is in PLAN.md; every step there ends up 
 - [x] Requests for files, with limits and a folder for each sender
 - [x] An address (`SHARE_URL`) and a port (`SHARE_PORT`) that know nothing but share links
 - [x] Notifications through ntfy
-- [ ] End-to-end encrypted links
+- [x] End-to-end encrypted links ("Send something sealed"): encrypted and opened in the browser, damage and cut-off files are noticed
 
 ## Then
 Steps 3 to 6 of PLAN.md.

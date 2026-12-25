@@ -306,6 +306,11 @@ func (a *App) tidy() {
 			a.log.Printf("tidying: %v", err)
 		}
 	}
+	// sealed files go with their link, a week after it has ended; other links stay in the list until somebody deletes them
+	if _, err := a.db.Exec("DELETE FROM shares WHERE kind = ? AND expires <> 0 AND expires < ?", shareSealed, old(7*24*time.Hour)); err != nil {
+		a.log.Printf("tidying: %v", err)
+	}
+	a.unseal()
 	a.thumbs.tidy()
 }
 

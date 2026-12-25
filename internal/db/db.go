@@ -54,6 +54,9 @@ CREATE INDEX share_items_path ON share_items (space, path);
 ALTER TABLE uploads ADD COLUMN share INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE uploads ADD COLUMN visitor TEXT NOT NULL DEFAULT '';
 ALTER TABLE people ADD COLUMN ntfy TEXT NOT NULL DEFAULT '';
+`, `
+CREATE TABLE sealed (id TEXT PRIMARY KEY, space TEXT NOT NULL, share INTEGER NOT NULL, meta TEXT NOT NULL, size INTEGER NOT NULL, created INTEGER NOT NULL);
+CREATE INDEX sealed_share ON sealed (share);
 `}
 
 // Open opens the file, and makes it if need be.

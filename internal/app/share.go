@@ -40,6 +40,7 @@ type share struct {
 const (
 	shareFiles   = "files"
 	shareRequest = "request"
+	shareSealed  = "sealed" // the browser encrypts the files; the key is in the part of the link that no browser sends
 	visitFor     = 12 * time.Hour
 )
 
@@ -106,7 +107,7 @@ func (c *call) shareNew() error {
 		if !linkName.MatchString(q.Name) {
 			return no(400, "linkname")
 		}
-		if q.Kind == shareFiles && password == "" { // a name can be guessed
+		if q.Kind != shareRequest && password == "" { // a name can be guessed
 			return no(400, "namepassword")
 		}
 		tok = q.Name
@@ -153,6 +154,10 @@ func (c *call) shareNew() error {
 		}
 		if q.MaxFiles == 0 {
 			q.MaxFiles = 1000
+		}
+	case shareSealed:
+		if q.Title == "" {
+			q.Title = "Sealed files"
 		}
 	default:
 		return no(400, "question")
@@ -212,6 +217,12 @@ func (c *call) shareList() error {
 		if h.kind == shareRequest {
 			m["to"] = map[string]any{"space": c.spaceName(h.space), "path": h.dir}
 			m["maxFiles"], m["maxBytes"], m["files"], m["bytes"] = h.maxFiles, h.maxBytes, h.gotFiles, h.gotSize
+		} else if h.kind == shareSealed {
+			var n, size int64
+			if err := c.a.db.QueryRow("SELECT count(*), coalesce(sum(size), 0) FROM sealed WHERE share = ?", h.id).Scan(&n, &size); err != nil {
+				return err
+			}
+			m["files"], m["bytes"] = n, size
 		} else {
 			items := []map[string]any{}
 			rows, err := c.a.db.Query("SELECT i.space, i.path, coalesce(f.folder, 0), f.path IS NULL FROM share_items i LEFT JOIN files f ON f.space = i.space AND f.path = i.path WHERE i.share = ? ORDER BY i.id", h.id)
@@ -258,7 +269,7 @@ func (c *call) shareChange() error {
 		h.password = ""
 		if *q.Password != "" {
 			h.password = lockUp(*q.Password)
-		} else if h.kind == shareFiles && len(h.token) != 22 {
+		} else if h.kind != shareRequest && len(h.token) != 22 {
 			return no(400, "namepassword")
 		}
 	}
@@ -268,8 +279,116 @@ func (c *call) shareChange() error {
 }
 
 func (c *call) shareDrop() error {
-	_, err := c.a.db.Exec("DELETE FROM shares WHERE id = ? AND person = ?", c.id(), c.p.ID)
-	return err
+	res, err := c.a.db.Exec("DELETE FROM shares WHERE id = ? AND person = ?", c.id(), c.p.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		c.a.unseal()
+	}
+	return nil
+}
+
+// ---- sealed files: the server keeps them and can't read them
+
+func (c *call) sealNew() error {
+	var q struct {
+		Size int64
+		Meta string // name, size and date, encrypted
+	}
+	if err := c.read(&q); err != nil {
+		return err
+	}
+	if q.Size < 0 || q.Meta == "" || len(q.Meta) > 4000 {
+		return no(400, "question")
+	}
+	h := &share{}
+	if err := c.a.db.QueryRow("SELECT "+shareRow+" FROM shares h WHERE h.id = ? AND h.person = ? AND h.kind = ?", c.id(), c.p.ID, shareSealed).Scan(h.row()...); err != nil {
+		return err
+	}
+	s, err := c.a.disk.Space(c.p.Slug)
+	if err != nil {
+		return err
+	}
+	c.a.roomMu.Lock()
+	defer c.a.roomMu.Unlock()
+	if err := c.a.room(c.p, s, q.Size); err != nil {
+		return err
+	}
+	id, now := disk.NewID(), c.a.now().Unix()
+	if err := s.UploadStart(id); err != nil {
+		return err
+	}
+	if _, err := c.a.db.Exec("INSERT INTO uploads (id, person, space, dir, name, size, mtime, how, created, touched) VALUES (?, ?, ?, '', ?, ?, 0, ?, ?, ?)", id, c.p.ID, s.Key, q.Meta, q.Size, "sealed "+itoa(int(h.id)), now, now); err != nil {
+		s.UploadDrop(id)
+		return err
+	}
+	return c.json(map[string]any{"id": id, "at": 0, "piece": Piece})
+}
+
+// sealed is the end of such an upload.
+func (c *call) sealed(s *disk.Space, u upload, share string) error {
+	if err := s.Seal(u.id); err != nil {
+		return err
+	}
+	if _, err := c.a.db.Exec("INSERT INTO sealed (id, space, share, meta, size, created) VALUES (?, ?, ?, ?, ?, ?)", u.id, s.Key, share, u.name, u.size, c.a.now().Unix()); err != nil {
+		return err
+	}
+	if _, err := c.a.db.Exec("DELETE FROM uploads WHERE id = ?", u.id); err != nil {
+		return err
+	}
+	return c.json(map[string]any{})
+}
+
+// unseal deletes sealed files whose link is gone. Without the link nobody can ever read them again.
+func (a *App) unseal() {
+	rows, err := a.db.Query("SELECT id, space FROM sealed WHERE share NOT IN (SELECT id FROM shares)")
+	if err != nil {
+		a.log.Printf("sealed files: %v", err)
+		return
+	}
+	var list [][2]string
+	for rows.Next() {
+		var x [2]string
+		if rows.Scan(&x[0], &x[1]) == nil {
+			list = append(list, x)
+		}
+	}
+	rows.Close()
+	for _, x := range list {
+		s, err := a.disk.Space(x[1])
+		if err == nil {
+			err = s.SealedDrop(x[0])
+		}
+		if err == nil {
+			_, err = a.db.Exec("DELETE FROM sealed WHERE id = ?", x[0])
+		}
+		if err != nil {
+			a.log.Printf("sealed files: %v", err)
+		}
+	}
+}
+
+func (c *call) sealedRaw() error {
+	id := c.query("item")
+	var key string
+	if err := c.a.db.QueryRow("SELECT space FROM sealed WHERE id = ? AND share = ?", id, c.sh.id).Scan(&key); err != nil {
+		return err
+	}
+	s, err := c.a.disk.Space(key)
+	if err != nil {
+		return err
+	}
+	f, err := s.SealedRead(id)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	c.taken()
+	sendHeaders(c.w.Header(), "sealed", true, false)
+	c.done = true
+	http.ServeContent(c.w, c.r, "", time.Time{}, f)
+	return nil
 }
 
 // shareQR is the link for a phone's camera.
@@ -427,6 +546,24 @@ func (c *call) shareOpen() error {
 	out := map[string]any{"kind": h.kind, "title": h.title, "message": h.message, "by": h.p.Name, "expires": h.expires, "password": h.password != ""}
 	if h.kind == shareRequest {
 		out["maxFiles"], out["maxBytes"] = max(h.maxFiles-h.gotFiles, 0), max(h.maxBytes-h.gotSize, 0)
+		return c.json(out)
+	}
+	if h.kind == shareSealed {
+		rows, err := c.a.db.Query("SELECT id, meta, size FROM sealed WHERE share = ? ORDER BY created, rowid", h.id)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		items := []map[string]any{}
+		for rows.Next() {
+			var id, meta string
+			var size int64
+			if err := rows.Scan(&id, &meta, &size); err != nil {
+				return err
+			}
+			items = append(items, map[string]any{"item": id, "meta": meta, "size": size})
+		}
+		out["items"] = items
 		return c.json(out)
 	}
 	rows, err := c.a.db.Query("SELECT i.id, i.space, i.path FROM share_items i WHERE i.share = ? ORDER BY i.id", h.id)

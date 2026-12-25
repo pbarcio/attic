@@ -69,7 +69,7 @@ func (d *Disk) Space(key string) (*Space, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, sub := range []string{"uploads", "versions", "trash"} {
+	for _, sub := range []string{"uploads", "versions", "trash", "sealed"} {
 		if err := root.MkdirAll(Hidden+"/"+sub, 0o755); err != nil {
 			root.Close()
 			return nil, err

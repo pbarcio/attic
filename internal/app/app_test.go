@@ -264,7 +264,7 @@ func TestEveryAddressIsGuarded(t *testing.T) {
 	for _, k := range []string{"GET /api/health", "GET /api/status", "POST /api/setup", "POST /api/invited", "POST /api/join/start", "POST /api/join/finish", "POST /api/auth/passkey/start",
 		"POST /api/auth/passkey/finish", "POST /api/auth/provider", "GET /api/auth/provider/back", "POST /api/auth/recovery",
 		// share links; TestShareDoor tries each of them
-		"POST /api/s/{token}", "GET /api/s/{token}/files", "GET /api/s/{token}/raw", "GET /api/s/{token}/thumb", "GET /api/s/{token}/zip",
+		"POST /api/s/{token}", "GET /api/s/{token}/files", "GET /api/s/{token}/raw", "GET /api/s/{token}/thumb", "GET /api/s/{token}/zip", "GET /api/s/{token}/sealed",
 		"POST /api/s/{token}/uploads", "GET /api/s/{token}/uploads/{id}", "PUT /api/s/{token}/uploads/{id}", "POST /api/s/{token}/uploads/{id}/done", "DELETE /api/s/{token}/uploads/{id}"} {
 		delete(open, k)
 	}

@@ -64,6 +64,7 @@ var routes = []route{
 	{method: "PUT", path: "/api/shares/{id}", who: person, do: (*call).shareChange},
 	{method: "DELETE", path: "/api/shares/{id}", who: person, do: (*call).shareDrop},
 	{method: "GET", path: "/api/shares/{id}/qr", who: person, do: (*call).shareQR},
+	{method: "POST", path: "/api/shares/{id}/sealed", who: person, do: (*call).sealNew},
 	{method: "PUT", path: "/api/notify", who: person, do: (*call).notifyChange},
 
 	// and for whoever has one. These are the only ones the address for share links knows
@@ -72,6 +73,7 @@ var routes = []route{
 	{method: "GET", path: "/api/s/{token}/raw", who: anyone, share: true, do: visiting(shareFiles, (*call).sharedRaw)},
 	{method: "GET", path: "/api/s/{token}/thumb", who: anyone, share: true, do: visiting(shareFiles, (*call).sharedThumb)},
 	{method: "GET", path: "/api/s/{token}/zip", who: anyone, share: true, do: visiting(shareFiles, (*call).sharedZip)},
+	{method: "GET", path: "/api/s/{token}/sealed", who: anyone, share: true, do: visiting(shareSealed, (*call).sealedRaw)},
 	{method: "POST", path: "/api/s/{token}/uploads", who: anyone, share: true, do: visiting(shareRequest, (*call).sharedUpload)},
 	{method: "GET", path: "/api/s/{token}/uploads/{id}", who: anyone, share: true, do: visiting(shareRequest, (*call).uploadAt)},
 	{method: "PUT", path: "/api/s/{token}/uploads/{id}", who: anyone, share: true, body: Piece, do: visiting(shareRequest, (*call).uploadPiece)},
