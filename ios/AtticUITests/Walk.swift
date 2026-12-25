@@ -150,6 +150,59 @@ import XCTest
         shot("r-up")
     }
 
+    func testLock() {
+        start(["-tab", "more"])
+        wait(text("Settings")).tap()
+        let lock = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Ask for'")).firstMatch
+        wait(lock).switches.firstMatch.tap()
+        passcode()
+        sleep(1)
+        XCTAssertEqual(lock.value as? String, "1")
+        shot("o-on")
+        app.terminate()
+        start(["-tab", "files"])
+        sleep(2)
+        shot("o-ask")
+        XCTAssertTrue(text("Attic is locked").exists)
+        passcode()
+        wait(text("Only you see these"))
+        XCTAssertFalse(text("Attic is locked").exists)
+        // off again, which also asks
+        app.tabBars.buttons["More"].firstMatch.tap()
+        wait(text("Settings")).tap()
+        wait(lock).switches.firstMatch.tap()
+        passcode()
+        sleep(1)
+        XCTAssertEqual(lock.value as? String, "0")
+    }
+
+    /// Two things with one name: it asks, and nothing gets lost
+    func testTwice() {
+        for n in names("") where n.hasPrefix("note") { api("POST", "/api/trash", ["items": [["space": "mine", "path": n]]]) }
+        start(["-tab", "files", "-upload", "/tmp/note.txt"])
+        wait(text("in your attic"), 20)
+        app.terminate()
+        start(["-tab", "files", "-upload", "/tmp/note.txt"])
+        wait(text("There is something with that name"), 20)
+        shot("u-ask")
+        button("Keep both").tap()
+        wait(text("in your attic"), 20)
+        XCTAssertEqual(Set(names("").filter { $0.hasPrefix("note") }), ["note.txt", "note (2).txt"])
+    }
+
+    func testFilm() {
+        for n in names("") where n.hasPrefix("film") { api("POST", "/api/trash", ["items": [["space": "mine", "path": n]]]) }
+        start(["-tab", "files", "-upload", "/tmp/film.mp4"])
+        wait(text("in your attic"), 40)
+        wait(text("My files")).tap()
+        wait(text("film.mp4")).tap()
+        sleep(4)
+        shot("v-one")
+        sleep(3)
+        shot("v-two")
+        button("Close").tap()
+    }
+
     /// Attic in Apple's Files
     func testFilesApp() {
         start(["-tab", "files"])

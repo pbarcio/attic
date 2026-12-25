@@ -62,7 +62,7 @@ struct ShareView: View {
                 TextField("A few words for whoever opens it", text: $message, axis: .vertical).lineLimit(1...4)
             }.listRowBackground(Color.panel)
             Section {
-                Picker("Stops working after", selection: $days) { Text("1 day").tag(1); Text("7 days").tag(7); Text("30 days").tag(30); Text("Never").tag(0) }
+                Picker("Stops working after", selection: $days) { Text("1 day").tag(1); Text("7 days").tag(7); Text("30 days").tag(30); Text("Never").tag(0) }.tint(Color.accentText)
                 Toggle("Password", isOn: $locked.animation())
                 if locked { TextField("Password", text: $password).autocorrectionDisabled().textInputAutocapitalization(.never) }
                 if !asks {

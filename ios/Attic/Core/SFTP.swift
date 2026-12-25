@@ -98,7 +98,8 @@ final class SFTP: @unchecked Sendable {
         }
         var lost: Set<Int> = []
         for i in links.prefix(500) { // what a link leads to
-            var a = try await ask(17) { $0.write(ssh: SFTP.join(path, out[i].name)) }.get()
+            let link = SFTP.join(path, out[i].name)
+            var a = try await ask(17) { $0.write(ssh: link) }.get()
             if a.type == 105, let f = Facts(&a.body), f.folder || f.file { out[i] = Entry(name: out[i].name, folder: f.folder, size: f.size, time: f.time) } else { lost.insert(i) }
         }
         return out.enumerated().filter { !lost.contains($0.offset) }.map(\.element).sorted { $0.folder != $1.folder ? $0.folder : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
