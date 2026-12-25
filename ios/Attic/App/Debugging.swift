@@ -16,7 +16,7 @@ enum Debugging {
     }
     static func start() {
         let d = UserDefaults.standard
-        if d.bool(forKey: "signout") { for a in Accounts.all { Accounts.remove(a) } }
+        if d.bool(forKey: "signout") { for a in Accounts.all { Accounts.remove(a) }; d.removeObject(forKey: "uploads") }
         if let r = d.string(forKey: "remote")?.split(separator: "@"), r.count == 2 { // sam@localhost:2222; the line for the server is in /tmp/attic-line.txt then
             let h = r[1].split(separator: ":"), new = Remote(name: "Test server", host: String(h[0]), port: Int(h.last!) ?? 22, user: String(r[0]))
             MainActor.assumeIsolated { for old in Remotes.shared.list { Remotes.shared.remove(old) }; do { try RemoteKey.make(new.id); Remotes.shared.set(new); try RemoteKey.line(new.id).write(toFile: "/tmp/attic-line.txt", atomically: true, encoding: .utf8) } catch { print("debugging: \(error)") } }

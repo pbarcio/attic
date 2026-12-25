@@ -6,6 +6,8 @@ struct Account: Codable, Hashable, Identifiable, Sendable {
     var address: URL
     var person: String
     var host: String { address.host() ?? address.absoluteString }
+    /// The same after somebody was signed out and has signed in again
+    var who: String { "\(address.absoluteString) \(person)" }
 }
 
 /// The accounts, for the app and its two helpers (sharing from other apps, and Apple's Files).

@@ -9,11 +9,11 @@ import VisionKit
     struct Source { var file: URL, name: String, ours: Bool } // ours: a copy that is deleted afterwards
     enum State: Equatable { case waits, runs, done, asks, bad(String) }
     @MainActor @Observable final class Job: Identifiable {
-        let id = UUID(), source: Source, to: Place, size: Int64
+        let id = UUID(), source: Source, to: Place, server: Server, size: Int64 // server: whose Attic it goes to, also when somebody looks at another one meanwhile
         var how = "ask"
         var sent: Int64 = 0
         var state = State.waits
-        init(_ s: Source, to p: Place) { source = s; to = p; size = Int64((try? s.file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        init(_ s: Source, to p: Place, on a: Server) { source = s; to = p; server = a; size = Int64((try? s.file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
     }
     private(set) var jobs: [Job] = []
     /// While pictures are copied out of the photo library
@@ -26,8 +26,9 @@ import VisionKit
     var part: Double { let all = jobs.reduce(0) { $0 + max($1.size, 1) }; return all == 0 ? 0 : Double(jobs.reduce(0) { $0 + ($1.state == .done ? max($1.size, 1) : $1.sent) }) / Double(all) }
 
     func add(_ s: [Source], to: Place) {
+        guard let server = model?.server else { return }
         if jobs.allSatisfy({ $0.state == .done }) { jobs = [] }
-        jobs += s.map { Job($0, to: to) }
+        jobs += s.map { Job($0, to: to, on: server) }
         remember()
         go()
     }
@@ -39,30 +40,64 @@ import VisionKit
     }
     func again() { for j in jobs { if case .bad = j.state { j.state = .waits; j.sent = 0 } }; go() }
     func clear() { running?.cancel(); running = nil; for j in jobs { tidy(j) }; jobs = []; remember() }
+    /// Somebody signs out: nothing of theirs stays on the device.
+    func forget(_ a: Account) {
+        stop(a)
+        for j in jobs where j.server.account.who == a.who { tidy(j) }
+        for l in later where l.who == a.who { try? FileManager.default.removeItem(at: l.url.deletingLastPathComponent()) }
+        jobs.removeAll { $0.server.account.who == a.who }
+        later.removeAll { $0.who == a.who }
+        remember()
+        go()
+    }
+    /// Somebody was signed out from elsewhere: it goes on when they are back.
+    func park(_ a: Account) {
+        stop(a)
+        later += jobs.filter { $0.server.account.who == a.who }.compactMap(Left.init)
+        jobs.removeAll { $0.server.account.who == a.who }
+        remember()
+        go()
+    }
+    private func stop(_ a: Account) { if jobs.contains(where: { $0.state == .runs && $0.server.account.who == a.who }) { running?.cancel(); running = nil } }
     private func drop(_ j: Job) { tidy(j); jobs.removeAll { $0.id == j.id }; remember() }
     private func tidy(_ j: Job) { if j.source.ours { try? FileManager.default.removeItem(at: j.source.file.deletingLastPathComponent()) } }
 
     // MARK: when iOS closes the app in the middle of it
 
-    private struct Left: Codable { var account: String, file: String, name: String, to: Place, how: String }
     /// What isn't through yet. Only what is a copy of ours: other apps' files can't be read again.
+    private struct Left: Codable {
+        var who: String, file: String, name: String, to: Place, how: String
+        @MainActor init?(_ j: Job) {
+            guard j.source.ours, j.state != .done else { return nil }
+            (who, file, name, to, how) = (j.server.account.who, "\(j.source.file.deletingLastPathComponent().lastPathComponent)/\(j.source.file.lastPathComponent)", j.source.name, j.to, j.how)
+        }
+        var url: URL { URL.temporaryDirectory.appending(path: file) }
+    }
+    @ObservationIgnored private var later: [Left] = [] // of people who aren't signed in at the moment
+    @ObservationIgnored private var looked = false
     private func remember() {
-        guard let a = model?.account?.id else { return }
-        let left = jobs.filter { $0.source.ours && $0.state != .done }.map { Left(account: a, file: "\($0.source.file.deletingLastPathComponent().lastPathComponent)/\($0.source.file.lastPathComponent)", name: $0.source.name, to: $0.to, how: $0.how) }
+        let left = later + jobs.compactMap(Left.init)
         UserDefaults.standard.set(left.isEmpty ? nil : try? JSONEncoder().encode(left), forKey: "uploads")
     }
     /// Goes on with it. The server still has the part that came through.
     func goOn() {
-        guard jobs.isEmpty, let a = model?.account?.id, let left = UserDefaults.standard.data(forKey: "uploads").flatMap({ try? JSONDecoder().decode([Left].self, from: $0) }) else { return }
-        jobs = left.filter { $0.account == a }.compactMap { l in
-            let f = URL.temporaryDirectory.appending(path: l.file)
-            guard FileManager.default.fileExists(atPath: f.path(percentEncoded: false)) else { return nil } // iOS needed the room
-            let j = Job(Source(file: f, name: l.name, ours: true), to: l.to)
+        if !looked {
+            looked = true
+            later = UserDefaults.standard.data(forKey: "uploads").flatMap { try? JSONDecoder().decode([Left].self, from: $0) } ?? []
+            // copies nobody waits for any more: the app was closed before they were in the list
+            let wanted = Set(later.map { $0.url.deletingLastPathComponent().lastPathComponent }), tmp = URL.temporaryDirectory
+            for n in (try? FileManager.default.contentsOfDirectory(atPath: tmp.path(percentEncoded: false))) ?? [] where n.hasPrefix("up-") && !wanted.contains(n) { try? FileManager.default.removeItem(at: tmp.appending(path: n)) }
+        }
+        let people = Accounts.all, all = later
+        later = []
+        for l in all where FileManager.default.fileExists(atPath: l.url.path(percentEncoded: false)) { // else iOS needed the room
+            guard let s = Server(people.first { $0.who == l.who }) else { later.append(l); continue }
+            let j = Job(Source(file: l.url, name: l.name, ours: true), to: l.to, on: s)
             j.how = l.how
-            return j
+            jobs.append(j)
         }
         remember()
-        if !jobs.isEmpty { go() }
+        go()
     }
 
     // MARK: when the app is left
@@ -88,7 +123,7 @@ import VisionKit
     private var left: String { "\(Say.size(jobs.reduce(0) { $0 + ($1.state == .done ? $1.size : $1.sent) })) of \(Say.size(jobs.reduce(0) { $0 + $1.size }))\(jobs.count > 1 ? ", \(jobs.count) files" : "")" }
 
     private func go() {
-        guard running == nil, let server = model?.server else { return }
+        guard running == nil, jobs.contains(where: { $0.state == .waits }) else { return }
         // some more seconds when the app is left; what isn't through then goes on when it is opened again
         let app = UIApplication.shared, more = app.beginBackgroundTask()
         app.isIdleTimerDisabled = true
@@ -98,25 +133,26 @@ import VisionKit
             while let j = jobs.first(where: { $0.state == .waits }), !Task.isCancelled {
                 j.state = .runs
                 do {
-                    _ = try await server.upload(j.source.file, as: j.source.name, to: j.to, how: j.how) { n in Task { @MainActor in if j.state == .runs { j.sent = max(j.sent, min(n, j.size)) } } }
+                    _ = try await j.server.upload(j.source.file, as: j.source.name, to: j.to, how: j.how) { n in Task { @MainActor in if j.state == .runs { j.sent = max(j.sent, min(n, j.size)) } } }
                     j.sent = j.size
                     j.state = .done
                     tidy(j)
                     remember()
                     some = true
-                    model?.changed()
+                    if model?.server == j.server { model?.changed() }
                 } catch {
                     let t = Trouble.of(error)
                     if Task.isCancelled { break }
-                    if t.code == "signin" { j.state = .waits; model?.oops(error); break }
+                    if t.code == "signin", model?.server == j.server { j.state = .waits; model?.oops(error); break }
                     j.state = t.code == "exists" ? .asks : .bad(error is Trouble || t.code == "offline" ? t.localizedDescription : error.localizedDescription)
                 }
             }
+            app.endBackgroundTask(more)
+            if Task.isCancelled, running != nil { return } // somebody signed out, and what is left has begun anew
             running = nil
             stayed(open.isEmpty)
             app.isIdleTimerDisabled = false
-            app.endBackgroundTask(more)
-            if some, open.isEmpty { let n = jobs.count; model?.toast(n == 1 ? "“\(Say.brief(jobs[0].source.name))” is in your attic" : "\(n) files are in your attic"); try? await Task.sleep(for: .seconds(2)); if open.isEmpty { jobs = [] } }
+            if some, open.isEmpty, !jobs.isEmpty { let n = jobs.count; model?.toast(n == 1 ? "“\(Say.brief(jobs[0].source.name))” is in your attic" : "\(n) files are in your attic"); try? await Task.sleep(for: .seconds(2)); if open.isEmpty { jobs = [] } }
         }
     }
 }

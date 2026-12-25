@@ -62,10 +62,12 @@ enum TabName: String, Hashable { case home, files, docs, servers, more }
         ended = nil
         use(a)
         Files.domains()
+        uploads.goOn()
     }
     /// tell: also the server, so that the key is worth nothing any more
     func signOut(_ a: Account, tell: Bool = true) async {
         if tell, let s = Server(a) { try? await s.tell("POST", "/api/signout") }
+        if tell { uploads.forget(a) } else { uploads.park(a) }
         kept.forget(a)
         Last.forget()
         Accounts.remove(a)

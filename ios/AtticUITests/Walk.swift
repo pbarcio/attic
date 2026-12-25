@@ -128,6 +128,8 @@ import XCTest
     }
 
     func testServer() {
+        start(signedIn: false) // nothing is left of uploads from the last time
+        app.terminate()
         start(["-tab", "servers", "-remote", env["REMOTE"] ?? ""])
         wait(text("Test server")).tap()
         passcode()
@@ -204,6 +206,23 @@ import XCTest
         wait(text("in your attic"), 40)
         shot("g-on")
         XCTAssertTrue(names("").contains("film.mp4"))
+    }
+
+    /// Signing out ends an upload, and takes what was to be sent off the device
+    func testSignOut() {
+        testSignIn() // with a key of its own: this one ends
+        app.terminate()
+        app.launchArguments = ["-tab", "more", "-copy", "/tmp/film.mp4", "-slow", "YES"]
+        app.launch()
+        wait(text("Uploading film.mp4"), 5)
+        wait(text("Settings")).tap()
+        let out = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sign out of'")).firstMatch
+        for _ in 0..<4 where !out.isHittable { app.swipeUp() }
+        out.tap()
+        wait(button("Sign out")).tap()
+        wait(button("Connect"), 15)
+        XCTAssertFalse(text("Uploading").exists)
+        shot("o-out")
     }
 
     /// Without a connection the lists stay, and a page can be read
