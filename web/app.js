@@ -9,7 +9,7 @@ import { chooseFiles, watch } from './upload.js';
 import { moveIn } from './drive.js';
 import * as servers from './servers.js';
 
-let docs = null; // with the editor it is large, so it comes when it is needed
+let docs = null, help = null; // with the editor it is large, so it comes when it is needed
 const later = (what) => async (...a) => { docs ??= await import('./docs.js'); return docs[what](...a); };
 
 export const me = {};
@@ -26,9 +26,9 @@ export const go = (...where) => { location.hash = to(...where); };
 // page: [name in the menu, picture, what draws it, only for owners]
 const PAGES = {
   '': ['Home', 'home', pages.home], files: ['Files', 'folder', files.page], docs: ['Documents', 'page', later('overview')], page: ['Documents', 'page', later('page')], favorites: ['Favorites', 'star', pages.favorites], recent: ['Recent', 'clock', pages.recent], search: ['Search', 'search', pages.search],
-  shares: ['Shares', 'link', shares.page], servers: ['Servers', 'server', servers.page, true], trash: ['Trash', 'trash', pages.trash], activity: ['Activity', 'pulse', pages.activity], people: ['People', 'users', account.people, true], account: ['Account', 'user', account.account],
+  shares: ['Shares', 'link', shares.page], servers: ['Servers', 'server', servers.page, true], trash: ['Trash', 'trash', pages.trash], activity: ['Activity', 'pulse', pages.activity], people: ['People', 'users', account.people, true], account: ['Account', 'user', account.account], help: ['Help', 'idea', async (rest) => { help ??= await import('./help.js'); return help.page(rest); }],
 };
-const MENU = ['', 'files', 'docs', 'shares', 'servers', 'favorites', null, 'activity', 'trash', 'people'];
+const MENU = ['', 'files', 'docs', 'shares', 'servers', 'favorites', null, 'activity', 'trash', 'people', 'help'];
 
 const mayGo = (k) => k !== null && (!PAGES[k][3] || me.role === 'owner') && (k !== 'servers' || me.servers);
 function menuLinks() {
@@ -80,6 +80,7 @@ export async function show() {
   if (!frame) { build(); await refreshMe(); add(frame.nav, menuLinks()); watch(true); }
   const page = PAGES[name] || ['Nothing here', 'x', () => empty('search', 'There is nothing here', 'This address leads nowhere.')], mine = ++turn;
   if (name !== 'page' && name !== 'docs') docs?.leave();
+  if (name !== 'help') help?.leave();
   document.title = name === 'page' ? `${(rest.at(-1) || '').replace(/\.md$/i, '')} · Attic` : name ? `${page[0]} · Attic` : 'Attic';
   for (const a of document.querySelectorAll('[data-page]')) { const on = a.dataset.page === (name === 'page' ? 'docs' : name); a.classList.toggle('active', on); a.toggleAttribute('aria-current', on); }
   if (name !== 'search') frame.input.value = '';

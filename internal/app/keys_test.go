@@ -239,3 +239,34 @@ func TestPutInOneGo(t *testing.T) {
 type zeros struct{}
 
 func (zeros) Read(b []byte) (int, error) { clear(b); return len(b), nil }
+
+// The help has every address a key can use, with what the key needs for it.
+func TestAPIHelp(t *testing.T) {
+	b, err := os.ReadFile("../../web/help/api.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := map[string]string{}
+	for _, l := range strings.Split(string(b), "\n") {
+		if c := strings.Split(l, " | "); len(c) == 3 && strings.HasPrefix(c[0], "| `") {
+			address, _, _ := strings.Cut(strings.Trim(c[0], "| `"), "?")
+			said[address] = strings.TrimSpace(c[1])
+		}
+	}
+	for _, rt := range routes {
+		if !strings.HasPrefix(rt.path, "/api/") {
+			continue
+		}
+		name, want := rt.method+" "+rt.path, rt.key
+		if rt.wide {
+			want += ` \*`
+		}
+		if said[name] != want {
+			t.Errorf("%s: the help says %q, and it is %q", name, said[name], want)
+		}
+		delete(said, name)
+	}
+	for name := range said {
+		t.Errorf("the help knows %s, and Attic doesn't", name)
+	}
+}

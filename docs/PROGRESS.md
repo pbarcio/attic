@@ -29,5 +29,15 @@ Read this first when going on. The plan is in PLAN.md; every step there ends up 
 - [x] Shared pages look like pages, with the ones below them if wanted
 - [x] Import from Outline (its JSON export, also with old versions) and of Markdown files: Obsidian, Notion, a folder of notes (`web/import.js`). Checked by script with a real Outline of 165 pages, 147 pictures and 351 old versions
 
+## Step 4: servers and connections
+- [x] Servers over SFTP (`internal/remote`, `servers.go`): look, download, ZIP, copy to Attic. Only reading, and the line for the server says so there too. A key of its own for every server, a pinned fingerprint, only from home, opened with the passkey. Tried with a real OpenSSH
+- [x] Work that goes on by itself (`jobs.go`), shown where uploads are shown
+- [x] "From another drive": the exports of Google, Dropbox and Apple; ZIP files are unpacked on the server (`unpack.go`)
+- [x] Keys for apps (`keys.go`): look, change or share; everything or one folder; only from home; with an end
+- [x] A file in one go (`PUT /api/raw`) and WebDAV (`dav.go`). Tried with rclone and litmus; not yet with the Finder and Windows
+- [x] MCP for Claude and other assistants (`mcp.go`), with a key. Sign-in with OAuth, which claude.ai needs, is missing
+- [x] The help (`web/help/*.md`, shown by `help.js`), with all addresses for scripts; a test compares it with `routes.go`
+- [ ] Writing on servers, if it is wanted
+
 ## Then
-Steps 4 to 6 of PLAN.md.
+Steps 5 and 6 of PLAN.md.

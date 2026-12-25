@@ -3,9 +3,10 @@ import { h, icon, get, post, put, del, size, when, exact, dialog, sure, act, toa
 import { me, show, refreshMe, start } from './app.js';
 import { makeKey, hasKeys, viaProvider } from './passkey.js';
 import { codeBox } from './door.js';
+import { keysCard } from './keys.js';
 
 export async function account() {
-  const [status, ways, { items: devices }] = await Promise.all([get('/api/status'), get('/api/ways'), get('/api/devices')]);
+  const [status, ways, { items: devices }, keys] = await Promise.all([get('/api/status'), get('/api/ways'), get('/api/devices'), keysCard()]);
   const topic = h('input', { value: me.topic, maxlength: '64', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', placeholder: 'No notifications' });
   const name = h('input', { value: me.name, maxlength: '60', autocomplete: 'name' });
   const drop = (text, url, done = show) => act(async () => { if (await sure(text, 'You can’t use it to sign in any more.', 'Remove', { danger: true })) { await del(url); await done(); } });
@@ -24,7 +25,7 @@ export async function account() {
     h('section.panel.card', h('h2', 'Devices'), h('p', 'Where you are signed in. After 30 days without use a device is signed out by itself.'),
       devices.map((d) => h('div.opt', icon(/iPhone|iPad|Android/.test(d.name) ? 'phone' : 'server'), h('div', h('b', d.name), h('small', { title: exact(d.created) }, `${d.this ? 'This device' : when(d.seen)} · ${d.ip}`)), !d.this && h('button.btn.ghost.small', { onclick: act(async () => { await del(`/api/devices/${d.id}`); await show(); }) }, 'Sign out'))),
       devices.length > 1 && h('div.modal-actions', h('button.btn.ghost', { onclick: act(async () => { await del('/api/devices'); await show(); toast('All other devices are signed out'); }) }, 'Sign out all others'))),
-    h('p.d', `Attic ${status.version}`));
+    keys, h('p.d', `Attic ${status.version}`));
 }
 
 const GB = 1e9;
