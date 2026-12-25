@@ -13,5 +13,12 @@ Read this first when going on. The plan is in PLAN.md; every step there ends up 
 - [x] Docker image (102 MB); 13 MB of memory idle, 23 MB at the most during a 10 GB upload with the server killed twice
 - [x] Running at home, over the VPN only
 
+## Step 2: sharing
+- [x] Links: password, end date, view limit, name, message, pause, "tell me", QR code; they follow files that move
+- [x] Requests for files, with limits and a folder for each sender
+- [x] An address (`SHARE_URL`) and a port (`SHARE_PORT`) that know nothing but share links
+- [x] Notifications through ntfy
+- [ ] End-to-end encrypted links
+
 ## Then
-Steps 2 to 6 of PLAN.md.
+Steps 3 to 6 of PLAN.md.

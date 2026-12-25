@@ -39,7 +39,7 @@ export async function dropped(data) {
 
 export function send(list, to) {
   const junk = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
-  for (const { file, folder } of list) if (!junk.has(file.name)) queue.push({ file, folder, space: to.space, dir: to.path, at: 0, state: 'wait' });
+  for (const { file, folder } of list) if (!junk.has(file.name)) queue.push({ file, folder, to, space: to.space, dir: to.path, at: 0, state: 'wait' });
   if (queue.length) { draw(); next(); }
 }
 
@@ -48,7 +48,7 @@ function next() {
     const u = queue.find((x) => x.state === 'wait');
     if (!u) break;
     u.state = 'run';
-    run(u).then((ok) => { u.state = ok === 'skipped' ? ok : 'done'; }, (e) => { if (u.state !== 'skipped') { u.state = 'bad'; u.text = e.message; if (!(e instanceof Trouble)) console.error(e); } })
+    run(u).then((ok) => { u.state = ok === 'skipped' ? ok : 'done'; u.path = ok?.path; }, (e) => { if (u.state !== 'skipped') { u.state = 'bad'; u.text = e.message; if (!(e instanceof Trouble)) console.error(e); } })
       .finally(() => { draw(); next(); });
   }
   if (!queue.some((u) => u.state === 'run' || u.state === 'wait')) { always = ''; dispatchEvent(new Event('attic:changed')); dispatchEvent(new Event('attic:files')); }
@@ -58,8 +58,10 @@ const pause = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
 const passing = (e) => e.code === 'offline' || e.status >= 500 && e.code !== 'full' && e.code !== 'quota' || e.code === 'broken' || e.code === 'busy';
 
 async function run(u) {
-  const { file } = u, ask = { space: u.space, path: u.dir, folder: u.folder, name: file.name, size: file.size, time: Math.round(file.lastModified / 1000), how: always || 'ask' };
-  const start = () => patient(u, () => post('/api/uploads', ask));
+  const { file } = u, base = u.to.share ? `/api/s/${u.to.share}/uploads` : '/api/uploads', ask = { space: u.space, path: u.dir, folder: u.folder, name: file.name, size: file.size, time: Math.round(file.lastModified / 1000), how: always || 'ask' };
+  if (u.to.share) { delete ask.space; delete ask.path; ask.from = u.to.from?.() || ''; }
+  u.base = base;
+  const start = () => patient(u, () => post(base, ask));
   let s;
   try { s = await start(); } catch (e) {
     if (e.code !== 'exists') throw e;
@@ -73,15 +75,15 @@ async function run(u) {
     await patient(u, async () => {
       const at = u.at, body = await file.slice(at, at + s.piece).arrayBuffer();
       const sum = crypto.subtle && [...new Uint8Array(await crypto.subtle.digest('SHA-256', body))].map((b) => b.toString(16).padStart(2, '0')).join('');
-      try { u.at = (await piece(u, `/api/uploads/${s.id}?at=${at}`, body, sum)).at; } catch (e) {
+      try { u.at = (await piece(u, `${base}/${s.id}?at=${at}`, body, sum)).at; } catch (e) {
         if (e.code === 'offset') u.at = e.params.at;
         else { if (passing(e)) u.at = at; throw e; }
       }
-    }, async () => { u.at = (await get(`/api/uploads/${s.id}`)).at; });
+    }, async () => { u.at = (await get(`${base}/${s.id}`)).at; });
     draw();
   }
   let tries = 0; // if the answer got lost, it is done and nobody knows the upload any more
-  return patient(u, () => post(`/api/uploads/${s.id}/done`, {}).catch((e) => { if (tries++ && e.code === 'gone') return {}; throw e; }));
+  return patient(u, () => post(`${base}/${s.id}/done`, {}).catch((e) => { if (tries++ && e.code === 'gone') return {}; throw e; }));
 }
 
 /** Does something until it works, as long as the trouble is one that passes: no network, the server is restarting. */
@@ -127,10 +129,20 @@ function taken(u, there) {
   return mine;
 }
 
+/** What was just uploaded, as things to share: files, and of folders only the folder. */
+function tops(list) {
+  const out = new Map();
+  for (const u of list) {
+    const path = u.folder ? [u.dir, u.folder.split('/')[0]].filter(Boolean).join('/') : u.path;
+    out.set(`${u.space}/${path}`, { space: u.space, path, name: path.split('/').pop(), folder: !!u.folder });
+  }
+  return [...out.values()];
+}
+
 function cancel(u) {
   u.state = 'skipped';
   u.x?.abort();
-  if (u.id) del(`/api/uploads/${u.id}`).catch(() => {});
+  if (u.id) del(`${u.base}/${u.id}`).catch(() => {});
   draw();
 }
 
@@ -138,8 +150,8 @@ function draw() { drawing ||= requestAnimationFrame(() => { drawing = 0; paint()
 function paint() {
   if (!queue.length && !picking) { panel?.el.remove(); panel = null; return; }
   if (!panel) {
-    panel = { title: h('b'), sub: h('small'), bar: h('i'), list: h('div.uploads-list', { hidden: innerWidth < 700 }) };
-    panel.el = h('section.uploads', { 'aria-label': 'Uploads' }, h('div.uploads-head', h('span.done', icon('check')), h('div', panel.title, panel.sub), h('button.icon-btn', { 'aria-label': 'Show or hide the list', onclick: () => { panel.list.hidden = !panel.list.hidden; } }, icon('list')),
+    panel = { share: h('button.btn.ghost.small', { hidden: true, onclick: () => { const d = queue.filter((u) => u.path !== undefined && u.state === 'done'); dispatchEvent(new CustomEvent('attic:share', { detail: tops(d) })); } }, 'Share'), title: h('b'), sub: h('small'), bar: h('i'), list: h('div.uploads-list', { hidden: innerWidth < 700 }) };
+    panel.el = h('section.uploads', { 'aria-label': 'Uploads' }, h('div.uploads-head', h('span.done', icon('check')), h('div', panel.title, panel.sub), panel.share, h('button.icon-btn', { 'aria-label': 'Show or hide the list', onclick: () => { panel.list.hidden = !panel.list.hidden; } }, icon('list')),
       h('button.icon-btn', { 'aria-label': 'Close', onclick: close }, icon('x'))), h('div.bar', panel.bar), panel.list);
     document.body.append(panel.el);
   }
@@ -151,6 +163,7 @@ function paint() {
   panel.el.classList.toggle('arrived', !open.length && !bad.length);
   panel.title.textContent = open.length ? `Uploading ${live.length > 1 ? many(open.length, 'file') : brief(live[0].file.name)}` : bad.length ? `${many(bad.length, 'file')} didn’t arrive` : live.length === 1 ? 'Uploaded' : `${many(live.length, 'file')} uploaded`;
   panel.sub.textContent = open.length ? `${size(at)} of ${size(all)}${left > 5 ? ` · about ${left > 5400 ? `${Math.round(left / 3600)} h` : left > 90 ? `${Math.round(left / 60)} min` : `${Math.ceil(left / 5) * 5} s`} left` : ''}` : bad.length ? 'Tap the arrow to try again' : `${live.length === 1 ? `${brief(live[0].file.name)} · ` : ''}${size(all)}`;
+  panel.share.hidden = open.length > 0 || !live.some((u) => u.state === 'done' && !u.to.share);
   panel.bar.style.width = `${all ? (at / all) * 100 : 100}%`;
   // the ones that are being worked on, that went wrong, and a few of the others: ten thousand rows help nobody
   const rows = [...bad, ...queue.filter((u) => u.state === 'run'), ...queue.filter((u) => u.state === 'wait').slice(0, 20), ...queue.filter((u) => u.state === 'done').slice(-20).reverse()].slice(0, 60);

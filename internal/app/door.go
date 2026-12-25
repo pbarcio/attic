@@ -25,6 +25,7 @@ const (
 type route struct {
 	method, path string
 	who          who
+	share        bool  // also for the address that knows nothing but share links
 	fresh        bool  // asks for the passkey again if that was a while ago
 	body         int64 // largest body; 0 = the usual 64 KB
 	do           func(*call) error
@@ -37,6 +38,7 @@ type call struct {
 	r    *http.Request
 	p    *Person  // who is asking (nil: not signed in)
 	s    *Session // with what
+	sh   *share   // or by which link (then p is nil)
 	ip   string
 	done bool // answered already
 }
@@ -101,14 +103,33 @@ func (c *call) spaceName(key string) string {
 // Shared is the name of the folder everybody shares. People's folders are in small letters, so nobody gets it by their name.
 const Shared = "Shared"
 
-// Handler is the whole server.
+// Handler is the whole server. What comes to the address of the share links gets the small one.
 func (a *App) Handler() http.Handler {
+	all, share := a.handler(false), a.ShareHandler()
+	if a.cfg.Share == nil {
+		return all
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.EqualFold(r.Host, a.cfg.Share.Host) {
+			share.ServeHTTP(w, r)
+			return
+		}
+		all.ServeHTTP(w, r)
+	})
+}
+
+// ShareHandler knows share links and nothing else. It can have a port of its own: then the rest isn't there at all for whoever comes in that way.
+func (a *App) ShareHandler() http.Handler { return a.handler(true) }
+
+func (a *App) handler(share bool) http.Handler {
 	mux := http.NewServeMux()
 	for _, rt := range routes {
-		mux.Handle(rt.method+" "+rt.path, a.guard(rt))
+		if !share || rt.share {
+			mux.Handle(rt.method+" "+rt.path, a.guard(rt))
+		}
 	}
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { say(w, 404, fail{Code: "gone"}) })
-	mux.HandleFunc("/", a.page)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { a.page(w, r, share) })
 	cross := http.NewCrossOriginProtection()
 	cross.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { say(w, 403, fail{Code: "elsewhere"}) }))
 	return a.headers(cross.Handler(mux))
@@ -174,14 +195,19 @@ func (a *App) guard(rt route) http.Handler {
 }
 
 // page is the website itself: a handful of files that are inside the program.
-func (a *App) page(w http.ResponseWriter, r *http.Request) {
+func (a *App) page(w http.ResponseWriter, r *http.Request, share bool) {
 	if r.Method != "GET" && r.Method != "HEAD" {
 		http.Error(w, "There is nothing here.", 405)
 		return
 	}
 	p := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
-	if p == "" {
+	switch {
+	case strings.HasPrefix(p, "s/") && strings.Count(p, "/") == 1: // a share link; which one is up to the page
+		p = "share.html"
+	case p == "" && !share:
 		p = "index.html"
+	case share && (p == "" || p == "index.html"):
+		p = "nothing.html"
 	}
 	if f, err := a.web.Open(p); err == nil {
 		st, err := f.Stat()

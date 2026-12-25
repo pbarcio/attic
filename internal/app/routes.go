@@ -2,7 +2,7 @@ package app
 
 // routes is every address the server knows. Nothing works that isn't in here.
 var routes = []route{
-	{method: "GET", path: "/api/health", who: anyone, do: func(c *call) error { return c.a.db.Ping() }},
+	{method: "GET", path: "/api/health", who: anyone, share: true, do: func(c *call) error { return c.a.db.Ping() }},
 	{method: "GET", path: "/api/status", who: anyone, do: (*call).status},
 
 	// coming in
@@ -57,6 +57,26 @@ var routes = []route{
 	{method: "POST", path: "/api/trash", who: person, body: 1 << 20, do: (*call).trash},
 	{method: "POST", path: "/api/trash/restore", who: person, do: (*call).trashBack},
 	{method: "DELETE", path: "/api/trash", who: person, fresh: true, do: (*call).trashEmpty},
+
+	// share links, for whoever makes them
+	{method: "GET", path: "/api/shares", who: person, do: (*call).shareList},
+	{method: "POST", path: "/api/shares", who: person, body: 1 << 20, do: (*call).shareNew},
+	{method: "PUT", path: "/api/shares/{id}", who: person, do: (*call).shareChange},
+	{method: "DELETE", path: "/api/shares/{id}", who: person, do: (*call).shareDrop},
+	{method: "GET", path: "/api/shares/{id}/qr", who: person, do: (*call).shareQR},
+	{method: "PUT", path: "/api/notify", who: person, do: (*call).notifyChange},
+
+	// and for whoever has one. These are the only ones the address for share links knows
+	{method: "POST", path: "/api/s/{token}", who: anyone, share: true, do: (*call).shareOpen},
+	{method: "GET", path: "/api/s/{token}/files", who: anyone, share: true, do: visiting(shareFiles, (*call).sharedList)},
+	{method: "GET", path: "/api/s/{token}/raw", who: anyone, share: true, do: visiting(shareFiles, (*call).sharedRaw)},
+	{method: "GET", path: "/api/s/{token}/thumb", who: anyone, share: true, do: visiting(shareFiles, (*call).sharedThumb)},
+	{method: "GET", path: "/api/s/{token}/zip", who: anyone, share: true, do: visiting(shareFiles, (*call).sharedZip)},
+	{method: "POST", path: "/api/s/{token}/uploads", who: anyone, share: true, do: visiting(shareRequest, (*call).sharedUpload)},
+	{method: "GET", path: "/api/s/{token}/uploads/{id}", who: anyone, share: true, do: visiting(shareRequest, (*call).uploadAt)},
+	{method: "PUT", path: "/api/s/{token}/uploads/{id}", who: anyone, share: true, body: Piece, do: visiting(shareRequest, (*call).uploadPiece)},
+	{method: "POST", path: "/api/s/{token}/uploads/{id}/done", who: anyone, share: true, do: visiting(shareRequest, (*call).uploadDone)},
+	{method: "DELETE", path: "/api/s/{token}/uploads/{id}", who: anyone, share: true, do: visiting(shareRequest, (*call).uploadDrop)},
 
 	// for the owner
 	{method: "GET", path: "/api/people", who: owner, do: (*call).people},

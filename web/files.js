@@ -1,8 +1,9 @@
 // Folders: showing them, choosing things in them, and everything one can do with a file.
-import { h, icon, add, get, post, size, when, exact, many, toast, act, dialog, ask, menu, empty, spinner, tile, where, oops, brief, touch } from './lib.js';
+import { h, icon, add, get, post, size, when, exact, many, toast, act, dialog, ask, menu, empty, spinner, tile, where, oops, brief, touch, rawUrl, save, remember } from './lib.js';
 import { to, go, show, refreshMe } from './app.js';
 import { chooseFiles, dropped, send } from './upload.js';
 import { view } from './view.js';
+import { shareDialog, askDialog } from './shares.js';
 
 export const SPACES = { mine: 'My files', shared: 'Shared' };
 const up = (p) => p.split('/').slice(0, -1).join('/');
@@ -12,10 +13,7 @@ let here = null; // the folder that is on the page
 export const current = () => (location.hash.startsWith('#/files') && here) || { space: 'mine', path: '' };
 export const placeName = (i) => [SPACES[i.space], ...up(i.path).split('/').filter(Boolean)].join(' › ');
 export const placeLink = (i) => to('files', i.space, up(i.path));
-export const rawUrl = (i, more = '') => (i.version ? `/api/versions/${i.version}?${more}` : `/api/raw?${where(i)}${more && `&${more}`}`);
 
-const remember = (k, v) => { try { if (v === undefined) return localStorage.getItem(`attic_${k}`); localStorage.setItem(`attic_${k}`, v); } catch { /* a private window */ } return null; };
-export { remember };
 
 // ---- what one can do
 
@@ -24,10 +22,9 @@ const changed = () => { refreshMe().catch(() => {}); return show(); };
 export function open(i, list = [i]) {
   if (i.folder) return go('files', i.space, i.path);
   post('/api/opened', { space: i.space, path: i.path }).catch(() => {});
-  return view(i, list.filter((x) => !x.folder));
+  return view(i, list.filter((x) => !x.folder), { rename, star, trash, placeName, share: (x) => shareDialog([x]), changed: () => show().catch(oops) });
 }
 export function download(items) {
-  const save = (href) => { const a = h('a', { href, download: '' }); document.body.append(a); a.click(); a.remove(); };
   if (items.length === 1 && !items[0].folder) return save(rawUrl(items[0], 'download=1'));
   for (const space of Object.keys(SPACES)) {
     const some = items.filter((i) => i.space === space);
@@ -86,6 +83,8 @@ export function itemMenu(at, i, list, pickIt) {
   menu(at, [
     [i.folder ? 'folder' : 'eye', 'Open', () => open(i, list)],
     ['down', i.folder ? 'Download as ZIP' : 'Download', () => download([i])],
+    ['link', 'Share', () => shareDialog([i])],
+    i.folder && ['inbox', 'Ask for files', () => askDialog({ space: i.space, path: i.path })],
     ['star', i.star ? 'No longer a favorite' : 'Favorite', async () => { await star(i); await show(); }],
     null,
     ['edit', 'Rename', () => rename(i)], ['move', 'Move', () => bring([i])], ['copy', 'Copy', () => bring([i], true)],
@@ -146,7 +145,7 @@ export function listing(items, { grid, place, resort, sorted } = {}) {
     root.classList.toggle('picking', sel.size > 0);
     bar.hidden = !sel.size;
     const some = [...sel];
-    if (some.length) bar.replaceChildren(h('b', `${some.length} selected`), ...[['down', 'Download', () => download(some)], ['move', 'Move', () => bring(some)], ['copy', 'Copy', () => bring(some, true)], ['trash', 'Trash', () => trash(some)]].map(([pic, name, f]) => h('button.btn', { 'aria-label': name, onclick: act(f) }, icon(pic), h('span', name))),
+    if (some.length) bar.replaceChildren(h('b', `${some.length} selected`), ...[['link', 'Share', () => shareDialog(some)], ['down', 'Download', () => download(some)], ['move', 'Move', () => bring(some)], ['copy', 'Copy', () => bring(some, true)], ['trash', 'Trash', () => trash(some)]].map(([pic, name, f]) => h('button.btn', { 'aria-label': name, onclick: act(f) }, icon(pic), h('span', name))),
       h('button.icon-btn', { 'aria-label': 'Select nothing', onclick: () => { sel.clear(); mark(); } }, icon('x')));
   };
   const toggle = (i, shift) => {
@@ -160,7 +159,7 @@ export function listing(items, { grid, place, resort, sorted } = {}) {
   const one = (i) => {
     const check = h('button.box', { role: 'checkbox', 'aria-checked': 'false', 'aria-label': `Select ${i.name}`, onclick: (e) => { e.stopPropagation(); toggle(i, e.shiftKey); } }, icon('check'));
     const dots = h('button.icon-btn', { 'aria-label': `What to do with ${i.name}`, onclick: (e) => { e.stopPropagation(); itemMenu(e.currentTarget, i, place && items, () => toggle(i)); } }, icon('more'));
-    const stared = i.star && (() => { const s = icon('star'); s.classList.add('star'); return s; })();
+    const sign = (pic) => { const s = icon(pic); s.classList.add(pic === 'star' ? 'star' : 'linked'); return s; }, stared = [i.star && sign('star'), i.links && sign('link')];
     const el = grid
       ? h('div.cell', check, h('button', { style: { width: '100%' }, title: i.name, onclick: press(i) }, tile(i, true), h('div.t', i.name, stared), h('div.d', place ? placeName(i) : i.folder ? when(i.time) : `${size(i.size)} · ${when(i.time)}`)), dots)
       : h('div.r', { class: place ? 'with-place' : '' }, check, h('button.n', { title: i.name, onclick: press(i) }, tile(i), h('div', h('span.name', i.name), stared, h('small', place ? placeName(i) : i.folder ? when(i.time) : `${size(i.size)} · ${when(i.time)}`))),
@@ -224,7 +223,7 @@ export async function page([space = 'mine', ...rest]) {
     h('div.head', h('div', h('h1', path ? path.split('/').pop() : 'Files'), sum && h('p', sum)),
       h('div.btns', !path && h('div.seg', Object.entries(SPACES).map(([k, name]) => h('a', { href: to('files', k), class: k === space ? 'on' : '' }, name))),
         h('div.seg', h('button', { 'aria-label': 'As a list', class: grid ? '' : 'on', onclick: () => change('view', 'list') }, icon('list')), h('button', { 'aria-label': 'As pictures', class: grid ? 'on' : '', onclick: () => change('view', 'grid') }, icon('grid'))),
-        h('button.icon-btn', { 'aria-label': 'More', onclick: (e) => menu(e.currentTarget, [['up', 'Upload files', () => chooseFiles(at)], ['plus', 'New folder', () => newFolder(at)], items.length > 0 && ['down', 'Download everything', () => download([{ space, path, name: path.split('/').pop() || 'Attic', folder: true }])], null,
+        h('button.icon-btn', { 'aria-label': 'More', onclick: (e) => menu(e.currentTarget, [['up', 'Upload files', () => chooseFiles(at)], ['plus', 'New folder', () => newFolder(at)], path && ['link', 'Share this folder', () => shareDialog([{ space, path, name: path.split('/').pop(), folder: true }])], ['inbox', 'Ask for files', () => askDialog(at)], items.length > 0 && ['down', 'Download everything', () => download([{ space, path, name: path.split('/').pop() || 'Attic', folder: true }])], null,
           ...Object.entries(SORTS).map(([k, [name]]) => [k === sorted ? 'check' : 'list', `Sort by ${name.toLowerCase()}`, () => change('sort', k)])]) }, icon('more')))),
     items.length ? listing(items, { grid, sorted, resort: (k) => change('sort', k) })
       : empty('folder', path ? 'This folder is empty' : space === 'shared' ? 'Nothing is shared yet' : 'Your attic is empty', space === 'shared' && !path ? 'Everybody who lives here sees what is in this folder.' : touch ? 'Photos, videos, documents: put in what you like.' : 'Drag files here, or choose some.', h('button.btn.primary.pill', { onclick: () => chooseFiles(at) }, icon('up'), 'Upload files')),

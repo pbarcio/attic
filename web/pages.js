@@ -1,7 +1,7 @@
 // The smaller pages: home, favorites, recent, search, trash, activity.
-import { h, icon, get, post, del, size, when, exact, many, tile, empty, act, sure, toast, menu, kind, brief } from './lib.js';
+import { h, icon, get, post, del, size, when, exact, many, tile, empty, act, sure, toast, menu, kind, brief, remember } from './lib.js';
 import { me, to, show, refreshMe } from './app.js';
-import { listing, open, placeName, placeLink, remember } from './files.js';
+import { listing, open, placeName, placeLink } from './files.js';
 import { chooseFiles } from './upload.js';
 
 const VERB = { image: 'Look at it', video: 'Watch', audio: 'Listen', pdf: 'Read on', text: 'Read on' };
@@ -46,13 +46,13 @@ export async function trash() {
 }
 
 const DID = { upload: ['up', 'uploaded'], folder: ['folder', 'made the folder'], move: ['move', 'moved'], copy: ['copy', 'copied'], trash: ['trash', 'threw away'], restore: ['back', 'brought back'], delete: ['trash', 'deleted for good'], version: ['clock', 'brought back an earlier version of'],
-  signin: ['key', 'signed in'], signoutall: ['out', 'signed out all other devices'], join: ['user', 'moved in'], recovery: ['warn', 'signed in with the recovery code'], recoverynew: ['key', 'made a new recovery code'], passkey: ['key', 'added a passkey'], link: ['key', 'connected the sign-in service'], invite: ['users', 'invited'], person: ['users', 'changed an account'], persongone: ['users', 'removed an account'] };
+  signin: ['key', 'signed in'], signoutall: ['out', 'signed out all other devices'], join: ['user', 'moved in'], recovery: ['warn', 'signed in with the recovery code'], recoverynew: ['key', 'made a new recovery code'], share: ['link', 'shared'], opened: ['eye', 'opened'], received: ['inbox', 'sent'], passkey: ['key', 'added a passkey'], link: ['key', 'connected the sign-in service'], invite: ['users', 'invited'], person: ['users', 'changed an account'], persongone: ['users', 'removed an account'] };
 export async function activity(_, { who = 'me' }) {
   const all = who === 'all' && me.role === 'owner', box = h('div.panel');
   let last = 0;
   const line = (a) => {
     const [pic, text] = DID[a.what] || ['pulse', a.what], name = a.path?.split('/').pop();
-    return h('div.up.act', icon(pic), h('div', h('b', { title: a.path }, `${a.you ? 'You' : a.who} ${text} ${a.private ? 'something of their own' : name ? `“${name}”` : a.what === 'invite' ? a.detail : ''}`), h('small', [exact(a.at), a.space && a.path && placeName(a), a.what === 'signin' && a.detail, ['signin', 'recovery', 'join'].includes(a.what) && a.ip].filter(Boolean).join(' · '))));
+    return h('div.up.act', icon(pic), h('div', h('b', { title: a.path }, `${a.who === '' ? 'Somebody' : a.you ? 'You' : a.who} ${text} ${a.private ? 'something of their own' : name ? `“${name}”` : a.what === 'invite' ? a.detail : ['share', 'opened'].includes(a.what) ? `“${a.detail}”` : ''}`), h('small', [exact(a.at), a.space && a.path && placeName(a), ['signin', 'received'].includes(a.what) && a.detail, ['signin', 'recovery', 'join', 'opened', 'received'].includes(a.what) && a.ip].filter(Boolean).join(' · '))));
   };
   const more = h('button.btn.ghost', { style: { margin: '18px auto', display: 'flex' }, onclick: act(() => load()) }, 'Show more');
   const load = async () => { const { items } = await get(`/api/activity?who=${all ? 'all' : 'me'}&before=${last}`); box.append(...items.map(line)); last = items.at(-1)?.id || 0; more.hidden = items.length < 100; };

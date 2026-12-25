@@ -13,7 +13,10 @@ import (
 // Config comes from the environment and nowhere else.
 type Config struct {
 	Public     *url.URL // the address people use
+	Share      *url.URL // the address of share links; nil: the same one
 	Port       string
+	SharePort  string // a port that knows nothing but share links; "": none
+	Ntfy       string // where notifications go
 	Files      string
 	Data       string
 	Proxies    []netip.Prefix // who may say on whose behalf they ask
@@ -33,7 +36,7 @@ func env(name, otherwise string) string {
 
 // FromEnv reads the settings and says what is wrong with them.
 func FromEnv() (Config, error) {
-	c := Config{Port: env("PORT", "8080"), Files: env("FILES_DIR", "/files"), Data: env("DATA_DIR", "/data"),
+	c := Config{Port: env("PORT", "8080"), SharePort: env("SHARE_PORT", ""), Ntfy: strings.TrimRight(env("NTFY_URL", "https://ntfy.sh"), "/"), Files: env("FILES_DIR", "/files"), Data: env("DATA_DIR", "/data"),
 		OIDCIssuer: env("OIDC_ISSUER", ""), OIDCID: env("OIDC_CLIENT_ID", ""), OIDCSecret: env("OIDC_CLIENT_SECRET", ""), OIDCName: env("OIDC_NAME", "Single sign-on"),
 		NoPasskeys: env("PASSKEYS", "on") == "off"}
 	if f := env("OIDC_CLIENT_SECRET_FILE", ""); f != "" {
@@ -43,15 +46,18 @@ func FromEnv() (Config, error) {
 		}
 		c.OIDCSecret = strings.TrimSpace(string(b))
 	}
-	u, err := url.Parse(env("PUBLIC_URL", ""))
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || strings.Trim(u.Path, "/") != "" {
+	var err error
+	if c.Public, err = address("PUBLIC_URL", "attic.example.com"); err != nil {
+		return c, err
+	} else if c.Public == nil {
 		return c, errors.New("PUBLIC_URL has to be the address people use, such as https://attic.example.com")
 	}
-	if u.Scheme == "http" && u.Hostname() != "localhost" {
-		return c, errors.New("PUBLIC_URL has to start with https:// (only localhost works without)")
+	if c.Share, err = address("SHARE_URL", "share.example.com"); err != nil {
+		return c, err
 	}
-	u.Path = ""
-	c.Public = u
+	if c.Share != nil && c.Share.Host == c.Public.Host {
+		c.Share = nil
+	}
 	if (c.OIDCIssuer == "") != (c.OIDCID == "") {
 		return c, errors.New("OIDC_ISSUER and OIDC_CLIENT_ID belong together")
 	}
@@ -72,6 +78,22 @@ func FromEnv() (Config, error) {
 		c.Proxies = append(c.Proxies, n)
 	}
 	return c, nil
+}
+
+func address(name, example string) (*url.URL, error) {
+	v := env(name, "")
+	if v == "" {
+		return nil, nil
+	}
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || strings.Trim(u.Path, "/") != "" {
+		return nil, errors.New(name + " has to be an address such as https://" + example)
+	}
+	if u.Scheme == "http" && u.Hostname() != "localhost" {
+		return nil, errors.New(name + " has to start with https:// (only localhost works without)")
+	}
+	u.Path = ""
+	return u, nil
 }
 
 // clientIP is who is asking. Only a proxy we trust may name somebody else, and only the last one it didn't add itself counts.

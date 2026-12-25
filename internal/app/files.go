@@ -28,6 +28,7 @@ type item struct {
 	Star   bool   `json:"star,omitempty"`
 	At     int64  `json:"at,omitempty"`
 	Old    int    `json:"versions,omitempty"`
+	Links  int    `json:"links,omitempty"`
 }
 
 type place struct{ Space, Path string }
@@ -52,9 +53,13 @@ func (c *call) list() error {
 	if err != nil {
 		return err
 	}
+	links, err := c.marks("SELECT i.path, count(*) FROM share_items i JOIN shares h ON h.id = i.share WHERE h.person = ? AND i.space = ? AND i.path > ? AND i.path < ? GROUP BY i.path", c.p.ID, s.Key, disk.Join(p, "")+"", disk.Join(p, "\U0010FFFF"))
+	if err != nil {
+		return err
+	}
 	out := make([]item, 0, len(list))
 	for _, e := range list {
-		out = append(out, item{Space: c.query("space"), Path: e.Path, Name: e.Name, Folder: e.Dir, Size: e.Size, Time: e.Time.Unix(), Star: stars[e.Path] > 0, Old: old[e.Path]})
+		out = append(out, item{Space: c.query("space"), Path: e.Path, Name: e.Name, Folder: e.Dir, Size: e.Size, Time: e.Time.Unix(), Star: stars[e.Path] > 0, Old: old[e.Path], Links: links[e.Path]})
 	}
 	return c.json(map[string]any{"items": out})
 }
@@ -137,10 +142,13 @@ func (c *call) move() error {
 				return err
 			}
 		} else { // into the other space: a copy, and the old one goes into the trash once all of it has arrived
-			if at, err = s.Copy(p, to, dir, func(n int64) error { return c.room(to, n) }); err != nil {
+			if at, err = s.Copy(p, to, dir, func(n int64) error { return c.a.room(c.p, to, n) }); err != nil {
 				return err
 			}
 			if err := c.a.indexTree(to, at); err != nil {
+				return err
+			}
+			if _, err := c.a.db.Exec("UPDATE share_items SET space = ?, path = ? || substr(path, length(?) + 1) WHERE space = ? AND "+below, to.Key, at, p, s.Key, p, p, p); err != nil {
 				return err
 			}
 			if err := c.throwAway(s, p); err != nil {
@@ -174,7 +182,7 @@ func (c *call) copy() error {
 		if err != nil {
 			return err
 		}
-		at, err := s.Copy(p, to, dir, func(n int64) error { return c.room(to, n) })
+		at, err := s.Copy(p, to, dir, func(n int64) error { return c.a.room(c.p, to, n) })
 		if err != nil {
 			return err
 		}
@@ -233,6 +241,10 @@ func (c *call) raw() error {
 	if err != nil {
 		return err
 	}
+	return c.sendFile(s, p)
+}
+
+func (c *call) sendFile(s *disk.Space, p string) error {
 	f, e, err := s.Read(p)
 	if err != nil {
 		if errors.Is(err, fs.ErrInvalid) {
@@ -301,26 +313,49 @@ func (c *call) zip() error {
 	if len(paths) == 1 && paths[0] != "" {
 		name = path.Base(paths[0]) + ".zip"
 	}
-	return c.sendZip(s, paths, name)
+	spots := make([]spot, len(paths))
+	for i, p := range paths {
+		spots[i] = spot{s, p}
+	}
+	return c.sendZip(spots, name)
 }
 
-func (c *call) sendZip(s *disk.Space, paths []string, name string) error {
+type spot struct {
+	s *disk.Space
+	p string
+}
+
+func (c *call) sendZip(spots []spot, name string) error {
+	for _, sp := range spots { // once it has begun, there is no saying no any more
+		if _, err := sp.s.Stat(sp.p); err != nil {
+			return err
+		}
+	}
 	c.w.Header().Set("Content-Type", "application/zip")
 	c.w.Header().Set("Content-Disposition", disposition("attachment", name))
 	c.done = true
 	z := zip.NewWriter(c.w)
-	for _, p := range paths {
+	used := map[string]int{}
+	for _, sp := range spots {
+		s, p := sp.s, sp.p
 		e, err := s.Stat(p)
 		if err != nil {
 			return err
 		}
-		cut := len(disk.Join(disk.Dir(p), ""))
+		top := path.Base(p) // two things of the same name out of two folders
+		if used[top]++; used[top] > 1 {
+			ext := path.Ext(top)
+			top = strings.TrimSuffix(top, ext) + " (" + strconv.Itoa(used[top]) + ")" + ext
+		}
 		add := func(e disk.Entry) error {
 			if err := c.r.Context().Err(); err != nil {
 				return err
 			}
 			// stored as it is: photos, films and PDFs don't get any smaller, and it costs nothing
-			h := &zip.FileHeader{Name: e.Path[cut:], Modified: e.Time, Method: zip.Store}
+			h := &zip.FileHeader{Name: top + strings.TrimPrefix(e.Path, p), Modified: e.Time, Method: zip.Store}
+			if p == "" {
+				h.Name = e.Path
+			}
 			if e.Dir {
 				h.Name += "/"
 				_, err := z.CreateHeader(h)
@@ -450,23 +485,44 @@ func (c *call) openedNote() error {
 // Piece is the largest piece. Proxies in front of Attic may refuse more than 100 MB at once.
 const Piece = 16 << 20
 
+// sender is who uploads: somebody who lives here, or somebody with a link who was asked for files.
+type sender struct {
+	p       *Person // whose room it takes
+	share   int64   // 0: they live here
+	visitor string
+}
+
+type announced struct {
+	Space, Path, Folder, Name, How string
+	Size, Time                     int64
+}
+
 func (c *call) uploadNew() error {
-	var q struct {
-		Space, Path, Folder, Name, How string
-		Size, Time                     int64
-	}
+	var q announced
 	if err := c.read(&q); err != nil {
 		return err
 	}
+	s, dir, err := c.where(q.Space, q.Path)
+	if err != nil {
+		return err
+	}
+	if q.Folder == "" {
+		if e, err := s.Stat(dir); err != nil {
+			return err
+		} else if !e.Dir {
+			return no(404, "gone")
+		}
+	}
+	return c.announce(sender{p: c.p}, s, dir, q, nil)
+}
+
+// announce begins an upload, or finds the one that broke off. fits says no if the sender has sent enough.
+func (c *call) announce(from sender, s *disk.Space, dir string, q announced, fits func() error) error {
 	if q.How == "" {
 		q.How = disk.Ask
 	}
 	if q.Size < 0 || (q.How != disk.Ask && q.How != disk.Replace && q.How != disk.KeepBoth) {
 		return no(400, "question")
-	}
-	s, dir, err := c.where(q.Space, q.Path)
-	if err != nil {
-		return err
 	}
 	name, err := disk.Name(q.Name)
 	if err != nil {
@@ -476,10 +532,6 @@ func (c *call) uploadNew() error {
 		if dir, err = disk.Clean(disk.Join(dir, strings.Trim(q.Folder, "/"))); err != nil {
 			return err
 		}
-	} else if e, err := s.Stat(dir); err != nil {
-		return err
-	} else if !e.Dir {
-		return no(404, "gone")
 	}
 	if e, err := s.Stat(disk.Join(dir, name)); err == nil && q.How == disk.Ask {
 		return fail{Status: 409, Code: "exists", Params: map[string]any{"name": name, "size": e.Size, "time": e.Time.Unix(), "folder": e.Dir}}
@@ -488,7 +540,7 @@ func (c *call) uploadNew() error {
 	// the same file again, and it wasn't done: go on where it stopped
 	var id string
 	var sure int64
-	if c.a.db.QueryRow("SELECT id, at FROM uploads WHERE person = ? AND space = ? AND dir = ? AND name = ? AND size = ? AND mtime = ? ORDER BY touched DESC LIMIT 1", c.p.ID, s.Key, dir, name, q.Size, q.Time).Scan(&id, &sure) == nil {
+	if c.a.db.QueryRow("SELECT id, at FROM uploads WHERE person = ? AND share = ? AND visitor = ? AND space = ? AND dir = ? AND name = ? AND size = ? AND mtime = ? ORDER BY touched DESC LIMIT 1", from.p.ID, from.share, from.visitor, s.Key, dir, name, q.Size, q.Time).Scan(&id, &sure) == nil {
 		if at, err := s.UploadAt(id); err == nil {
 			if _, err := c.a.db.Exec("UPDATE uploads SET how = ?, touched = ? WHERE id = ?", q.How, now, id); err != nil {
 				return err
@@ -497,14 +549,21 @@ func (c *call) uploadNew() error {
 		}
 		c.a.db.Exec("DELETE FROM uploads WHERE id = ?", id)
 	}
-	if err := c.room(s, q.Size); err != nil {
+	c.a.roomMu.Lock() // many small ones at the same moment don't get around the limits
+	defer c.a.roomMu.Unlock()
+	if fits != nil {
+		if err := fits(); err != nil {
+			return err
+		}
+	}
+	if err := c.a.room(from.p, s, q.Size); err != nil {
 		return err
 	}
 	id = disk.NewID()
 	if err := s.UploadStart(id); err != nil {
 		return err
 	}
-	if _, err := c.a.db.Exec("INSERT INTO uploads (id, person, space, dir, name, size, mtime, how, created, touched) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", id, c.p.ID, s.Key, dir, name, q.Size, q.Time, q.How, now, now); err != nil {
+	if _, err := c.a.db.Exec("INSERT INTO uploads (id, person, share, visitor, space, dir, name, size, mtime, how, created, touched) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", id, from.p.ID, from.share, from.visitor, s.Key, dir, name, q.Size, q.Time, q.How, now, now); err != nil {
 		s.UploadDrop(id)
 		return err
 	}
@@ -518,8 +577,11 @@ type upload struct {
 
 // upload finds an upload, if it is of whoever asks.
 func (c *call) upload() (upload, *disk.Space, error) {
-	u := upload{id: c.r.PathValue("id")}
-	if err := c.a.db.QueryRow("SELECT space, dir, name, how, size, mtime, at FROM uploads WHERE id = ? AND person = ?", u.id, c.p.ID).Scan(&u.key, &u.dir, &u.name, &u.how, &u.size, &u.mtime, &u.at); err != nil {
+	u, from := upload{id: c.r.PathValue("id")}, sender{p: c.p}
+	if c.sh != nil {
+		from = c.sh.sender()
+	}
+	if err := c.a.db.QueryRow("SELECT space, dir, name, how, size, mtime, at FROM uploads WHERE id = ? AND person = ? AND share = ? AND visitor = ?", u.id, from.p.ID, from.share, from.visitor).Scan(&u.key, &u.dir, &u.name, &u.how, &u.size, &u.mtime, &u.at); err != nil {
 		return u, nil, err
 	}
 	s, err := c.a.disk.Space(u.key)
@@ -597,12 +659,19 @@ func (c *call) uploadDone() error {
 	if u.mtime > 0 {
 		mtime = time.Unix(u.mtime, 0)
 	}
-	to, err := c.a.finish(s, u.id, u.dir, u.name, u.how, mtime, c.p.Name)
+	by := ""
+	if c.p != nil {
+		by = c.p.Name
+	}
+	to, err := c.a.finish(s, u.id, u.dir, u.name, u.how, mtime, by)
 	if err != nil {
 		return err
 	}
 	if _, err := c.a.db.Exec("DELETE FROM uploads WHERE id = ?", u.id); err != nil {
 		return err
+	}
+	if c.sh != nil { // where it went is nothing for whoever sent it
+		return c.received(s.Key, to, u.size)
 	}
 	c.note("upload", s.Key, to, "")
 	return c.json(map[string]any{"path": to})

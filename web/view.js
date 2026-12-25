@@ -1,25 +1,25 @@
 // Looking at one file, with the ones before and after it, what is known about it and its earlier versions.
-import { h, icon, get, post, size, when, exact, kind, tile, where, thumbUrl, hasPicture, ending, act, sure, toast, spinner, menu, oops } from './lib.js';
-import { show } from './app.js';
-import { download, rename, star, trash, rawUrl, placeName, remember } from './files.js';
+import { h, icon, get, post, size, when, exact, kind, tile, where, thumbUrl, rawUrl, save, remember, hasPicture, ending, act, sure, toast, spinner, menu, oops } from './lib.js';
 
 const SHOWN = new Set('png jpg jpeg gif webp avif bmp'.split(' ')), TEXT_MAX = 512 * 1024;
 
-export function view(first, list) {
+/** own: what the owner of the files can do with them. Somebody who only has a link doesn't get it. */
+export function view(first, list, own) {
   let i = first, version = null;
-  const bar = h('div.view-bar'), stage = h('div.stage'), info = h('aside.info', { hidden: remember('info') !== '1' || innerWidth < 900 }), el = h('dialog.view', { 'aria-label': 'File', 'data-theme': 'dark' }, bar, stage, info);
-  const near = (n) => list[list.indexOf(i) + n];
+  const bar = h('div.view-bar'), stage = h('div.stage'), info = h('aside.info', { hidden: !own || remember('info') !== '1' || innerWidth < 900 }), el = h('dialog.view', { 'aria-label': 'File', 'data-theme': 'dark' }, bar, stage, info);
+  const download = ([x]) => save(rawUrl(x, 'download=1')), near = (n) => list[list.indexOf(i) + n];
   const step = (n) => { const x = near(n); if (x) { i = x; version = null; draw(); } };
 
   function draw() {
     const button = (pic, name, f, cls = '') => h('button.icon-btn', { 'aria-label': name, title: name, onclick: act(f), class: cls }, icon(pic));
     bar.replaceChildren(button('left', 'Back', () => el.close()), h('div', h('b', i.name), h('small', version ? `Version of ${exact(version.time)}` : `${size(i.size)} · ${when(i.time)}`)),
-      !version && button('star', i.star ? 'No longer a favorite' : 'Favorite', async () => { await star(i); draw(); }, i.star ? 'starred' : ''),
+      own && !version && button('star', i.star ? 'No longer a favorite' : 'Favorite', async () => { await own.star(i); draw(); }, i.star ? 'starred' : ''),
       button('down', 'Download', () => download([version ? { ...i, version: version.id } : i])),
-      button('eye', 'Details and versions', () => { info.hidden = !info.hidden; remember('info', info.hidden ? '0' : '1'); draw(); }, info.hidden ? '' : 'on'),
-      !version && button('more', 'More', (e) => menu(e.currentTarget ?? bar.lastChild, [
-        ['edit', 'Rename', async () => { const path = await rename(i); if (path) { i.path = path; i.name = path.split('/').pop(); draw(); } }],
-        ['trash', 'Move to trash', async () => { const gone = i, next = near(1) || near(-1); list.splice(list.indexOf(gone), 1); await trash([gone]); if (next) { i = next; draw(); } else el.close(); }, true]])));
+      own && !version && button('link', 'Share', () => own.share(i)),
+      own && button('eye', 'Details and versions', () => { info.hidden = !info.hidden; remember('info', info.hidden ? '0' : '1'); draw(); }, info.hidden ? '' : 'on'),
+      own && !version && button('more', 'More', (e) => menu(e.currentTarget ?? bar.lastChild, [
+        ['edit', 'Rename', async () => { const path = await own.rename(i); if (path) { i.path = path; i.name = path.split('/').pop(); draw(); } }],
+        ['trash', 'Move to trash', async () => { const gone = i, next = near(1) || near(-1); list.splice(list.indexOf(gone), 1); await own.trash([gone]); if (next) { i = next; draw(); } else el.close(); }, true]])));
     bar.querySelectorAll('button').forEach((b) => b.setAttribute('type', 'button'));
     for (const k of [...bar.childNodes]) if (k.nodeType === 3) k.remove(); // what wasn't there ("false")
     el.classList.toggle('with-info', !info.hidden);
@@ -65,7 +65,7 @@ export function view(first, list) {
 
   async function details() {
     const mine = i;
-    const dl = h('dl', ...[['Where', placeName(i)], ['Size', `${size(i.size)} (${i.size.toLocaleString()} bytes)`], ['Changed', exact(i.time)]].flatMap(([a, b]) => [h('dt', a), h('dd', b)]));
+    const dl = h('dl', ...[['Where', own.placeName(i)], ['Size', `${size(i.size)} (${i.size.toLocaleString()} bytes)`], ['Changed', exact(i.time)]].flatMap(([a, b]) => [h('dt', a), h('dd', b)]));
     info.replaceChildren(h('h3', 'Details'), dl, h('h3', 'Versions'));
     let old = [];
     try { old = (await get(`/api/versions?${where(i)}`)).items; } catch (e) { oops(e); }
@@ -77,7 +77,7 @@ export function view(first, list) {
         h('button.icon-btn', { 'aria-label': 'Bring it back', title: 'Bring it back', onclick: act(async () => {
           if (!await sure('Bring this version back?', 'The file as it is now stays as a version of its own.', 'Bring it back')) return;
           await post(`/api/versions/${v.id}/restore`, {});
-          Object.assign(i, { size: v.size, time: v.time }); version = null; toast('It’s back'); draw(); show().catch(oops);
+          Object.assign(i, { size: v.size, time: v.time }); version = null; toast('It’s back'); draw(); own.changed();
         }) }, icon('back')))),
       ...(old.length ? [] : [h('small', 'When this file is replaced, the old one is kept here for half a year.')]));
   }

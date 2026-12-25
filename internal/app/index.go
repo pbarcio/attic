@@ -48,7 +48,7 @@ func (a *App) indexDrop(x execer, key, p string) error {
 	return nil
 }
 
-// indexMove follows something to its new place, with what hangs on it: versions, favorites, what was opened.
+// indexMove follows something to its new place, with what hangs on it: versions, favorites, share links, what was opened.
 func (a *App) indexMove(key, from, to string) error {
 	if from == to {
 		return nil
@@ -58,8 +58,8 @@ func (a *App) indexMove(key, from, to string) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, table := range []string{"files", "favorites", "opened", "versions"} {
-		if table != "versions" { // something the index still had in the new place
+	for _, table := range []string{"files", "favorites", "opened", "versions", "share_items"} {
+		if table != "versions" && table != "share_items" { // something the index still had in the new place
 			if _, err := tx.Exec("DELETE FROM "+table+" WHERE space = ? AND "+below, key, to, to, to); err != nil {
 				return err
 			}
@@ -192,18 +192,18 @@ func (a *App) used(key string) (int64, error) {
 const spare = 2 << 30
 
 // room says no when something doesn't fit any more.
-func (c *call) room(s *disk.Space, more int64) error {
-	if free, _ := c.a.disk.Free(); free >= 0 && free-more < spare {
+func (a *App) room(p *Person, s *disk.Space, more int64) error {
+	if free, _ := a.disk.Free(); free >= 0 && free-more < spare {
 		return no(507, "full")
 	}
-	if s.Key == Shared || c.p.Quota == 0 {
+	if s.Key == Shared || p.Quota == 0 {
 		return nil
 	}
-	used, err := c.a.used(s.Key)
+	used, err := a.used(s.Key)
 	if err != nil {
 		return err
 	}
-	if used+more > c.p.Quota {
+	if used+more > p.Quota {
 		return no(507, "quota")
 	}
 	return nil

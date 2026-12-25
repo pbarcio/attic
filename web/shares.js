@@ -1,0 +1,104 @@
+// Share links: making one, asking for files, and the page with all of them.
+import { h, icon, get, post, put, del, size, when, many, tile, empty, act, sure, toast, menu, dialog, copyText, brief, oops } from './lib.js';
+import { me, show, to } from './app.js';
+import { SPACES } from './files.js';
+
+const DAY = 86400;
+const date = (sec) => new Date(sec * 1000).toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' });
+
+/** Everything one can set for a link. s: a share that is there already. */
+function options(kind, s) {
+  const now = Math.floor(Date.now() / 1000), sw = (on) => h('input.sw', { type: 'checkbox', checked: !!on });
+  let expires = s ? s.expires : now + 7 * DAY;
+  const title = h('input', { maxlength: '120', autocomplete: 'off', value: s?.title || '' }), message = h('textarea', { rows: 2, maxlength: '2000' }, s?.message || '');
+  const until = h('small'), day = h('input', { type: 'date', hidden: true, 'aria-label': 'Until' }), seg = h('div.seg');
+  const paint = (on) => { until.textContent = expires ? date(expires) : 'Never. You can end it any time.'; [...seg.children].forEach((b) => b.classList.toggle('on', b.dataset.k === on)); day.hidden = on !== 'pick'; };
+  const choose = (k, days) => { expires = days === null ? expires || now + 7 * DAY : days ? now + days * DAY : 0; if (days === null) { const d = new Date(expires * 1000); day.value = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); } paint(k); };
+  seg.append(...[['1', '1 day', 1], ['7', '7 days', 7], ['30', '30 days', 30], ['0', 'Never', 0], ['pick', 'Pick', null]].map(([k, name, d]) => h('button', { type: 'button', 'data-k': k, onclick: () => choose(k, d) }, name)));
+  day.min = new Date().toISOString().slice(0, 10);
+  day.addEventListener('change', () => { const d = new Date(`${day.value}T23:59:59`); if (!Number.isNaN(+d)) { expires = Math.floor(d / 1000); paint('pick'); } });
+  paint(s ? (s.expires ? 'pick' : '0') : '7');
+  if (s?.expires) choose('pick', null);
+  const locked = sw(s?.password), password = h('input', { autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', placeholder: s?.password ? 'As it was' : 'Password', hidden: !s?.password, 'aria-label': 'Password' });
+  locked.addEventListener('change', () => { password.hidden = !locked.checked; if (locked.checked) password.focus(); });
+  const limited = sw(s?.maxViews), views = h('input', { type: 'number', min: '1', value: String(s?.maxViews || 10), hidden: !s?.maxViews, 'aria-label': 'Views' });
+  limited.addEventListener('change', () => { views.hidden = !limited.checked; });
+  const notify = sw(s ? s.notify : kind === 'request' && me.topic), name = h('input', { autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: '60', placeholder: 'summer-party' });
+  const GB = 1e9, room = h('input', { type: 'number', min: '0.1', step: 'any', value: String((s?.maxBytes || 50 * GB) / GB), 'aria-label': 'GB' }), files = h('input', { type: 'number', min: '1', value: String(s?.maxFiles || 1000), 'aria-label': 'Files' });
+  const el = [
+    h('label.field', h('span', 'Title'), title), h('label.field', h('span', 'Message (if you like)'), message),
+    h('div.opt.wrap', h('div', h('b', 'Stops working'), until), seg), day,
+    h('label.opt', h('div', h('b', 'Password'), h('small', 'Asked for before anything is shown')), locked), password,
+    h('label.opt', h('div', h('b', 'View limit'), h('small', 'Closes itself after so many visitors')), limited), views,
+    h('label.opt', h('div', h('b', kind === 'request' ? 'Tell me when files arrive' : 'Tell me when it’s opened'), h('small', me.topic ? 'A notification on your phone' : 'Set up notifications in your account first')), notify),
+    h('details.more', h('summary', 'More'), !s && h('label.field', h('span', 'A name for the link instead of random letters'), name),
+      kind === 'request' && [h('label.field', h('span', 'At most so many GB'), room), h('label.field', h('span', 'At most so many files'), files)]),
+  ];
+  if (s && kind !== 'request') el.pop();
+  const value = () => {
+    if (locked.checked && !password.value && !s?.password) { password.focus(); throw new Error('Please enter a password.'); }
+    return { title: title.value, message: message.value, expires, views: limited.checked ? Math.max(1, Number(views.value) || 1) : 0, notify: notify.checked, ...(!s && { name: name.value }),
+      ...(!locked.checked ? { password: '' } : password.value ? { password: password.value } : {}), ...(kind === 'request' && { maxBytes: Math.round((Number(room.value) || 50) * GB), maxFiles: Math.round(Number(files.value) || 1000) }) };
+  };
+  return { el, value, title };
+}
+
+async function made(share, title, text) {
+  copyText(share.link).catch(() => {});
+  const pic = h('img.qr', { alt: 'QR code', hidden: true });
+  await dialog(title, (close) => [h('p.dialog-text', text), h('div.copy', { style: { 'margin-top': '14px' } }, h('span', share.link.replace(/^https?:\/\//, '')), h('button.btn.primary', { autofocus: true, onclick: act(() => copyText(share.link)) }, 'Copy')), pic,
+    h('div.modal-actions', h('button.btn.ghost', { style: { 'margin-right': 'auto' }, onclick: () => { pic.src ||= `/api/shares/${share.id}/qr`; pic.hidden = !pic.hidden; } }, icon('qr'), 'QR code'),
+      navigator.share && h('button.btn.ghost', { onclick: () => navigator.share({ url: share.link }).catch(() => {}) }, icon('up'), 'Send'), h('button.btn.primary', { onclick: () => close() }, 'Done'))]);
+}
+
+export async function shareDialog(items) {
+  const set = options('files'), what = items.length === 1 ? items[0].name : many(items.length, 'thing');
+  set.title.placeholder = items[0].name;
+  if (items.length > 1) set.title.value = '';
+  const share = await dialog(`Share ${items.length === 1 ? `“${brief(what)}”` : what}`, (close) => h('form', { onsubmit: (e) => { e.preventDefault(); act(async () => close(await post('/api/shares', { kind: 'files', items: items.map(({ space, path }) => ({ space, path })), ...set.value() })))({ currentTarget: e.submitter }); } },
+    h('p.dialog-text', 'Anyone with the link can see it and download it.'), set.el, h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: () => close() }, 'Cancel'), h('button.btn.primary', icon('link'), 'Make the link'))), { picture: tile(items[0]) });
+  if (!share) return;
+  await made(share, 'Here is the link', 'It is copied already. Send it to whoever you like.');
+  show().catch(oops);
+}
+
+export async function askDialog(at) {
+  const set = options('request'), name = at.path.split('/').pop() || SPACES[at.space];
+  set.title.placeholder = 'Photos from the wedding'; set.title.required = true;
+  const share = await dialog('Ask for files', (close) => h('form', { onsubmit: (e) => { e.preventDefault(); act(async () => close(await post('/api/shares', { kind: 'request', to: at, ...set.value() })))({ currentTarget: e.submitter }); } },
+    h('p.dialog-text', `Whoever has the link can put files into “${name}”. They don’t see what is in there.`), set.el, h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: () => close() }, 'Cancel'), h('button.btn.primary', icon('link'), 'Make the link'))), { picture: h('span.ic.k-folder', icon('inbox')) });
+  if (!share) return;
+  await made(share, 'Here is the link', 'It is copied already. Whoever opens it can send you files.');
+  show().catch(oops);
+}
+
+async function change(s) {
+  const set = options(s.kind, s);
+  const yes = await dialog('Change the link', (close) => h('form', { onsubmit: (e) => { e.preventDefault(); act(async () => { await put(`/api/shares/${s.id}`, { ...set.value(), off: false }); close(true); })({ currentTarget: e.submitter }); } }, set.el,
+    h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: () => close() }, 'Cancel'), h('button.btn.primary', 'Save'))));
+  if (yes) { toast('Saved'); await show(); }
+}
+const same = (s, more) => put(`/api/shares/${s.id}`, { title: s.title, message: s.message, expires: s.expires, views: s.maxViews, notify: s.notify, off: s.off, ...(s.kind === 'request' && { maxFiles: s.maxFiles, maxBytes: s.maxBytes }), ...more });
+
+export async function page() {
+  const { items } = await get('/api/shares'), now = Date.now() / 1000;
+  const full = (s) => s.maxViews > 0 && s.views >= s.maxViews;
+  const row = (s) => {
+    const over = s.over || full(s), asks = s.kind === 'request', first = s.items?.[0], left = s.expires - now;
+    const badge = (pic, text, cls = '') => h('span.badge', { class: cls }, icon(pic), text);
+    const what = asks ? `Into ${s.to.path.split('/').pop() || SPACES[s.to.space]} · ${s.files ? `${many(s.files, 'file')}, ${size(s.bytes)} so far` : 'nothing yet'}` : `${s.items.length > 1 ? `${many(s.items.length, 'thing')} · ` : ''}${many(s.views, 'view')}${s.downloads ? ` · ${many(s.downloads, 'download')}` : ''}${s.seen ? ` · last ${when(s.seen).toLowerCase()}` : ''}`;
+    return h('div.share', { class: over ? 'over' : '' }, asks ? h('span.ic.k-folder', icon('inbox')) : tile({ ...(first || { name: s.title }), until: 1 }), h('div', h('b', { title: s.title }, s.title), h('small', what),
+      h('div.badges', s.off ? badge('x', 'Paused', 'warn') : s.expires && left <= 0 ? badge('clock', 'Over', 'warn') : full(s) ? badge('eye', 'All views used', 'warn') : s.expires ? badge('clock', left < DAY ? 'Less than a day left' : `${many(Math.ceil(left / DAY), 'day')} left`, left < 2 * DAY ? 'warn' : '') : badge('clock', 'Without an end'),
+        s.password && badge('lock', 'Password'), s.maxViews > 0 && !full(s) && badge('eye', `${s.views} of ${s.maxViews} views`), s.notify && badge('bell', 'Tells you'), s.items?.some((i) => i.gone) && badge('warn', s.items.every((i) => i.gone) ? 'The files are gone' : 'Some files are gone', 'warn'))),
+    h('div.btns', !over && h('button.btn.ghost.small', { onclick: act(() => copyText(s.link)) }, icon('copy'), 'Copy link'), h('button.icon-btn', { 'aria-label': `What to do with ${s.title}`, onclick: (e) => menu(e.currentTarget, [
+      !over && ['copy', 'Copy the link', () => copyText(s.link)], !over && ['qr', 'QR code, send', () => made(s, s.title, 'The link is copied.')], !over && ['eye', 'See what others see', () => { window.open(s.link, '_blank', 'noopener'); }],
+      asks ? ['folder', 'Open the folder', () => { location.hash = to('files', s.to.space, s.to.path); }] : first && !first.gone && ['folder', 'Show in its folder', () => { location.hash = to('files', first.space, first.path.split('/').slice(0, -1).join('/')); }],
+      null, ['edit', 'Change', () => change(s)], s.off ? ['play', 'Go on', async () => { await same(s, { off: false }); await show(); }] : !over && ['clock', 'Pause', async () => { await same(s, { off: true }); await show(); }],
+      ['trash', 'End it', async () => { if (await sure('End this link?', 'It stops working for everybody at once. The files stay where they are.', 'End it', { danger: true })) { await del(`/api/shares/${s.id}`); await show(); } }, true]]) }, icon('more'))));
+  };
+  const live = items.filter((s) => !s.over && !full(s)), past = items.filter((s) => !live.includes(s));
+  return [h('div.head', h('div', h('h1', 'Shares'), h('p', live.length ? `${many(live.length, 'link')} working` : '')), h('button.btn.primary', { onclick: act(() => askDialog({ space: 'mine', path: '' })) }, icon('inbox'), 'Ask for files')),
+    !items.length && empty('link', 'Nothing is shared', 'Choose “Share” in the menu of a file or folder. Or ask somebody for files: they get a link and put them in.'),
+    live.length > 0 && h('div.panel', live.map(row)), past.length > 0 && h('section.section', { style: { 'margin-top': '28px' } }, h('div.row-head', h('h2', 'Not working any more')), h('div.panel', past.map(row)))].filter(Boolean);
+}
+addEventListener('attic:share', (e) => shareDialog(e.detail).catch(oops));

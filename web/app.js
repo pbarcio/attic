@@ -4,6 +4,7 @@ import * as files from './files.js';
 import * as pages from './pages.js';
 import * as account from './account.js';
 import { door } from './door.js';
+import * as shares from './shares.js';
 import { chooseFiles } from './upload.js';
 
 export const me = {};
@@ -20,9 +21,9 @@ export const go = (...where) => { location.hash = to(...where); };
 // page: [name in the menu, picture, what draws it, only for owners]
 const PAGES = {
   '': ['Home', 'home', pages.home], files: ['Files', 'folder', files.page], favorites: ['Favorites', 'star', pages.favorites], recent: ['Recent', 'clock', pages.recent], search: ['Search', 'search', pages.search],
-  trash: ['Trash', 'trash', pages.trash], activity: ['Activity', 'pulse', pages.activity], people: ['People', 'users', account.people, true], account: ['Account', 'user', account.account],
+  shares: ['Shares', 'link', shares.page], trash: ['Trash', 'trash', pages.trash], activity: ['Activity', 'pulse', pages.activity], people: ['People', 'users', account.people, true], account: ['Account', 'user', account.account],
 };
-const MENU = ['', 'files', 'favorites', null, 'activity', 'trash', 'people'];
+const MENU = ['', 'files', 'shares', 'favorites', null, 'activity', 'trash', 'people'];
 
 function menuLinks() {
   return MENU.map((k) => {
@@ -42,16 +43,16 @@ function build() {
       else if (there) history.back();
     }, 220);
   });
-  const more = (e) => menu(e.currentTarget, MENU.slice(2).filter((k) => k !== null && (!PAGES[k][3] || me.role === 'owner')).concat('account').map((k) => [PAGES[k][1], PAGES[k][0], () => go(k)]));
+  const more = (e) => menu(e.currentTarget, MENU.slice(3).filter((k) => k !== null && (!PAGES[k][3] || me.role === 'owner')).concat('account').map((k) => [PAGES[k][1], PAGES[k][0], () => go(k)]));
   frame = { input, page: h('main.page'), nav: h('nav.nav', { 'aria-label': 'Menu' }), foot: h('div.foot') };
   document.body.replaceChildren(
     h('aside.sidebar', h('a.brand', { href: '#/' }, h('img', { src: '/logo.svg', alt: '' }), h('span', 'Attic')), frame.nav, frame.foot),
     h('div.main', h('header.topbar', h('label.search', icon('search'), input), h('button.btn.primary.pill.add', { 'aria-label': 'Add', onclick: (e) => addMenu(e.currentTarget) }, icon('plus'), h('span', 'Add'))), frame.page),
-    h('nav.tabbar', { 'aria-label': 'Menu' }, h('a', { href: '#/', 'data-page': '' }, icon('home'), 'Home'), h('a', { href: to('files'), 'data-page': 'files' }, icon('folder'), 'Files'), h('a', { href: to('favorites'), 'data-page': 'favorites' }, icon('star'), 'Favorites'), h('button', { onclick: more }, icon('more'), 'More')),
+    h('nav.tabbar', { 'aria-label': 'Menu' }, h('a', { href: '#/', 'data-page': '' }, icon('home'), 'Home'), h('a', { href: to('files'), 'data-page': 'files' }, icon('folder'), 'Files'), h('a', { href: to('shares'), 'data-page': 'shares' }, icon('link'), 'Shares'), h('button', { onclick: more }, icon('more'), 'More')),
   );
 }
 function addMenu(at) {
-  menu(at, [['up', 'Upload files', () => chooseFiles(files.current())], !!('webkitdirectory' in h('input')) && !matchMedia('(pointer: coarse)').matches && ['folder', 'Upload a folder', () => chooseFiles(files.current(), true)], null, ['plus', 'New folder', () => files.newFolder(files.current())]]);
+  menu(at, [['up', 'Upload files', () => chooseFiles(files.current())], !!('webkitdirectory' in h('input')) && !matchMedia('(pointer: coarse)').matches && ['folder', 'Upload a folder', () => chooseFiles(files.current(), true)], null, ['plus', 'New folder', () => files.newFolder(files.current())], ['inbox', 'Ask for files', () => shares.askDialog(files.current())]]);
 }
 export async function refreshMe() {
   Object.assign(me, await get('/api/me'));

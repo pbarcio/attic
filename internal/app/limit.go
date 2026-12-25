@@ -29,7 +29,8 @@ func (l *limiter) recent(key string, now time.Time) []time.Time {
 }
 
 // ok says whether this address may try again.
-func (l *limiter) ok(key string, now time.Time) error {
+func (l *limiter) ok(key string, now time.Time) error { return l.okUpTo(key, tries, now) }
+func (l *limiter) okUpTo(key string, tries int, now time.Time) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if len(l.recent(key, now)) >= tries {

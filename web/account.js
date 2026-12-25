@@ -1,12 +1,12 @@
 // Somebody's own account, and for owners the people who live here.
-import { h, icon, get, post, put, del, size, when, exact, dialog, sure, act, toast, menu, copyText } from './lib.js';
+import { h, icon, get, post, put, del, size, when, exact, dialog, sure, act, toast, menu, copyText, remember } from './lib.js';
 import { me, show, refreshMe, start } from './app.js';
 import { makeKey, hasKeys, viaProvider } from './passkey.js';
 import { codeBox } from './door.js';
-import { remember } from './files.js';
 
 export async function account() {
   const [status, ways, { items: devices }] = await Promise.all([get('/api/status'), get('/api/ways'), get('/api/devices')]);
+  const topic = h('input', { value: me.topic, maxlength: '64', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', placeholder: 'No notifications' });
   const name = h('input', { value: me.name, maxlength: '60', autocomplete: 'name' });
   const drop = (text, url, done = show) => act(async () => { if (await sure(text, 'You can’t use it to sign in any more.', 'Remove', { danger: true })) { await del(url); await done(); } });
   const theme = remember('theme') || 'light';
@@ -19,6 +19,8 @@ export async function account() {
       status.provider && h('div.opt', icon('user'), h('div', h('b', status.provider), h('small', ways.linked ? 'Connected' : 'Not connected')), ways.linked ? h('button.icon-btn', { 'aria-label': 'Disconnect', onclick: drop(`Disconnect ${status.provider}?`, '/api/provider') }, icon('trash')) : h('button.btn.ghost.small', { onclick: act(() => viaProvider('link')) }, 'Connect')),
       h('div.opt', icon('warn'), h('div', h('b', 'Recovery code'), h('small', 'For the day all your passkeys are lost. A new one replaces the old one.')), h('button.btn.ghost.small', { onclick: act(async () => { const { recovery } = await post('/api/recovery', {}); await dialog('Your recovery code', (close) => [h('p.dialog-text', 'It is shown only now. Put it into your password manager, or write it down.'), h('div', { style: { 'margin-top': '14px' } }, codeBox(recovery)), h('div.modal-actions', h('button.btn.primary', { onclick: () => close() }, 'I have put it away'))]); }) }, 'New code')),
       status.passkeys && hasKeys() && h('div.modal-actions', h('button.btn.primary', { onclick: act(async () => { await makeKey('/api/passkeys/start', '/api/passkeys/finish'); toast('This device has a passkey now'); await show(); }) }, icon('plus'), 'Add a passkey'))),
+    h('section.panel.card', h('h2', 'Notifications'), h('p', `Attic tells your phone when a link is opened or files arrive, with the app ntfy (${me.ntfy.replace(/^https?:\/\//, '')}). Make up a topic nobody guesses, and subscribe to it in the app.`),
+      h('form', { onsubmit: (e) => { e.preventDefault(); act(async () => { await put('/api/notify', { topic: topic.value.trim() }); await refreshMe(); toast(topic.value.trim() ? 'Saved. A notification is on its way.' : 'No notifications any more'); })({ currentTarget: e.submitter }); } }, h('label.field', h('span', 'Topic'), topic), h('div.modal-actions', h('button.btn.primary', 'Save')))),
     h('section.panel.card', h('h2', 'Devices'), h('p', 'Where you are signed in. After 30 days without use a device is signed out by itself.'),
       devices.map((d) => h('div.opt', icon(/iPhone|iPad|Android/.test(d.name) ? 'phone' : 'server'), h('div', h('b', d.name), h('small', { title: exact(d.created) }, `${d.this ? 'This device' : when(d.seen)} · ${d.ip}`)), !d.this && h('button.btn.ghost.small', { onclick: act(async () => { await del(`/api/devices/${d.id}`); await show(); }) }, 'Sign out'))),
       devices.length > 1 && h('div.modal-actions', h('button.btn.ghost', { onclick: act(async () => { await del('/api/devices'); await show(); toast('All other devices are signed out'); }) }, 'Sign out all others'))),

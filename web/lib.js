@@ -30,6 +30,7 @@ const ICONS = {
   server: ['M5 4.5h14a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1ZM5 13.5h14a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1ZM7.5 7.5h.01M7.5 16.5h.01'],
   trash: ['M4.5 6.5h15M9 6.5v-2a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6.5 6.5l.8 12.6a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4l.8-12.6'],
   pulse: ['M3 12h4l2.5-6 4.5 12 2.5-6H21'], users: ['M2.5 19.5a6.5 6.5 0 0 1 13 0M16 5.2a3.5 3.5 0 0 1 0 6.6M18 14.2a6.5 6.5 0 0 1 3.5 5.3', c(9, 8.5, 3.5)], user: ['M4.5 20.5a7.5 7.5 0 0 1 15 0', c(12, 8, 4)],
+  qr: ['M4.5 4.5h5v5h-5zM14.5 4.5h5v5h-5zM4.5 14.5h5v5h-5zM14.5 14.5h2v2h-2zM19.5 14.5v.01M14.5 19.5h2M19.5 17.5v2'], inbox: ['M4 13.5 6.5 5h11L20 13.5V19H4zM4 13.5h4.5l1.5 2.5h4l1.5-2.5H20'], bell: ['M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5h4'],
   gear: ['M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8', c(12, 12, 5), c(12, 12)],
   search: ['m15.8 15.8 4.7 4.7', c(10.5, 10.5, 6.5)], up: ['M12 15V3m0 0-4 4m4-4 4 4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4'], down: ['M12 3.5v11.5M7.5 10.5l4.5 4.5 4.5-4.5M4.5 16.5v2a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-2'],
   plus: ['M12 5.5v13M5.5 12h13'], more: ['', c(5, 12), c(12, 12), c(19, 12)], check: ['m4.5 12.5 5 5 10-11'], x: ['m6.5 6.5 11 11m0-11-11 11'], play: ['M8 5.2v13.6a.6.6 0 0 0 .9.5l10.8-6.8a.6.6 0 0 0 0-1L8.9 4.7a.6.6 0 0 0-.9.5Z'],
@@ -59,7 +60,8 @@ export function icon(name) {
 // ---- asking the server
 
 const WORDS = {
-  signin: 'Please sign in.', owner: 'Only the owner can do that.', gone: 'It isn’t there any more.', exists: 'There is something with that name already.', name: 'That name doesn’t work. It can’t have a / or \\ in it.',
+  signin: 'Please sign in.', link: 'This link doesn’t work any more. Ask for a new one.', password: 'This link needs a password.', wrong: 'That isn’t the password.', enough: 'That is more than was asked for.', linkname: 'Small letters, digits and - only, three at least.', namepassword: 'A link with a name can be guessed. Give it a password.', linktaken: 'There is a link with that name already.', title: 'It needs a title.', long: 'That is too long.', all: 'Please choose files or folders, not everything at once.', topic: 'A topic has letters, digits, - and _ only.', ntfy: 'The notification service didn’t take it. The server’s log says why.',
+  owner: 'Only the owner can do that.', gone: 'It isn’t there any more.', exists: 'There is something with that name already.', name: 'That name doesn’t work. It can’t have a / or \\ in it.',
   inside: 'A folder can’t go into itself.', full: 'There isn’t enough room on the disk.', quota: 'You have used all the room you have here.', big: 'That is too much at once.', code: 'That code isn’t right.', wait: 'Too many tries. Please wait a quarter of an hour.',
   again: 'That took too long. Please start again.', passkey: 'The passkey wasn’t accepted.', nopasskeys: 'Passkeys are turned off here.', provider: 'The sign-in service doesn’t answer.', refused: 'The sign-in service didn’t let you in.', unknown: 'Nobody here belongs to that account. Ask the owner for an invitation.',
   linked: 'That account belongs to somebody here already.', other: 'That is somebody else.', disabled: 'Your account here is turned off.', invite: 'This invitation doesn’t work any more. Ask for a new one.', taken: 'Somebody has moved in already.', personname: 'Please enter a name.', lastway: 'That is the only way you can sign in. Add another one first.',
@@ -182,8 +184,12 @@ export const ending = (name) => (name.includes('.', 1) ? name.slice(name.lastInd
 export const kind = (i) => (i.folder ? ['folder', 'folder'] : BY[ending(i.name)] || ['other', 'page']);
 const PICTURED = new Set('jpg jpeg png gif webp avif heic heif tif tiff pdf'.split(' '));
 export const hasPicture = (i) => !i.folder && PICTURED.has(ending(i.name));
-const thumbUrl = (i, large) => `/api/thumb?${where(i)}&v=${i.time}-${i.size}${large ? '&large=1' : ''}`;
-export { thumbUrl };
+// Where a file is: somebody's own, an old version, or a thing in a share (i.share is the link then)
+const inShare = (i) => `item=${i.item}&path=${encodeURIComponent(i.path)}`;
+export const thumbUrl = (i, large) => `${i.share ? `/api/s/${i.share}/thumb?${inShare(i)}` : `/api/thumb?${where(i)}`}&v=${i.time}-${i.size}${large ? '&large=1' : ''}`;
+export const rawUrl = (i, more = '') => (i.version ? `/api/versions/${i.version}?${more}` : `${i.share ? `/api/s/${i.share}/raw?${inShare(i)}` : `/api/raw?${where(i)}`}${more && `&${more}`}`);
+export const save = (href) => { const a = h('a', { href, download: '' }); document.body.append(a); a.click(); a.remove(); };
+export const remember = (k, v) => { try { if (v === undefined) return localStorage.getItem(`attic_${k}`); localStorage.setItem(`attic_${k}`, v); } catch { /* a private window */ } return null; };
 /** The small square in front of a name; for pictures it is the picture. */
 export function tile(i, big) {
   const [k, pic] = kind(i), el = h(big ? 'div.cover' : 'span.ic', { class: `k-${k}` }, icon(pic));

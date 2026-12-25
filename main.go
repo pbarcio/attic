@@ -69,6 +69,15 @@ func main() {
 	stop := make(chan struct{})
 	go a.Work(stop)
 	srv := &http.Server{Addr: ":" + cfg.Port, Handler: a.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}
+	small := &http.Server{Addr: ":" + cfg.SharePort, Handler: a.ShareHandler(), ReadHeaderTimeout: srv.ReadHeaderTimeout, IdleTimeout: srv.IdleTimeout, MaxHeaderBytes: srv.MaxHeaderBytes}
+	if cfg.SharePort != "" {
+		go func() {
+			log.Printf("Port %s knows nothing but share links", cfg.SharePort)
+			if err := small.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+				log.Fatal(err)
+			}
+		}()
+	}
 	go func() {
 		sig := make(chan os.Signal, 1)
 		signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
@@ -76,6 +85,7 @@ func main() {
 		close(stop)
 		ctx, end := context.WithTimeout(context.Background(), 8*time.Second)
 		defer end()
+		small.Shutdown(ctx)
 		srv.Shutdown(ctx)
 	}()
 	log.Printf("Attic %s: %s, port %s", app.Version, cfg.Public, cfg.Port)

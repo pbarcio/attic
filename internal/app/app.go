@@ -40,6 +40,11 @@ type App struct {
 	limit   *limiter
 	thumbs  *thumbs
 	busy    busy
+	roomMu  sync.Mutex
+	secret  []byte // for the cookies of share links
+	newsMu  sync.Mutex
+	newsOf  map[int64]*waiting
+	quiet   time.Duration
 	setup   string // hash of the code for the first person, while there is nobody
 	setupMu sync.Mutex
 	now     func() time.Time
@@ -60,6 +65,12 @@ func New(cfg Config, web fs.FS) (*App, error) {
 		return nil, err
 	}
 	a := &App{cfg: cfg, db: d, disk: files, web: web, steps: newSteps(), limit: newLimiter(), now: time.Now, log: log.New(os.Stdout, "", log.LstdFlags)}
+	a.newsOf, a.quiet = map[int64]*waiting{}, time.Minute
+	var secret string
+	if err := d.QueryRow("INSERT INTO settings (key, value) VALUES ('secret', ?) ON CONFLICT DO UPDATE SET value = value RETURNING value", token()).Scan(&secret); err != nil {
+		return nil, err
+	}
+	a.secret = []byte(secret)
 	a.thumbs = &thumbs{dir: filepath.Join(cfg.Data, "thumbs"), log: a.log}
 	if a.keys, err = webauthn.New(&webauthn.Config{RPID: cfg.Public.Hostname(), RPDisplayName: "Attic", RPOrigins: []string{cfg.Public.String()}}); err != nil {
 		return nil, err
