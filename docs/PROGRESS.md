@@ -71,5 +71,5 @@ SwiftUI, iOS 17 and later. `xcodegen generate` makes the Xcode project. Who buil
 - [ ] A real iPhone: camera, scanner, Face ID, the key in the Secure Enclave, uploads on a mobile network
 - [x] Short links: listed, made, changed; "Make a short link" in Safari's share menu
 - [x] Bundle ids registered, a signed build made (`scripts/release.sh`, with the account Xcode is signed in with: App Groups can't be had with an API key)
-- [ ] TestFlight: needs the app's record on App Store Connect, which only a person can make
+- [x] TestFlight: build 1 (1.0) on 2026-12-25, for the owner's own devices
 - [ ] The App Store: needs a public demo server for the review
