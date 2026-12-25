@@ -254,6 +254,87 @@ import XCTest
         XCTAssertEqual(lock.value as? String, "0")
     }
 
+    /// The trash: one thing back, one thing gone for good, then all of it
+    func testTrash() {
+        for n in ["Trash one.txt", "Trash two.txt", "Trash three.txt", "Trash four.txt"] { api("PUT", "/api/raw?space=mine&path=\(n.replacingOccurrences(of: " ", with: "%20"))&how=replace"); api("POST", "/api/trash", ["items": [["space": "mine", "path": n]]]) }
+        start(["-tab", "more"])
+        wait(text("Trash")).tap()
+        let row = { (n: String) in self.app.cells.containing(NSPredicate(format: "label CONTAINS %@", n)).firstMatch }
+        wait(row("Trash one.txt")).buttons["Bring back"].tap()
+        wait(text("“Trash one.txt” is back"))
+        shot("t-list")
+        row("Trash two.txt").swipeLeft()
+        wait(button("Delete")).tap()
+        wait(text("Nobody can bring “Trash two.txt” back"))
+        sleep(1)
+        shot("t-one")
+        wait(button("Delete for good")).tap()
+        wait(text("“Trash two.txt” is deleted for good"))
+        XCTAssertFalse(row("Trash two.txt").exists)
+        row("Trash three.txt").press(forDuration: 1.2)
+        sleep(1)
+        shot("t-menu")
+        wait(button("Delete for good")).tap()
+        wait(text("Nobody can bring “Trash three.txt” back"))
+        wait(button("Delete for good")).tap()
+        wait(text("“Trash three.txt” is deleted for good"))
+        wait(button("Empty the trash")).tap()
+        wait(text("will be deleted for good"))
+        sleep(1)
+        shot("t-ask")
+        wait(button("Delete for good")).tap()
+        wait(text("What you delete stays here for 30 days"))
+        shot("t-empty")
+        XCTAssertTrue(names("").contains("Trash one.txt"))
+    }
+
+    /// What can't be undone, on a server that isn't a demo: the first time it goes through the website, from then on Face ID or the code is enough.
+    /// RECOVERY is a recovery code for it; whoever runs this lets the sign-in of the app get old after each deletion.
+    func testForGood() throws {
+        guard let code = env["RECOVERY"], !code.isEmpty else { throw XCTSkip("only with a server that isn't a demo") }
+        for n in ["one.txt", "two.txt", "three.txt"] { api("PUT", "/api/raw?space=mine&path=\(n)&how=replace"); api("POST", "/api/trash", ["items": [["space": "mine", "path": n]]]) }
+        let left = { ((self.api("GET", "/api/trash")["items"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String }.sorted() }
+        XCTAssertEqual(left(), ["one.txt", "three.txt", "two.txt"])
+        start(["-tab", "more"])
+        wait(text("Trash")).tap()
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard"), web = app.webViews.firstMatch
+        let drop = { (n: String) in
+            self.wait(self.app.cells.containing(NSPredicate(format: "label CONTAINS %@", n)).firstMatch).swipeLeft()
+            self.wait(self.button("Delete")).tap()
+            self.wait(self.button("Delete for good")).tap()
+        }
+        drop("one.txt")
+        wait(home.buttons["Continue"].firstMatch).tap()
+        if web.links["Use your recovery code"].firstMatch.waitForExistence(timeout: 10) {
+            web.links["Use your recovery code"].firstMatch.tap()
+            wait(web.textFields.firstMatch).tap()
+            web.textFields.firstMatch.typeText(code)
+            web.buttons["Sign in"].firstMatch.tap()
+            wait(web.buttons["I have put it away"].firstMatch).tap()
+        }
+        wait(web.staticTexts["Is it you?"].firstMatch, 15)
+        shot("p-web")
+        web.buttons["Yes, it’s me"].firstMatch.tap()
+        wait(text("“one.txt” is deleted for good"), 15)
+        shot("p-one")
+        XCTAssertEqual(left(), ["three.txt", "two.txt"])
+        sleep(6)
+
+        drop("two.txt")
+        XCTAssertFalse(home.buttons["Continue"].firstMatch.waitForExistence(timeout: 2), "It went through the website again")
+        shot("p-face")
+        passcode()
+        wait(text("“two.txt” is deleted for good"), 15)
+        XCTAssertEqual(left(), ["three.txt"])
+        sleep(6)
+
+        drop("three.txt")
+        wait(home.buttons["Cancel"].firstMatch).tap()
+        wait(text("Nothing was deleted"))
+        shot("p-not")
+        XCTAssertEqual(left(), ["three.txt"], "It is gone, although nobody showed who they are")
+    }
+
     /// Two things with one name: it asks, and nothing gets lost
     func testTwice() {
         for n in names("") where n.hasPrefix("note") { api("POST", "/api/trash", ["items": [["space": "mine", "path": n]]]) }

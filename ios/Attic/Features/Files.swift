@@ -275,8 +275,13 @@ struct VersionsView: View {
 
 struct TrashView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.webAuthenticationSession) private var web
     struct Gone: Decodable, Identifiable, Sendable { var id: String, space: String, path: String, name: String, folder: Bool, size: Int64, at: Int64, by: String, until: Int64 }
+    private struct Drop: Encodable { var ids: [String]?; var all: Bool? }
     @State private var list: [Gone]?
+    @State private var asked: String?
+    @State private var empty = false
+    @State private var busy = false
     var body: some View {
         List {
             if let list, !list.isEmpty {
@@ -284,13 +289,40 @@ struct TrashView: View {
                     ForEach(list) { g in
                         HStack(spacing: 4) {
                             ItemRow(item: Item(space: g.space, path: g.path, name: g.name, folder: g.folder, size: g.size), said: "\(Say.size(g.size)) · \(Say.many(max(0, Int((Double(g.until) - Date.now.timeIntervalSince1970) / 86400) + 1), "day")) left\(g.space == "shared" && !g.by.isEmpty ? " · \(g.by)" : "")", far: true)
-                            Button("Bring back") { model.act { try await model.server!.tell("POST", "/api/trash/restore", IDs(ids: [g.id])); model.changed(); model.toast("“\(Say.brief(g.name))” is back") } }.buttonStyle(GlassPill(large: false))
-                        }.listRowBackground(Color.panel).listRowSeparatorTint(Color.line)
+                            Button("Bring back") { back(g) }.buttonStyle(GlassPill(large: false))
+                        }
+                        .listRowBackground(Color.panel).listRowSeparatorTint(Color.line)
+                        .swipeActions { Button("Delete", systemImage: "trash") { asked = g.id }.tint(.red) } // (as .destructive the line would leave, and its question with it)
+                        .contextMenu { Button("Bring back", systemImage: "arrow.uturn.backward") { back(g) }; Button("Delete for good", systemImage: "trash", role: .destructive) { asked = g.id } }
+                        .confirmationDialog("Delete it for good?", isPresented: Binding { asked == g.id } set: { if !$0, asked == g.id { asked = nil } }, titleVisibility: .visible) {
+                            Button("Delete for good", role: .destructive) { drop(Drop(ids: [g.id]), "“\(Say.brief(g.name))” is deleted for good") }
+                        } message: { Text("Nobody can bring “\(Say.brief(g.name))” back.") }
                     }
-                } footer: { Text("Everything is deleted for good after 30 days. The trash is emptied on the website, where Attic asks for your passkey first.").font(.jakarta(12.5)) }
+                } header: {
+                    HStack {
+                        Text("\(Say.many(list.count, "thing")) · \(Say.size(list.reduce(0) { $0 + $1.size }))").font(.jakarta(14, .semibold)).foregroundStyle(Color.muted)
+                        Spacer()
+                        Button { empty = true } label: { ZStack { Label("Empty the trash", systemImage: "trash").opacity(busy ? 0 : 1); if busy { ProgressView() } } }.buttonStyle(GlassPill(large: false)).disabled(busy)
+                            .confirmationDialog("Empty the trash?", isPresented: $empty, titleVisibility: .visible) {
+                                Button("Delete for good", role: .destructive) { drop(Drop(all: true), "The trash is empty") }
+                            } message: { Text("\(Say.many(list.count, "thing")) will be deleted for good\(list.contains { $0.space == "shared" } ? ", also what others threw away in Shared" : ""). Nobody can bring that back.") }
+                    }
+                    .textCase(nil).padding(.bottom, 8)
+                } footer: { Text("Everything here is deleted for good after 30 days. To delete one thing now, swipe it to the left.").font(.jakarta(12.5)) }
             } else if list != nil { EmptyNote(symbol: "trash", title: "The trash is empty", text: "What you delete stays here for 30 days.").listRowBackground(Color.clear) } else { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
         }
         .canvas().navigationTitle("Trash").navigationBarTitleDisplayMode(.inline).refreshable { await load() }.task(id: model.changes) { await load() }
     }
     private func load() async { do { list = try await (model.server!.get("/api/trash") as Items<Gone>).items } catch { model.oops(error) } }
+    private func back(_ g: Gone) { model.act { try await model.server!.tell("POST", "/api/trash/restore", IDs(ids: [g.id])); model.changed(); model.toast("“\(Say.brief(g.name))” is back") } }
+    private func drop(_ what: Drop, _ said: String) {
+        guard let server = model.server else { return }
+        busy = true
+        model.act {
+            defer { busy = false }
+            do { try await Presence.sure(server, "Delete it for good", web) { try await server.tell("DELETE", "/api/trash", what) } } catch let t as Trouble where t.code == "cancelled" { return model.toast("Nothing was deleted") }
+            model.changed()
+            model.toast(said)
+        }
+    }
 }

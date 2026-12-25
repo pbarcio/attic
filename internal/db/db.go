@@ -92,6 +92,8 @@ CREATE INDEX shorts_share ON shorts (share);
 ALTER TABLE servers ADD COLUMN kind TEXT NOT NULL DEFAULT 'sftp';
 ALTER TABLE servers ADD COLUMN login TEXT NOT NULL DEFAULT 'key';
 ALTER TABLE servers ADD COLUMN secret BLOB NOT NULL DEFAULT x'';
+`, `
+ALTER TABLE sessions ADD COLUMN presence BLOB NOT NULL DEFAULT x'';
 `}
 
 // Broken says whether the file itself is damaged.

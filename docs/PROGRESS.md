@@ -75,4 +75,4 @@ SwiftUI, iOS 17 and later. `xcodegen generate` makes the Xcode project. Who buil
 - [ ] The App Store: needs a public demo server for the review
 
 ## The list for the next build of the app
-- [ ] Trash: "Empty the trash" and "Delete for good" for one file. Today only the website can, because `DELETE /api/trash` wants a fresh passkey (`fresh` in `routes.go`) and a key of the app doesn't count as one. Needs a way for the app to prove who is there (Face ID or the code, checked by the server), without letting other keys delete for good
+- [x] Trash: "Empty the trash", and "Delete for good" for one thing. Who does it shows it with Face ID or the code: a key in the Secure Enclave signs a question of the server (`appProve` in `phone.go`, `Presence.swift`). A phone that was signed in before goes through the website once. Not tried on a real device yet; the simulator can't tie a key to Face ID

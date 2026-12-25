@@ -30,8 +30,11 @@ enum Accounts {
         all.append(a)
         current = a
     }
+    /// The name of the key that shows who holds the device (Presence.swift)
+    static func presence(_ a: Account) -> String { "presence-\(a.id)" }
     static func remove(_ a: Account) {
         Keychain.remove(a.id)
+        Keychain.remove(presence(a))
         all.removeAll { $0.id == a.id }
     }
 }

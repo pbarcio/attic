@@ -1,6 +1,8 @@
 package app
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/sha256"
 	"encoding/base64"
 	"net/http"
@@ -20,35 +22,40 @@ const (
 	appWindow = 12 * time.Hour // a page of the website inside the app
 	appMark   = "atticapp_"    // in front of its key, so that programs that look for lost keys find it
 	appLink   = "attic://"
-	appSpeaks = 1 // goes up when an app that is older can't go on with this server
+	appSigns  = "Attic: it is me. " // in front of what the app signs, so that it can't be used for anything else
+	appSpeaks = 1                   // goes up when an app that is older can't go on with this server
 )
 
 // pass is a permission for an app to come in as somebody.
 type pass struct {
 	person    int64
 	challenge string // what only the app that asked has the answer to; "": whoever scans the picture
+	again     bool   // only for an app that is in already: this makes no new key
 	until     time.Time
 }
 
-func (c *call) appPass(challenge string) string {
-	return c.a.steps.put(pass{c.p.ID, challenge, c.a.now().Add(appCode)}, c.from(), c.a.now())
+func (c *call) appPass(challenge string, again bool) string {
+	return c.a.steps.put(pass{c.p.ID, challenge, again, c.a.now().Add(appCode)}, c.from(), c.a.now())
 }
 
 // appAllow is somebody saying yes on the website, which the app has opened.
 func (c *call) appAllow() error {
-	var q struct{ Challenge string }
+	var q struct {
+		Challenge string
+		Again     bool
+	}
 	if err := c.read(&q); err != nil {
 		return err
 	}
 	if b, err := base64.RawURLEncoding.DecodeString(q.Challenge); err != nil || len(b) != sha256.Size {
 		return no(400, "question")
 	}
-	return c.json(map[string]any{"code": c.appPass(q.Challenge)})
+	return c.json(map[string]any{"code": c.appPass(q.Challenge, q.Again)})
 }
 
 // appPair is the picture for a phone to scan.
 func (c *call) appPair() error {
-	link := appLink + "pair?" + url.Values{"server": {c.a.cfg.Public.String()}, "code": {c.appPass("")}}.Encode()
+	link := appLink + "pair?" + url.Values{"server": {c.a.cfg.Public.String()}, "code": {c.appPass("", false)}}.Encode()
 	q, err := qr.Encode(link, qr.M)
 	if err != nil {
 		return err
@@ -80,6 +87,9 @@ func (c *call) appKey() error {
 		_, err := c.a.db.Exec("UPDATE sessions SET fresh = ? WHERE id = ?", now.Unix(), c.s.ID)
 		return err
 	}
+	if ps.again {
+		return no(403, "pass")
+	}
 	p, err := c.a.personBy("p.id = ?", ps.person)
 	if err != nil {
 		return err
@@ -100,6 +110,64 @@ func (c *call) appKey() error {
 	c.note("signin", "", "", name)
 	c.a.tell(p.ID, "The app is signed in", name+", from "+c.ip+". If that wasn’t you, sign it out under Account.", c.a.cfg.Public.String()+"/#/account")
 	return c.json(map[string]any{"key": key, "name": p.Name})
+}
+
+// What can't be undone asks who is there. The website asks for the passkey. The app has a key in the phone for it that signs only after
+// Face ID, Touch ID or the code, and nobody can take that key out: with the app's own key alone, nothing can be deleted for good.
+
+// appPresence takes the public half of that key, right after somebody has signed in or has shown with the passkey that it is them.
+func (c *call) appPresence() error {
+	if c.s.Kind != "app" {
+		return no(403, "scope")
+	}
+	var q struct{ Key []byte }
+	if err := c.read(&q); err != nil {
+		return err
+	}
+	if _, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), q.Key); err != nil {
+		return no(400, "question")
+	}
+	_, err := c.a.db.Exec("UPDATE sessions SET presence = ? WHERE id = ?", q.Key, c.s.ID)
+	return err
+}
+
+// proof is a question for the key in a phone. It can be answered once.
+type proof struct {
+	session int64
+	until   time.Time
+}
+
+// appProve asks (without a challenge), and hears the answer. Whatever is wrong with it: the passkey is always a way.
+func (c *call) appProve() error {
+	if c.s.Kind != "app" {
+		return no(403, "scope")
+	}
+	var q struct {
+		Challenge string
+		Signature []byte
+	}
+	if err := c.read(&q); err != nil {
+		return err
+	}
+	var key []byte
+	if err := c.a.db.QueryRow("SELECT presence FROM sessions WHERE id = ?", c.s.ID).Scan(&key); err != nil {
+		return err
+	}
+	pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), key)
+	if err != nil {
+		return no(403, "confirm")
+	}
+	now := c.a.now()
+	if q.Challenge == "" {
+		return c.json(map[string]any{"challenge": c.a.steps.put(proof{c.s.ID, now.Add(appCode)}, c.from(), now)})
+	}
+	pr, ok := c.a.steps.take(q.Challenge, now).(proof)
+	sum := sha256.Sum256([]byte(appSigns + q.Challenge))
+	if !ok || pr.session != c.s.ID || now.After(pr.until) || !ecdsa.VerifyASN1(pub, sum[:], q.Signature) {
+		return no(403, "confirm")
+	}
+	_, err = c.a.db.Exec("UPDATE sessions SET fresh = ? WHERE id = ?", now.Unix(), c.s.ID)
+	return err
 }
 
 // appPage opens a page of the website inside the app, as the same person: documents are written with the same editor everywhere.

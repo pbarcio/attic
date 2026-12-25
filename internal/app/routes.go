@@ -22,6 +22,8 @@ var routes = []route{
 	{method: "POST", path: "/api/app/allow", who: person, fresh: true, do: (*call).appAllow},
 	{method: "POST", path: "/api/app/pair", who: person, fresh: true, do: (*call).appPair},
 	{method: "POST", path: "/api/app/key", who: anyone, do: (*call).appKey},
+	{method: "POST", path: "/api/app/presence", who: person, fresh: true, do: (*call).appPresence},
+	{method: "POST", path: "/api/app/prove", who: person, do: (*call).appProve},
 	{method: "GET", path: "/api/app/page", who: person, do: (*call).appPage},
 
 	// somebody's own account

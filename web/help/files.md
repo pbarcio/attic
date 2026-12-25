@@ -28,6 +28,8 @@ A star (“Favorite” in the menu) keeps something close by.
 - **Overwritten:** open the file and choose “Details and versions”. The last 30 versions are kept, for half a year. Pages keep 300, without an end.
 - **Undo:** right after you moved or threw away something, the message at the bottom has an “Undo”.
 
+In the trash you can also delete something for good, or empty all of it. Attic makes sure that it’s you first.
+
 Trash and versions take up room too. They are no backup: that is what whoever runs the server has to take care of.
 
 ## The files are really there

@@ -18,6 +18,7 @@ If the server can only be reached at home or over a VPN, the phone needs that to
 - **From other apps.** “Attic” in the share menu takes photos, files, links and text. A link or a text becomes a page in your documents.
 - **In Apple’s Files.** Attic stands beside iCloud Drive there, so every app can open files from it and save into it. Files asks once whether you want to turn it on. What you delete there goes into Attic’s trash, although Files says it can’t be undone.
 - **Your other servers.** Under “Servers” the phone connects to a NAS, a computer or a server by itself, without Attic in between, as in Apple’s Files: an address, then a name and a password, or as a guest. It opens shared folders (SMB) and SFTP, for that also with a key of its own. Passwords and keys never leave the phone, and it asks for Face ID or the code before it uses them. It only reads. A file you open there is fetched whole, and deleted from the phone when you close it. Shared folders are for the network at home or a VPN, not for the open internet.
+- **The trash.** Under “More”: bring something back, delete one thing for good, or empty it. Nobody can undo that, so the phone asks for Face ID, Touch ID or its code first, and the server checks the answer. A phone that was signed in with an older version of the app asks for your passkey once, on the website.
 - **Locked.** Under Settings the app can ask for Face ID, Touch ID or the code of the phone. The lock doesn’t count in Apple’s Files.
 
 ## Without the app

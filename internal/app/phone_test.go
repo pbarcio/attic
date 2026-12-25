@@ -1,6 +1,9 @@
 package app
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
 	"net/url"
 	"strings"
@@ -121,4 +124,109 @@ func TestApp(t *testing.T) {
 	if h.a.db.QueryRow("SELECT count(*) FROM sessions").Scan(&n); n != 0 {
 		t.Errorf("%d sessions are left", n)
 	}
+}
+
+// What can't be undone takes a passkey on the website. In the app it takes a key that only signs for the owner of the phone.
+func TestAppProves(t *testing.T) {
+	h := newHouse(t)
+	sam := h.owner("Sam")
+	alex := h.guest(sam, "Alex", 0)
+	app, two, others := sam.phone(), sam.phone(), alex.phone()
+	face := func(p *script) *ecdsa.PrivateKey {
+		k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := k.PublicKey.Bytes()
+		p.must("POST", "/api/app/presence", obj{"key": b})
+		return k
+	}
+	mine, second := face(app), face(two)
+	face(others)
+	ask := func(p *script) string {
+		return p.must("POST", "/api/app/prove", obj{}).m["challenge"].(string)
+	}
+	sign := func(k *ecdsa.PrivateKey, what string) []byte {
+		sum := sha256.Sum256([]byte(what))
+		b, _ := ecdsa.SignASN1(rand.Reader, k, sum[:])
+		return b
+	}
+	stale := func(p *script) {
+		t.Helper()
+		p.refused(403, "confirm", "DELETE", "/api/trash", obj{"all": true})
+	}
+	thrown := func() {
+		sam.upload("mine", "", "a.txt", "hello", "ask")
+		sam.must("POST", "/api/trash", obj{"items": []obj{{"space": "mine", "path": "a.txt"}}})
+	}
+	left := func() int { return len(sam.must("GET", "/api/trash", nil).m["items"].([]any)) }
+
+	thrown()
+	h.at = h.at.Add(11 * time.Minute)
+	stale(app)
+	// a key of a phone can't be put in place of another without the passkey
+	app.refused(403, "confirm", "POST", "/api/app/presence", obj{"key": []byte("x")})
+
+	refused := func(p *script, challenge string, signature []byte) {
+		t.Helper()
+		p.refused(403, "confirm", "POST", "/api/app/prove", obj{"challenge": challenge, "signature": signature})
+		stale(p)
+	}
+	q := ask(app)
+	refused(app, q, nil)
+	refused(app, q, sign(mine, appSigns+q)) // one try each
+	q = ask(app)
+	refused(app, q, sign(second, appSigns+q)) // another phone of the same person
+	q = ask(app)
+	refused(app, q, sign(mine, q)) // something else that was signed with it
+	q = ask(two)
+	refused(app, q, sign(mine, appSigns+q)) // a question for the other phone
+	refused(app, "made up", sign(mine, appSigns+"made up"))
+	q = ask(app)
+	h.at = h.at.Add(appCode + time.Second)
+	refused(app, q, sign(mine, appSigns+q))
+	if n := left(); n != 1 {
+		t.Fatalf("%d left", n)
+	}
+
+	q = ask(app)
+	yes := sign(mine, appSigns+q)
+	app.must("POST", "/api/app/prove", obj{"challenge": q, "signature": yes})
+	stale(two)
+	stale(others)
+	app.must("DELETE", "/api/trash", obj{"all": true})
+	if n := left(); n != 0 {
+		t.Fatalf("%d left", n)
+	}
+	h.at = h.at.Add(11 * time.Minute) // it counts for a while, as a passkey does
+	stale(app)
+	refused(app, q, yes)
+
+	// nobody else has any use for it
+	sam.refused(403, "scope", "POST", "/api/app/prove", obj{})
+	sam.signIn()
+	sam.refused(403, "scope", "POST", "/api/app/presence", obj{"key": []byte("x")})
+	for _, bad := range []obj{{}, {"key": []byte{}}, {"key": make([]byte, 65)}, {"key": []byte("\x04short")}} {
+		sam.phone().refused(400, "question", "POST", "/api/app/presence", bad)
+	}
+
+	// a phone that has no such key yet goes through the website, whose yes is good for that and for nothing else
+	old := sam.phone()
+	h.at = h.at.Add(11 * time.Minute)
+	stale(old)
+	old.refused(403, "confirm", "POST", "/api/app/prove", obj{})
+	sam.signIn()
+	verifier := token()
+	sum := sha256.Sum256([]byte(verifier))
+	again := func() any {
+		return sam.must("POST", "/api/app/allow", obj{"challenge": b64.EncodeToString(sum[:]), "again": true}).m["code"]
+	}
+	h.browser().refused(403, "pass", "POST", "/api/app/key", obj{"code": again(), "verifier": verifier, "name": "iPhone"})
+	old.must("POST", "/api/app/key", obj{"code": again(), "verifier": verifier})
+	new := face(old)
+	h.at = h.at.Add(11 * time.Minute)
+	stale(old)
+	q = ask(old)
+	old.must("POST", "/api/app/prove", obj{"challenge": q, "signature": sign(new, appSigns+q)})
+	old.must("DELETE", "/api/trash", obj{"all": true})
 }

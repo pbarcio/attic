@@ -40,6 +40,7 @@ export async function trash() {
   const drop = async (list, all) => {
     if (!await sure(all ? 'Empty the trash?' : 'Delete it for good?', all ? `${many(items.length, 'thing')} will be deleted for good, also what others threw away in Shared. Nobody can bring them back.` : `Nobody can bring “${brief(list[0].name, 60)}” back.`, 'Delete for good', { danger: true })) return;
     await del('/api/trash', all ? { all: true } : { ids: list.map((i) => i.id) });
+    toast(all ? 'The trash is empty' : `“${brief(list[0].name)}” is deleted for good`);
     refreshMe(); await show();
   };
   return [h('div.head', h('div', h('h1', 'Trash'), h('p', items.length ? `${size(items.reduce((n, i) => n + i.size, 0))}. Everything is deleted for good after 30 days.` : '')), items.length > 0 && h('button.btn.ghost', { onclick: act(() => drop(items, true)) }, icon('trash'), 'Empty the trash')),

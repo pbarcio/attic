@@ -61,6 +61,7 @@ enum TabName: String, Hashable { case home, files, docs, servers, more }
         try Accounts.add(a, key: key)
         ended = nil
         use(a)
+        if let server { Task { await Presence.make(server) } }
         Files.domains()
         uploads.goOn()
     }

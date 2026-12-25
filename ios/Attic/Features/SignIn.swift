@@ -57,15 +57,24 @@ enum Door {
     /// Through the website: it opens, somebody signs in there as always, and it says yes.
     @MainActor static func web(_ address: URL, _ session: WebAuthenticationSession) async throws -> (Account, String) {
         _ = try await look(address)
+        let (code, verifier) = try await yes(address, session)
+        return try await key(address, code: code, verifier: verifier)
+    }
+    /// The app is in already, and the server wants to know that it is still the same person: the website asks for the passkey.
+    @MainActor static func again(_ server: Server, _ session: WebAuthenticationSession) async throws {
+        let (code, verifier) = try await yes(server.account.address, session, "/again")
+        try await server.tell("POST", "/api/app/key", Ask(code: code, verifier: verifier, name: device))
+    }
+    @MainActor private static func yes(_ address: URL, _ session: WebAuthenticationSession, _ more: String = "") async throws -> (String, String) {
         let verifier = random(), state = random(), challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
         var c = URLComponents(url: address, resolvingAgainstBaseURL: false)!
         c.path = "/"
-        c.fragment = "/app/\(challenge)/\(state)/\(device)"
+        c.fragment = "/app/\(challenge)/\(state)/\(device)\(more)"
         let back: URL
         do { back = try await session.authenticate(using: c.url!, callbackURLScheme: "attic", preferredBrowserSession: .shared) } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin { throw Trouble(code: "cancelled") }
         let q = Dictionary((URLComponents(url: back, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         guard q["state"] == state, let code = q["code"] else { throw Trouble(code: q["error"] ?? "again") }
-        return try await key(address, code: code, verifier: verifier)
+        return (code, verifier)
     }
 }
 extension Data { var base64URL: String { base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "") } }

@@ -13,19 +13,20 @@ export const keepWaiting = () => store.set(location.hash);
 
 const card = (...inside) => document.body.replaceChildren(h('main.door', h('div.door-card', h('img', { src: '/logo.svg', alt: '' }), ...inside)));
 
-/** The app has opened the website and asks to be let in: #/app/<what it proves itself with>/<its number>/<the device> */
-export async function connect([challenge, state, asked]) {
-  const device = asked === 'iPad' ? 'iPad' : 'iPhone'; // it comes from outside, so not just anything
+/** The app has opened the website and asks to be let in: #/app/<what it proves itself with>/<its number>/<the device>
+ * With /again at the end it is in already, and only wants to know that it is still the same person. That yes is good for nothing else. */
+export async function connect([challenge, state, asked, more]) {
+  const device = asked === 'iPad' ? 'iPad' : 'iPhone', again = more === 'again'; // it comes from outside, so not just anything
   store.set('');
   document.title = 'Attic';
   if (!me.name) Object.assign(me, await get('/api/me'));
-  const back = (more) => `attic://connected?${new URLSearchParams({ state, ...more })}`, leave = (to) => { location.href = to; };
-  card(h('h1', `Connect this ${device}?`), h('p', `The app comes in as ${me.name} and can do everything you can do here. Say yes only if you have just opened this yourself, in the app.`),
+  const back = (said) => `attic://connected?${new URLSearchParams({ state, ...said })}`, leave = (to) => { location.href = to; };
+  card(h('h1', again ? 'Is it you?' : `Connect this ${device}?`), h('p', again ? `The app on this ${device} is about to do something that can’t be undone, and wants to know that it is ${me.name}. Say yes only if you have just opened this yourself, in the app.` : `The app comes in as ${me.name} and can do everything you can do here. Say yes only if you have just opened this yourself, in the app.`),
     h('button.btn.primary.wide-btn', { onclick: act(async () => {
-      const { code } = await post('/api/app/allow', { challenge }), to = back({ code });
-      card(h('h1', 'You’re in'), h('p', 'The app goes on by itself.'), h('a.btn.ghost.wide-btn', { href: to }, 'Back to the app'));
+      const { code } = await post('/api/app/allow', { challenge, again }), to = back({ code });
+      card(h('h1', again ? 'Thank you' : 'You’re in'), h('p', 'The app goes on by itself.'), h('a.btn.ghost.wide-btn', { href: to }, 'Back to the app'));
       leave(to);
-    }) }, icon('phone'), 'Connect'),
+    }) }, icon(again ? 'key' : 'phone'), again ? 'Yes, it’s me' : 'Connect'),
     h('button.btn.ghost.wide-btn', { onclick: () => leave(back({ error: 'cancelled' })) }, 'Not now'));
 }
 
