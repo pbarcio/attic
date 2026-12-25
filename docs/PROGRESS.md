@@ -55,6 +55,7 @@ SwiftUI, iOS 17 and later. `xcodegen generate` makes the Xcode project. The bund
 - [x] Files, favorites, search, uploads in pieces with their progress, versions, trash, share links and requests
 - [x] Documents with the website's editor in a web view that has a session of its own, tied to the app's
 - [x] What is kept on the device, the scanner, the lock
+- [x] Uploads go on after iOS closed the app, and from iOS 26 on also while another app is open (that part needs a real iPhone to be sure)
 - [x] SFTP straight from the phone (`Core/SFTP.swift`, on Apple's swift-nio-ssh): only reading, a key for each server
 - [x] In the share menu of other apps (`AtticShare`) and in Apple's Files (`AtticFiles`; what Files knows is in `Shared/Store.swift`)
 - [x] Unit tests (`AtticTests`) and walks through the whole app in a simulator (`AtticUITests`), against a demo server

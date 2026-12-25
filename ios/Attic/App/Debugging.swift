@@ -11,6 +11,7 @@ enum Debugging {
         if let g = d.string(forKey: "go") { m.leave(g) }
         if let v = d.string(forKey: "view") { m.open(item(v)) }
         if let s = d.string(forKey: "share") { m.sharing = ShareDraft(items: [item(s)]) }
+        if let u = d.string(forKey: "copy").map({ URL(filePath: $0) }), let to = try? Scratch.room(u.lastPathComponent), (try? FileManager.default.copyItem(at: u, to: to)) != nil { m.uploads.add([.init(file: to, name: u.lastPathComponent, ours: true)], to: .mine) } // like a photo
         if let u = d.string(forKey: "upload") { m.uploads.add(u.split(separator: ",").map { .init(file: URL(filePath: String($0)), name: ($0 as NSString).lastPathComponent, ours: false) }, to: .mine) }
     }
     static func start() {

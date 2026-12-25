@@ -37,6 +37,7 @@ enum TabName: String, Hashable { case home, files, docs, servers, more }
         uploads.model = self
         kept.model = self
         Files.domains()
+        uploads.goOn()
         #if DEBUG
         Task { Debugging.go(self) }
         #endif
@@ -83,7 +84,7 @@ enum TabName: String, Hashable { case home, files, docs, servers, more }
 
     func toast(_ text: String, bad: Bool = false, undo: (@MainActor () -> Void)? = nil) {
         toastEnd?.cancel()
-        toaster.show(ToastView(text: text, bad: bad, undo: undo.map { f in { [weak self] in self?.toaster.hide(); f() } }).environment(\.colorScheme, .dark), said: text, above: 66)
+        toaster.show(ToastView(text: text, bad: bad, undo: undo.map { f in { [weak self] in self?.toaster.hide(); f() } }).environment(\.colorScheme, .dark), said: text, above: uploads.jobs.isEmpty && uploads.preparing == 0 ? 66 : 130) // not over the uploads
         toastEnd = Task { try? await Task.sleep(for: .seconds(undo != nil || bad ? 7 : 3.5)); if !Task.isCancelled { toaster.hide() } }
     }
     func oops(_ e: Error) {

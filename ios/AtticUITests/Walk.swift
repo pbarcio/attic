@@ -190,6 +190,21 @@ import XCTest
         XCTAssertEqual(Set(names("").filter { $0.hasPrefix("note") }), ["note.txt", "note (2).txt"])
     }
 
+    /// iOS closes the app in the middle of an upload: it goes on by itself the next time
+    func testGoesOn() {
+        for n in names("") where n.hasPrefix("film") || n.hasPrefix("holiday") { api("POST", "/api/trash", ["items": [["space": "mine", "path": n]]]) }
+        start(["-tab", "files", "-copy", "/tmp/film.mp4", "-slow", "YES"])
+        wait(text("Uploading film.mp4"), 5)
+        sleep(1)
+        shot("g-off")
+        app.terminate()
+        XCTAssertFalse(names("").contains("film.mp4"), "It was too fast for this test")
+        start(["-tab", "files"])
+        wait(text("in your attic"), 40)
+        shot("g-on")
+        XCTAssertTrue(names("").contains("film.mp4"))
+    }
+
     func testFilm() {
         for n in names("") where n.hasPrefix("film") { api("POST", "/api/trash", ["items": [["space": "mine", "path": n]]]) }
         start(["-tab", "files", "-upload", "/tmp/film.mp4"])

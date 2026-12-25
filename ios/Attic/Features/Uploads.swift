@@ -1,3 +1,4 @@
+import BackgroundTasks
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -27,6 +28,7 @@ import VisionKit
     func add(_ s: [Source], to: Place) {
         if jobs.allSatisfy({ $0.state == .done }) { jobs = [] }
         jobs += s.map { Job($0, to: to) }
+        remember()
         go()
     }
     func answer(_ j: Job, _ how: String?, all: Bool) {
@@ -36,15 +38,61 @@ import VisionKit
         go()
     }
     func again() { for j in jobs { if case .bad = j.state { j.state = .waits; j.sent = 0 } }; go() }
-    func clear() { running?.cancel(); running = nil; for j in jobs { tidy(j) }; jobs = [] }
-    private func drop(_ j: Job) { tidy(j); jobs.removeAll { $0.id == j.id } }
+    func clear() { running?.cancel(); running = nil; for j in jobs { tidy(j) }; jobs = []; remember() }
+    private func drop(_ j: Job) { tidy(j); jobs.removeAll { $0.id == j.id }; remember() }
     private func tidy(_ j: Job) { if j.source.ours { try? FileManager.default.removeItem(at: j.source.file.deletingLastPathComponent()) } }
+
+    // MARK: when iOS closes the app in the middle of it
+
+    private struct Left: Codable { var account: String, file: String, name: String, to: Place, how: String }
+    /// What isn't through yet. Only what is a copy of ours: other apps' files can't be read again.
+    private func remember() {
+        guard let a = model?.account?.id else { return }
+        let left = jobs.filter { $0.source.ours && $0.state != .done }.map { Left(account: a, file: "\($0.source.file.deletingLastPathComponent().lastPathComponent)/\($0.source.file.lastPathComponent)", name: $0.source.name, to: $0.to, how: $0.how) }
+        UserDefaults.standard.set(left.isEmpty ? nil : try? JSONEncoder().encode(left), forKey: "uploads")
+    }
+    /// Goes on with it. The server still has the part that came through.
+    func goOn() {
+        guard jobs.isEmpty, let a = model?.account?.id, let left = UserDefaults.standard.data(forKey: "uploads").flatMap({ try? JSONDecoder().decode([Left].self, from: $0) }) else { return }
+        jobs = left.filter { $0.account == a }.compactMap { l in
+            let f = URL.temporaryDirectory.appending(path: l.file)
+            guard FileManager.default.fileExists(atPath: f.path(percentEncoded: false)) else { return nil } // iOS needed the room
+            let j = Job(Source(file: f, name: l.name, ours: true), to: l.to)
+            j.how = l.how
+            return j
+        }
+        remember()
+        if !jobs.isEmpty { go() }
+    }
+
+    // MARK: when the app is left
+
+    /// From iOS 26 on it may finish what it has begun, and shows on the lock screen how far it is. Before that it gets half a minute.
+    @ObservationIgnored private var task: AnyObject?
+    private func stay() {
+        guard #available(iOS 26, *), task == nil, let app = Bundle.main.bundleIdentifier, jobs.filter({ $0.state != .done }).reduce(0, { $0 + $1.size }) > 8_000_000 else { return }
+        let id = "\(app).upload.\(UUID().uuidString)", s = BGTaskScheduler.shared
+        guard s.register(forTaskWithIdentifier: id, using: .main, launchHandler: { [weak self] t in MainActor.assumeIsolated { self?.stays(t) } }) else { return }
+        let r = BGContinuedProcessingTaskRequest(identifier: id, title: "Uploading to Attic", subtitle: left)
+        r.strategy = .fail // no room for it now: then it is as it was before
+        try? s.submit(r)
+    }
+    private func stays(_ t: BGTask) {
+        guard #available(iOS 26, *), let t = t as? BGContinuedProcessingTask, running != nil else { return t.setTaskCompleted(success: true) }
+        task = t
+        t.progress.totalUnitCount = 1000
+        t.expirationHandler = { [weak self] in Task { @MainActor in if self?.task === t { self?.task = nil; t.setTaskCompleted(success: false) } } } // it goes on when the app is opened
+        Task { while task === t { t.progress.completedUnitCount = Int64(part * 1000); t.updateTitle("Uploading to Attic", subtitle: left); try? await Task.sleep(for: .seconds(1)) } }
+    }
+    private func stayed(_ ok: Bool) { if #available(iOS 26, *), let t = task as? BGContinuedProcessingTask { task = nil; t.setTaskCompleted(success: ok) } }
+    private var left: String { "\(Say.size(jobs.reduce(0) { $0 + ($1.state == .done ? $1.size : $1.sent) })) of \(Say.size(jobs.reduce(0) { $0 + $1.size }))\(jobs.count > 1 ? ", \(jobs.count) files" : "")" }
 
     private func go() {
         guard running == nil, let server = model?.server else { return }
         // some more seconds when the app is left; what isn't through then goes on when it is opened again
         let app = UIApplication.shared, more = app.beginBackgroundTask()
         app.isIdleTimerDisabled = true
+        defer { stay() }
         running = Task {
             var some = false
             while let j = jobs.first(where: { $0.state == .waits }), !Task.isCancelled {
@@ -54,6 +102,7 @@ import VisionKit
                     j.sent = j.size
                     j.state = .done
                     tidy(j)
+                    remember()
                     some = true
                     model?.changed()
                 } catch {
@@ -64,6 +113,7 @@ import VisionKit
                 }
             }
             running = nil
+            stayed(open.isEmpty)
             app.isIdleTimerDisabled = false
             app.endBackgroundTask(more)
             if some, open.isEmpty { let n = jobs.count; model?.toast(n == 1 ? "“\(Say.brief(jobs[0].source.name))” is in your attic" : "\(n) files are in your attic"); try? await Task.sleep(for: .seconds(2)); if open.isEmpty { jobs = [] } }

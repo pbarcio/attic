@@ -6,6 +6,10 @@
 	<string>group.$(BUNDLE_ID)</string>
 	<key>SharedKeychain</key>
 	<string>$(AppIdentifierPrefix)$(BUNDLE_ID).shared</string>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>$(BUNDLE_ID).upload.*</string>
+	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>

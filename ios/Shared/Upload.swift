@@ -35,6 +35,9 @@ extension Server {
                 }
             }
             report(at)
+            #if DEBUG
+            if UserDefaults.standard.bool(forKey: "slow") { try await Task.sleep(for: .seconds(4)) }
+            #endif
         }
         let done: OnePath = try await patient { try await send("POST", "/api/uploads/\(u.id)/done", Nothing()) }
         return done.path
