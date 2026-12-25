@@ -413,4 +413,29 @@ import XCTest
         XCTAssertTrue(before.contains { $0["size"] as? Int == was }, "The one before is gone: \(before)")
     }
     private func size(_ folder: String, _ name: String) -> Int { (api("GET", "/api/files?space=mine&path=\(folder)")["items"] as? [[String: Any]] ?? []).first { $0["name"] as? String == name }?["size"] as? Int ?? 0 }
+    /// Signed in twice: each one has its own place in Files.
+    func testBoth() {
+        testSignIn()
+        app.terminate()
+        start(["-both", "YES", "-tab", "more"])
+        sleep(3)
+        shot("b-more")
+        let f = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
+        f.terminate()
+        f.launch()
+        let browse = f.tabBars.buttons["Browse"].firstMatch
+        if browse.waitForExistence(timeout: 6) { browse.tap(); sleep(1); browse.tap(); sleep(1); browse.tap() }
+        sleep(3)
+        shot("b-files")
+        let all = f.cells.matching(NSPredicate(format: "identifier == 'DOC.sidebar.item.Attic'"))
+        XCTAssertEqual(all.count, 2)
+        for i in 0..<2 {
+            all.element(boundBy: i).tap()
+            wait(f.staticTexts["My files"].firstMatch, 15)
+            shot("b-in-\(i)")
+            browse.tap()
+            sleep(1)
+            if !all.firstMatch.exists { browse.tap(); sleep(1) }
+        }
+    }
 }

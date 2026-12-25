@@ -22,7 +22,7 @@ enum Debugging {
             MainActor.assumeIsolated { for old in Remotes.shared.list { Remotes.shared.remove(old) }; do { try RemoteKey.make(new.id); Remotes.shared.set(new); try RemoteKey.line(new.id).write(toFile: "/tmp/attic-line.txt", atomically: true, encoding: .utf8) } catch { print("debugging: \(error)") } }
         }
         guard let s = d.string(forKey: "server").flatMap(URL.init), let key = d.string(forKey: "key") else { return }
-        for a in Accounts.all { Accounts.remove(a) }
+        for a in Accounts.all where a.id == "debug" || !d.bool(forKey: "both") { Accounts.remove(a) }
         do { try Accounts.add(Account(id: "debug", address: s, person: "Sam Example"), key: key) } catch { print("debugging: \(error)") }
     }
 }
