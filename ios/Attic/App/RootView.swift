@@ -70,7 +70,7 @@ struct EmptyNote: View {
     var again: (() -> Void)?
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: symbol).font(.system(size: 34, weight: .medium)).foregroundStyle(Color.accentText).frame(width: 76, height: 76).background(Circle().fill(Color.accentColor.opacity(0.12)))
+            Image(systemName: symbol).font(.system(size: 34, weight: .medium)).foregroundStyle(Color.accentText).frame(width: 76, height: 76).background(Circle().fill(Color.accent.opacity(0.12)))
             Text(title).font(.jakarta(19, .heavy)).foregroundStyle(Color.strong)
             if !text.isEmpty { Text(text).font(.jakarta(14.5)).foregroundStyle(Color.muted) }
             if let again { Button("Try again", action: again).buttonStyle(GlassPill(large: false)).padding(.top, 6) }

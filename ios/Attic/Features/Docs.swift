@@ -122,6 +122,9 @@ extension AppModel {
     }
 }
 
+/// Without the bar iOS puts over the keyboard: the editor has one of its own there.
+private final class Quiet: WKWebView { override var inputAccessoryView: UIView? { nil } }
+
 struct Web: UIViewRepresentable {
     let server: Server, to: String
     @Binding var loading: Bool
@@ -134,7 +137,7 @@ struct Web: UIViewRepresentable {
         let c = WKWebViewConfiguration()
         c.websiteDataStore = .nonPersistent() // its session is gone with it
         c.allowsInlineMediaPlayback = true
-        let v = WKWebView(frame: .zero, configuration: c)
+        let v = Quiet(frame: .zero, configuration: c)
         v.isOpaque = false
         v.backgroundColor = UIColor(named: "Canvas")
         v.scrollView.backgroundColor = UIColor(named: "Canvas")

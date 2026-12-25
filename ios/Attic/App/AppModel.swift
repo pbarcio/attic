@@ -36,6 +36,9 @@ enum TabName: String, Hashable { case home, files, docs, servers, more }
         use(Accounts.current)
         uploads.model = self
         kept.model = self
+        #if DEBUG
+        Task { Debugging.go(self) }
+        #endif
     }
 
     func use(_ a: Account?) {

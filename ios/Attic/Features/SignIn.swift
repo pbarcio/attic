@@ -91,8 +91,8 @@ struct SignInView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if let said = wrong ?? model.ended { Label(said, systemImage: "exclamationmark.triangle").font(.jakarta(14, .medium)).foregroundStyle(Color.bad).fixedSize(horizontal: false, vertical: true) }
                     Text("Server address").font(.jakarta(14, .bold)).foregroundStyle(Color.strong)
-                    TextField("attic.example.com", text: $typed).font(.jakarta(16)).textContentType(.URL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.go).focused($focus).onSubmit(connect)
-                        .padding(.horizontal, 15).frame(minHeight: 50).background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.panel)).overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(focus ? Color.accentColor : .line, lineWidth: focus ? 2 : 1))
+                    TextField("attic.example.com", text: $typed).font(.jakarta(16)).textContentType(.URL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.go).focused($focus).onSubmit(connect).multilineTextAlignment(.leading)
+                        .padding(.horizontal, 15).frame(minHeight: 50).background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.panel)).overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(focus ? Color.accent : .line, lineWidth: focus ? 2 : 1))
                     Button(action: connect) { ZStack { Text("Connect").opacity(busy ? 0 : 1); if busy { ProgressView().tint(.white) } }.frame(maxWidth: .infinity) }.buttonStyle(PrimaryPill()).disabled(busy || typed.isEmpty)
                     Button { scanning = true } label: { Label("Scan the picture instead", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity) }.buttonStyle(GlassPill())
                     Text("The picture is on the website of your Attic: Account, “Connect a phone”.").font(.jakarta(13)).foregroundStyle(Color.dim).multilineTextAlignment(.center).frame(maxWidth: .infinity)
@@ -101,7 +101,7 @@ struct SignInView: View {
             .multilineTextAlignment(.center).padding(.horizontal, 28).padding(.bottom, 40).frame(maxWidth: 460).frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(LinearGradient(colors: [Color.accentColor.opacity(0.14), .canvas], startPoint: .top, endPoint: .center).background(Color.canvas).ignoresSafeArea())
+        .background(LinearGradient(colors: [Color.accent.opacity(0.14), .canvas], startPoint: .top, endPoint: .center).background(Color.canvas).ignoresSafeArea())
         .sheet(isPresented: $scanning) {
             ScanView { c in scanning = false; model.pairing = c }
         }

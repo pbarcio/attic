@@ -74,7 +74,7 @@ struct ShareView: View {
             if let wrong { Text(wrong).foregroundStyle(Color.bad).listRowBackground(Color.panel) }
             Button { make() } label: { Label(busy ? "One moment …" : "Create link", systemImage: "link").frame(maxWidth: .infinity) }.buttonStyle(PrimaryPill()).disabled(busy || (locked && password.isEmpty) || (asks && title.isEmpty)).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
         }
-        .font(.jakarta(15)).tint(Color.accentColor)
+        .font(.jakarta(15)).tint(Color.accent)
     }
     private func made(_ link: String) -> some View {
         ScrollView {
@@ -127,7 +127,7 @@ struct SharesView: View {
             if let list, !list.isEmpty {
                 ForEach(list) { l in
                     HStack(spacing: 13) {
-                        Image(systemName: l.symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(l.off || l.over ? Color.dim : Color.accentText).frame(width: 40, height: 40).background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill((l.off || l.over ? Color.dim : .accentColor).opacity(0.12)))
+                        Image(systemName: l.symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(l.off || l.over ? Color.dim : Color.accentText).frame(width: 40, height: 40).background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill((l.off || l.over ? Color.dim : .accent).opacity(0.12)))
                         VStack(alignment: .leading, spacing: 2) { Text(l.title).font(.jakarta(15, .semibold)).foregroundStyle(Color.strong).lineLimit(2); Text(l.facts).font(.jakarta(12.5)).foregroundStyle(l.over ? Color.warn : Color.muted).lineLimit(2) }
                         Spacer(minLength: 0)
                         Menu { menu(l) } label: { Image(systemName: "ellipsis").foregroundStyle(Color.muted).frame(width: 36, height: 40).contentShape(Rectangle()) }.accessibilityLabel("What to do with \(l.title)")

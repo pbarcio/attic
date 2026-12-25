@@ -28,7 +28,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 26) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 9) {
-                        AddMenu(to: .mine) { Label("Upload", systemImage: "square.and.arrow.up").font(.jakarta(14, .bold)).foregroundStyle(Color.accentText).padding(.horizontal, 15).padding(.vertical, 10).background(Capsule().fill(Color.accentColor.opacity(0.12))).overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.4))) }
+                        AddMenu(to: .mine) { Label("Upload", systemImage: "square.and.arrow.up").font(.jakarta(14, .bold)).foregroundStyle(Color.accentText).padding(.horizontal, 15).padding(.vertical, 10).background(Capsule().fill(Color.accent.opacity(0.12))).overlay(Capsule().strokeBorder(Color.accent.opacity(0.4))) }
                         Button { model.newPage() } label: { Label("New page", systemImage: "square.and.pencil") }.buttonStyle(ChipStyle())
                         Button { model.go(.shares) } label: { Label("Shares", systemImage: "link") }.buttonStyle(ChipStyle())
                         Button { model.go(.kept) } label: { Label("On this device", systemImage: "arrow.down.circle") }.buttonStyle(ChipStyle())

@@ -50,7 +50,7 @@ struct SettingsView: View {
                 Section { Button("Sign out of \(a.host)", role: .destructive) { out = true } } footer: { Text("Attic \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))").font(.jakarta(12.5)) }.listRowBackground(Color.panel)
             }
         }
-        .font(.jakarta(15)).tint(Color.accentColor).canvas().navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
+        .font(.jakarta(15)).tint(Color.accent).canvas().navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Sign out?", isPresented: $out, titleVisibility: .visible) { Button("Sign out", role: .destructive) { if let a = model.account { Task { await model.signOut(a) } } } } message: { Text("What is kept on this device goes away here. In Attic it stays.") }
     }
 }

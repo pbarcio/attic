@@ -17,6 +17,7 @@ import SwiftUI
                 .onChange(of: phase) { _, now in
                     lock.went(now)
                     if now == .active { model.back() }
+                    if now == .background { Remotes.shared.shutAll() } // it is asked for again
                 }
         }
     }

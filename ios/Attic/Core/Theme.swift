@@ -13,6 +13,7 @@ extension Color {
     static let soft = Color("Soft")             // --soft-text
     static let muted = Color("Muted")           // --muted
     static let dim = Color("Dim")               // --dim
+    static let accent = Color("AccentColor")     // --accent
     static let accentText = Color("AccentText") // --accent-text
     static let accent2 = Color("Accent2")       // --accent-2
     static let inkTone = Color("InkTone")       // rgba(var(--ink), a)
@@ -23,7 +24,7 @@ extension Color {
 
 extension ShapeStyle where Self == LinearGradient {
     /// linear-gradient(90deg, var(--accent), var(--accent-2))
-    static var brand: LinearGradient { LinearGradient(colors: [.accentColor, .accent2], startPoint: .leading, endPoint: .trailing) }
+    static var brand: LinearGradient { LinearGradient(colors: [.accent, .accent2], startPoint: .leading, endPoint: .trailing) }
 }
 
 extension Font {
@@ -101,8 +102,8 @@ struct ChipStyle: ButtonStyle {
             .font(.jakarta(13.5, .semibold))
             .foregroundStyle(on ? Color.accentText : Color.muted)
             .padding(.horizontal, 14).padding(.vertical, 7)
-            .background(Capsule().fill(on ? Color.accentColor.opacity(0.12) : Color.panel))
-            .overlay(Capsule().strokeBorder(on ? Color.accentColor.opacity(0.35) : Color.line, lineWidth: 1))
+            .background(Capsule().fill(on ? Color.accent.opacity(0.12) : Color.panel))
+            .overlay(Capsule().strokeBorder(on ? Color.accent.opacity(0.35) : Color.line, lineWidth: 1))
             .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }

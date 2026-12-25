@@ -120,7 +120,7 @@ struct Listing: View {
                         .listRowBackground(Color.panel).listRowSeparatorTint(Color.line).listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 8))
                         .alignmentGuide(.listRowSeparatorLeading) { _ in 53 }
                         .contextMenu { ItemMenu(item: i) { action = $0 } }
-                        .swipeActions(edge: .trailing) { Button("Throw away", systemImage: "trash", role: .destructive) { model.trash([i]) }; Button("Link", systemImage: "link") { model.sharing = ShareDraft(items: [i]) }.tint(Color.accentColor) }
+                        .swipeActions(edge: .trailing) { Button("Throw away", systemImage: "trash", role: .destructive) { model.trash([i]) }; Button("Link", systemImage: "link") { model.sharing = ShareDraft(items: [i]) }.tint(Color.accent) }
                     }
                 }
                 .listStyle(.insetGrouped)
