@@ -76,6 +76,7 @@ SwiftUI, iOS 17 and later. `xcodegen generate` makes the Xcode project. Who buil
 
 ## The list for the next build of the app
 - [x] Trash: "Empty the trash", and "Delete for good" for one thing. Who does it shows it with Face ID or the code: a key in the Secure Enclave signs a question of the server (`appProve` in `phone.go`, `Presence.swift`). A phone that was signed in before goes through the website once. Not tried on a real device yet; the simulator can't tie a key to Face ID
+- [x] A page as a PDF, with numbers on its sheets, and as a Word file, both into the share sheet (`Paper` in `Docs.swift`). iOS leaves the links out of such a PDF
 
 ## The editor as a professional tool (asked for on 2026-12-25: "I want them all")
 Rule for all of it: a page stays plain Markdown that other programs can read. No text colors, no columns, no databases.

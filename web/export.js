@@ -32,7 +32,7 @@ export async function exportPage(from) {
     return [
       (!inApp || app) && h('div.export-kind', choice([['pdf', 'PDF or paper', 'print'], ['word', 'Word', 'page']], 'kind', hint)),
       h('div.opt', h('div', h('b', 'Paper')), choice([['letter', 'Letter'], ['a4', 'A4']], 'paper')), h('div.opt', h('div', h('b', 'Size of the text')), choice(SIZES, 'size')),
-      sw('date', 'With the date', 'Below the title: when it was last changed'), sw('contents', 'Contents at the beginning', 'A list of the headings, to press on'), sw('cut', 'Large headings begin a new page', 'Each chapter has its own'),
+      sw('date', 'With the date', 'Below the title: when it was last changed'), sw('contents', 'Contents at the beginning', IPHONE ? 'A list of the headings' : 'A list of the headings, to press on'), sw('cut', 'Large headings begin a new page', 'Each chapter has its own'),
       from.below > 0 && sw('below', 'With the pages below it', `${many(from.below, 'page')}, each on a new sheet`), told,
       h('div.modal-actions', h('button.btn.ghost', { onclick: () => close() }, 'Cancel'), go)];
   });
