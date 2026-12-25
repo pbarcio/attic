@@ -1,5 +1,5 @@
 // The documents: the tree of pages, one page with its editor, saving, history.
-import { h, icon, get, post, put, size, when, exact, many, menu, ask, sure, dialog, toast, act, oops, empty, spinner, brief, touch, save as download, rawUrl, thumbUrl, hasPicture, remember, where, Trouble } from './lib.js';
+import { h, icon, get, post, put, size, when, exact, many, menu, popup, ask, sure, dialog, toast, act, oops, empty, spinner, brief, touch, save as download, rawUrl, thumbUrl, hasPicture, remember, where, Trouble } from './lib.js';
 import { me, to, go, show } from './app.js';
 import { SPACES, open as openFile } from './files.js';
 import { shareDialog } from './shares.js';
@@ -42,7 +42,7 @@ const picture = (n) => (n.icon ? h('span.emo', n.icon) : icon(n.page ? 'page' : 
 let dragged = null;
 function row(n, depth) {
   const has = n.kids.length > 0, on = opened.has(n.id), el = h('div.leaf', { class: n.id === here ? 'on' : '', style: { '--in': depth }, draggable: !touch },
-    has ? h('button.fold', { 'aria-label': on ? 'Fold' : 'Unfold', 'aria-expanded': String(on), class: on ? 'open' : '', onclick: () => { flip(n.id, !on); drawTree(); } }, icon('chev')) : h('i'), h('a', { href: link(n), draggable: false }, picture(n), h('span', n.title)),
+    has ? h('button.fold', { 'aria-label': on ? 'Fold' : 'Unfold', 'aria-expanded': String(on), class: on ? 'open' : '', onclick: () => { flip(n.id, !on); drawTree(); } }, icon('chev')) : h('i'), h('a', { href: link(n), draggable: false, title: n.title }, picture(n), h('span', n.title)),
     h('button.icon-btn', { 'aria-label': `New page below ${n.title}`, title: 'New page', onclick: act(() => create(n.space, n.key)) }, icon('plus')), h('button.icon-btn', { 'aria-label': `What to do with ${n.title}`, onclick: (e) => nodeMenu(e.currentTarget, n) }, icon('more')));
   if (!touch) drag(el, n);
   return [el, on && n.kids.map((k) => row(k, depth + 1))];
@@ -168,7 +168,21 @@ function take(n) {
 function framed(...content) {
   box = h('nav.leaves', { 'aria-label': 'Pages' });
   drawTree();
-  return h('div.docs', box, h('div.docs-main', content));
+  const el = h('div.docs', box, h('div.docs-main', content));
+  el.append(edge((w) => { if (w) el.style.setProperty('--tree', `${w}px`); else el.style.removeProperty('--tree'); }));
+  return el;
+}
+/** The line between the list and the page. It is moved with the mouse or the arrow keys; two clicks put it back. */
+function edge(set) {
+  const fit = (w) => Math.round(Math.max(220, Math.min(w, 620, innerWidth * 0.4))), keep = (w) => { set(w && fit(w)); remember('list', w ? fit(w) : ''); }, was = Number(remember('list'));
+  if (was) set(fit(was));
+  let from = null;
+  const el = h('div.edge', { role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'Width of the list', tabindex: '0', title: 'Drag to change the width',
+    onpointerdown: (e) => { if (e.button) return; e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('on'); from = { x: e.clientX, w: box.offsetWidth }; },
+    onpointermove: (e) => { if (from) set(fit(from.w + e.clientX - from.x)); },
+    onpointerup: (e) => { if (from && e.clientX !== from.x) keep(from.w + e.clientX - from.x); }, onlostpointercapture: () => { from = null; el.classList.remove('on'); },
+    ondblclick: () => keep(0), onkeydown: (e) => { const by = { ArrowLeft: -20, ArrowRight: 20 }[e.key]; if (by) { e.preventDefault(); keep(box.offsetWidth + by); } } });
+  return el;
 }
 /** The overview, or one collection. */
 export async function overview([space, ...rest]) {
@@ -301,7 +315,12 @@ export async function page([space, ...rest]) {
   const p = { space, path, rev: mine ? old.base : d.rev, saved: d.text, time: d.time, page: read(mine ?? d.text), badge: h('span.badge.ok'), note: h('div'), dirty: false };
   if (old && !mine) forget(p);
   now = p;
-  const toc = h('nav.toc', { 'aria-label': 'On this page' }), outline = (doc) => { const list = headings(doc), low = Math.min(...list.map((x) => x.level)); toc.replaceChildren(...(list.length > 2 ? [h('b', 'On this page'), ...list.map((x, i) => h('button', { style: { '--in': x.level - low }, onclick: () => { const el = p.editor.view.nodeDOM(headings(p.editor.doc())[i]?.pos); el?.scrollIntoView({ block: 'start', behavior: 'smooth' }); } }, x.text))] : [])); };
+  const toc = h('nav.toc', { 'aria-label': 'On this page' }), outline = (doc) => { const list = headings(doc), low = Math.min(...list.map((x) => x.level));
+    toc.replaceChildren(...(list.length > 2 ? [h('b', 'On this page'), ...list.map((x, i) => h('button', { style: { '--in': x.level - low }, onclick: () => { const el = p.editor.view.nodeDOM(headings(p.editor.doc())[i]?.pos); el?.scrollIntoView({ block: 'start', behavior: 'smooth' }); } }, x.text))] : [])); contents.hidden = list.length < 3;
+  };
+  // the same list as a small window, where there is no room for it beside the page
+  const contents = h('button.icon-btn.contents-btn.only-wide', { 'aria-label': 'On this page', title: 'On this page', hidden: true, onclick: () => listed(contents) }, icon('list'));
+  const listed = (at) => { const el = h('div.menu.contents', { popover: 'auto' }, [...toc.querySelectorAll('button')].map((b) => h('button', { style: { '--in': b.style.getPropertyValue('--in') }, onclick: () => { el.hidePopover(); b.click(); } }, b.textContent))); popup(at, el); };
   let soon = 0;
   p.editor = edit({
     doc: p.page.doc, ...surroundings(space, path), follow: (href, e) => follow(space, p.path, href, e),
@@ -340,18 +359,20 @@ export async function page([space, ...rest]) {
   const node = () => nodes?.get(`${space}/${stem(p.path)}`) || { id: here, space, key: stem(p.path), path: p.path, page: true, title: last(stem(p.path)), kids: [] };
   const trail = () => { const parts = up(p.path).split('/').filter(Boolean), docs = parts[0] === TOP; return [h('a', { href: docs ? to('docs') : to('files', space) }, docs ? 'Documents' : SPACES[space]), ...parts.slice(docs ? 1 : 0).flatMap((x, i) => { const k = parts.slice(0, i + (docs ? 2 : 1)).join('/'), n = nodes?.get(`${space}/${k}`); return [icon('chev'), h('a', { href: docs ? (n ? link(n) : to('docs', space, k)) : to('files', space, k) }, x)]; })]; };
   const crumbs = h('div.crumbs', trail()), side = h('aside.past', { hidden: true });
-  const more = (e) => menu(e.currentTarget, [
+  const article = h('article', { class: remember('wide') ? 'wide' : '' }, h('div.doc-head', pic, name), p.editor.el, h('div.doc-rest', { onclick: () => p.editor.focus(true, true) }), d.from.length > 0 && h('div.from', h('b', 'Linked from'), d.from.map((x) => h('a', { href: to('page', x.space, x.path) }, icon('page'), last(stem(x.path))))));
+  const more = ({ currentTarget: at }) => menu(at, [
+    ...(toc.firstChild && !toc.offsetWidth && !contents.offsetWidth ? [['list', 'On this page', () => listed(at)]] : []),
     ['star', d.star ? 'No longer a favorite' : 'Favorite', async () => { await post('/api/favorites', { space, path: p.path, on: !d.star }); d.star = !d.star; }], ['history', 'History', () => past(p, side)], null,
     ['plus', 'New page below', () => create(space, stem(p.path))], ['move', 'Move', () => moveTo(node())], ['copy', 'Duplicate', () => duplicate(node())], null,
-    ['print', 'Print, or save as PDF', async () => { await flush(); print(); }], ['down', 'Download', async () => { await flush(); take(node()); }], ['code', 'Edit as Markdown', () => source(p)], ['folder', 'Show in Files', () => go('files', space, up(p.path))], null,
+    ['print', 'Print, or save as PDF', async () => { await flush(); print(); }], ['down', 'Download', async () => { await flush(); take(node()); }], ['code', 'Edit as Markdown', () => source(p)], article.offsetWidth > 960 && ['wide', article.classList.contains('wide') ? 'Text as wide as is easy to read' : 'Text over the full width', () => { remember('wide', article.classList.toggle('wide') ? '1' : ''); grow(); }], ['folder', 'Show in Files', () => go('files', space, up(p.path))], null,
     ['trash', 'Move to trash', () => trash(node()), true]]);
   p.stop = watch(p);
   status(p, 'saved');
   if (mine) { p.dirty = true; status(p, 'waiting'); store(p).catch(oops); }
   outline(p.page.doc);
   setTimeout(() => { grow(); if (fresh === path) { fresh = ''; if (/^Untitled( \(\d+\))?$/.test(title)) { name.focus(); name.select(); } else p.editor.focus(true); } });
-  return framed(h('div.doc-bar', crumbs, h('div.btns', p.badge, h('button.btn.ghost.small.only-wide', { onclick: act(() => past(p, side)) }, icon('history'), 'History'), h('button.btn.primary.small', { onclick: act(async () => { await flush(); await share(node()); }) }, icon('link'), 'Share'), h('button.icon-btn', { 'aria-label': 'More', onclick: more }, icon('more')))), p.note,
-    h('div.doc-cols', h('article', h('div.doc-head', pic, name), p.editor.el, h('div.doc-rest', { onclick: () => p.editor.focus(true, true) }), d.from.length > 0 && h('div.from', h('b', 'Linked from'), d.from.map((x) => h('a', { href: to('page', x.space, x.path) }, icon('page'), last(stem(x.path)))))), toc, side));
+  return framed(h('div.doc-bar', crumbs, h('div.btns', p.badge, contents, h('button.btn.ghost.small.only-wide', { onclick: act(() => past(p, side)) }, icon('history'), 'History'), h('button.btn.primary.small', { onclick: act(async () => { await flush(); await share(node()); }) }, icon('link'), 'Share'), h('button.icon-btn', { 'aria-label': 'More', onclick: more }, icon('more')))), p.note,
+    h('div.doc-cols', article, toc, side));
 }
 /** Saves when somebody goes away, and looks for changes when they come back. */
 function watch(p) {

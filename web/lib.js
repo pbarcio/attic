@@ -44,6 +44,7 @@ const ICONS = {
   marker: ['m9 14.500-3.500 3.500v1.500h4l1.500-1.500M9 14.500l8.500-10 3 2.500-8.500 10zM13.500 19.500h6.500'], list2: ['M9.500 6.500h10.500M9.500 12h10.500M9.500 17.500h10.500', c(5, 6.500, 1), c(5, 12, 1), c(5, 17.500, 1)], numbers: ['M10 6.500h10M10 12h10M10 17.500h10M4 5l1.500-.8v4.300M3.800 12h2.500l-2.500 3.300h2.700M4 17.300h2.300l-1.300 1.200c1.600 0 1.600 2.200-.2 2.200-.5 0-.9-.2-1.100-.5'],
   checks: ['M4 5h5v5H4zM4 14.500h5v5H4zM12.500 7.500H20M12.500 17H20M5 7.300l1.200 1.200 2-2.300'], quote: ['M5 6v12M9.500 7.500H20M9.500 12H20M9.500 16.500h6.500'], idea: ['M9.500 17.500h5M10.500 20.500h3M12 3.500a6 6 0 0 0-3.600 10.800c.7.600 1.100 1.300 1.100 2.200v1h5v-1c0-.9.4-1.600 1.100-2.200A6 6 0 0 0 12 3.500Z'], rule: ['M4 12h16M7 7h10M7 17h10'],
   sum: ['M17.500 7V4.500h-11L12.500 12l-6 7.500h11V17'], graph: ['M9.500 4h5v4.500h-5zM4 15.500h5V20H4zM15 15.500h5V20h-5zM12 8.500V12M6.500 15.500V12h11v3.500'], undo: ['M4.500 9.500h9a5 5 0 0 1 0 10H9M8 5.500l-4 4 4 4'], redo: ['M19.500 9.500h-9a5 5 0 0 0 0 10H15M16 5.500l4 4-4 4'], inward: ['M4 5h16M11 10h9M11 14.500h9M4 19.500h16M4 9.500l3.500 2.700L4 15'], outward: ['M4 5h16M11 10h9M11 14.500h9M4 19.500h16M7.500 9.500 4 12.200 7.500 15'],
+  wide: ['M3.500 5v14M20.500 5v14M7 12h10M9.500 9.500 7 12l2.500 2.500M14.500 9.500 17 12l-2.500 2.500'], expand: ['M14 4.500h5.500V10M10 19.500H4.500V14M19.500 4.500l-6 6M4.500 19.500l6-6'],
   text: ['M5 6.500V5h14v1.500M12 5v14M9.500 19h5'], pages: ['M7.500 6.500V4a1 1 0 0 1 1-1h6l4.500 4.500v9a1 1 0 0 1-1 1h-2.500M14 3v5h5M5.500 7h6l4 4v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z'], history: ['M4 12a8 8 0 1 0 2.500-5.800L4 8.500M4 4v4.500h4.500M12 8v4.300l3 1.700'], print: ['M7 8.500V4h10v4.500M7 16.500H4.500v-8h15v8H17M7 13.500h10V20H7z'],
   light: ['M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4', c(12, 12, 4)], dark: ['M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z'], auto: ['M12 4v16M12 7l5 2M12 11l7 1.5M12 15l6 1', c(12, 12, 8)],
 };
@@ -173,8 +174,12 @@ export function ask(title, { label, value = '', yes = 'Save', select } = {}) {
 
 /** A small menu at a button (or where the mouse is). items: [picture, text, what to do, danger] or null for a line. */
 export function menu(at, items) {
-  document.querySelector('.menu')?.remove();
   const el = h('div.menu', { role: 'menu', popover: 'auto' }, items.filter((i) => i !== false).map((i) => (i ? h('button', { role: 'menuitem', class: i[3] ? 'danger' : '', onclick: () => { el.hidePopover(); act(i[2])(); } }, icon(i[0]), i[1]) : h('hr'))));
+  popup(at, el);
+}
+/** Puts a small window at a button, or where the mouse is. It goes away with the next press beside it. */
+export function popup(at, el) {
+  document.querySelector('.menu')?.remove();
   el.addEventListener('toggle', (e) => { if (e.newState === 'closed') el.remove(); });
   document.body.append(el);
   el.showPopover();

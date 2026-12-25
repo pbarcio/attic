@@ -164,7 +164,7 @@ function views(env) {
         pic.hidden = !key;
         clearTimeout(wait);
         if (key) wait = setTimeout(async () => {
-          try { const d = await diagram(now.textContent, dark()); if (was === key) { pic.replaceChildren(h('img', { src: d.url, alt: 'Diagram', width: Math.round(d.width) || null, height: null })); dom.classList.remove('wrong'); } } catch (e) { if (was === key) { pic.replaceChildren(h('p', icon('warn'), e.message.split('\n').slice(0, 3).join(' '))); dom.classList.add('wrong'); } }
+          try { const d = await diagram(now.textContent, dark()); if (was === key) { pic.replaceChildren(h('img', { src: d.url, alt: 'Diagram', width: Math.round(d.width) || null, height: null }), h('button.icon-btn', { type: 'button', 'aria-label': 'Show the diagram large', title: 'Show it large', onclick: (e) => { e.stopPropagation(); large(d.url); } }, icon('expand'))); dom.classList.remove('wrong'); } } catch (e) { if (was === key) { pic.replaceChildren(h('p', icon('warn'), e.message.split('\n').slice(0, 3).join(' '))); dom.classList.add('wrong'); } }
         }, pic.firstChild ? 500 : 0);
       };
       pic.addEventListener('click', () => { const img = pic.querySelector('img'); if (env.write) view.dispatch(view.state.tr.setSelection(P.TextSelection.near(view.state.doc.resolve(pos() + 1)))); else if (img) large(img.src); });

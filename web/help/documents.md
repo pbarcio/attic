@@ -23,6 +23,10 @@ Everything is saved while you write. Without a connection a draft stays in the b
 
 On a Mac it is <kbd>⌘</kbd> instead of <kbd>Ctrl</kbd>.
 
+## Room on the screen
+
+The line between the list and the page can be dragged; two clicks on it put it back. Diagrams, tables and code take all the room there is, and the button at the corner of a diagram shows it as large as the window. “Text over the full width” in the menu of a page lets the text do the same.
+
 ## When two people write
 
 Attic isn’t made for typing on the same page at the same moment. If somebody has changed the page while you were writing, Attic says so and keeps both: you choose whose goes on.
