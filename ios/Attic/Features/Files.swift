@@ -283,7 +283,7 @@ struct TrashView: View {
                 Section {
                     ForEach(list) { g in
                         HStack(spacing: 4) {
-                            ItemRow(item: Item(space: g.space, path: g.path, name: g.name, folder: g.folder, size: g.size), said: "\(Say.size(g.size)) · \(Say.many(max(0, Int((Double(g.until) - Date.now.timeIntervalSince1970) / 86400) + 1), "day")) left\(g.space == "shared" ? " · \(g.by)" : "")", far: true)
+                            ItemRow(item: Item(space: g.space, path: g.path, name: g.name, folder: g.folder, size: g.size), said: "\(Say.size(g.size)) · \(Say.many(max(0, Int((Double(g.until) - Date.now.timeIntervalSince1970) / 86400) + 1), "day")) left\(g.space == "shared" && !g.by.isEmpty ? " · \(g.by)" : "")", far: true)
                             Button("Bring back") { model.act { try await model.server!.tell("POST", "/api/trash/restore", IDs(ids: [g.id])); model.changed(); model.toast("“\(Say.brief(g.name))” is back") } }.buttonStyle(GlassPill(large: false))
                         }.listRowBackground(Color.panel).listRowSeparatorTint(Color.line)
                     }

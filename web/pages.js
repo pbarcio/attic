@@ -43,7 +43,7 @@ export async function trash() {
     refreshMe(); await show();
   };
   return [h('div.head', h('div', h('h1', 'Trash'), h('p', items.length ? `${size(items.reduce((n, i) => n + i.size, 0))}. Everything is deleted for good after 30 days.` : '')), items.length > 0 && h('button.btn.ghost', { onclick: act(() => drop(items, true)) }, icon('trash'), 'Empty the trash')),
-    items.length ? h('div.panel', items.map((i) => h('div.r.gone', h('div.n', tile(i), h('div', h('span.name', { title: i.name }, i.name), h('small', `${placeName(i)} · ${size(i.size)}`))), h('span', { title: placeName(i) }, `${placeName(i)}${i.space === 'shared' ? ` · ${i.by}` : ''}`), h('span', size(i.size)), h('span', { title: `Thrown away ${exact(i.at)}` }, `${many(Math.max(0, Math.ceil((i.until - now) / 86400)), 'day')} left`),
+    items.length ? h('div.panel', items.map((i) => h('div.r.gone', h('div.n', tile(i), h('div', h('span.name', { title: i.name }, i.name), h('small', `${placeName(i)} · ${size(i.size)}`))), h('span', { title: placeName(i) }, `${placeName(i)}${i.space === 'shared' && i.by ? ` · ${i.by}` : ''}`), h('span', size(i.size)), h('span', { title: `Thrown away ${exact(i.at)}` }, `${many(Math.max(0, Math.ceil((i.until - now) / 86400)), 'day')} left`),
       h('button.icon-btn', { 'aria-label': `What to do with ${i.name}`, onclick: (e) => menu(e.currentTarget, [['back', 'Bring it back', () => back([i])], ['trash', 'Delete for good', () => drop([i]), true]]) }, icon('more')))))
       : empty('trash', 'The trash is empty', 'What you delete stays here for 30 days.')].filter(Boolean);
 }
