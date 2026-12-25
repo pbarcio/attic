@@ -79,6 +79,9 @@ func (c *call) trash() error {
 		if err != nil {
 			return err
 		}
+		if err := c.loose(s.Key, p); err != nil {
+			return err
+		}
 		id, err := c.throwAway(s, p)
 		if err != nil {
 			return err

@@ -1,11 +1,13 @@
 // Uploads: a queue that sends files in pieces, goes on after a break, and asks when a name is taken.
-import { h, icon, get, post, del, size, dialog, many, when, brief, Trouble } from './lib.js';
+import { h, icon, get, post, del, size, dialog, many, when, brief, oops, Trouble } from './lib.js';
 
 const queue = []; // { file, space, dir, folder, at, state: wait | run | done | bad | skipped, id, text }; what the server does by itself has a job
 const AT_ONCE = 3;
 let panel = null, always = '', asking = Promise.resolve(), drawing = 0;
 
 let picking = null;
+/** Asks for files and gives them back, without sending them. */
+export const pickFiles = (more) => new Promise((ok) => { const input = h('input.picker', { type: 'file', tabIndex: -1, ...more }), end = (list) => { ok(list); input.remove(); }; input.addEventListener('change', () => end([...input.files])); input.addEventListener('cancel', () => end([])); document.body.append(input); input.click(); });
 /** Asks for files. The field has to be part of the page: Safari on the iPhone throws away one that isn't, and with it the answer. */
 export function chooseFiles(to, folder) {
   picking?.remove();
@@ -71,7 +73,11 @@ function next() {
     if (!u) break;
     u.state = 'run';
     run(u).then((ok) => { u.state = ok === 'skipped' ? ok : 'done'; u.path = ok?.path; }, (e) => { if (u.state !== 'skipped') { u.state = 'bad'; u.text = e.message; if (!(e instanceof Trouble)) console.error(e); } })
-      .finally(() => { draw(); next(); });
+      .finally(() => {
+        const mine = u.to.arrived && queue.filter((x) => x.to === u.to); // all that belong together: then something is done with them
+        if (mine && mine.every((x) => x.state === 'done' || x.state === 'skipped')) { const { arrived: then } = u.to, paths = mine.map((x) => x.path).filter(Boolean); u.to.arrived = null; if (paths.length) then(paths).catch(oops); }
+        draw(); next();
+      });
   }
   if (!queue.some((u) => u.state === 'run' || u.state === 'wait')) { always = ''; dispatchEvent(new Event('attic:changed')); dispatchEvent(new Event('attic:files')); }
 }
@@ -197,7 +203,8 @@ function paint() {
   }
   panel.el.classList.toggle('getting', !queue.length);
   if (!queue.length) { panel.title.textContent = 'Getting your files ready…'; panel.sub.textContent = 'Large photos and videos take a moment'; panel.list.replaceChildren(); return; }
-  const live = queue.filter((u) => u.state !== 'skipped'), open = live.filter((u) => u.state === 'run' || u.state === 'wait'), bad = live.filter((u) => u.state === 'bad');
+  const all1 = queue.filter((u) => u.state !== 'skipped'), jobs = all1.filter((u) => u.job), live = jobs.length && all1.every((u) => u.job || u.state === 'done') ? jobs : all1; // once everything is here, it is about what the server does with it
+  const open = live.filter((u) => u.state === 'run' || u.state === 'wait'), bad = live.filter((u) => u.state === 'bad');
   const all = live.reduce((n, u) => n + u.file.size, 0), at = live.reduce((n, u) => n + (u.state === 'done' ? u.file.size : u.at), 0);
   const running = queue.filter((u) => u.state === 'run' && u.since), speed = running.reduce((n, u) => n + (u.at - u.from) / Math.max(1, (Date.now() - u.since) / 1000), 0), left = speed > 0 ? (all - at) / speed : 0;
   panel.el.classList.toggle('arrived', !open.length && !bad.length);

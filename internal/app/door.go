@@ -27,9 +27,12 @@ const (
 type route struct {
 	method, path string
 	who          who
-	share        bool  // also for the address that knows nothing but share links
-	fresh        bool  // asks for the passkey again if that was a while ago
-	body         int64 // largest body; 0 = the usual 64 KB
+	share        bool   // also for the address that knows nothing but share links
+	fresh        bool   // asks for the passkey again if that was a while ago
+	key          string // what a key for an app has to be allowed to do (keys.go); "": keys can't use it at all
+	wide         bool   // looks beyond one folder: nothing for a key that is only for one
+	dav          bool   // for programs that speak WebDAV: only with a key, never with a cookie
+	body         int64  // largest body; 0 = the usual 64 KB
 	do           func(*call) error
 }
 
@@ -91,6 +94,9 @@ func (c *call) where(space, p string) (*disk.Space, string, error) {
 		return nil, "", err
 	}
 	s, err := c.space(space)
+	if err == nil && !c.reach(s.Key, p) {
+		return nil, "", no(404, "gone")
+	}
 	return s, p, err
 }
 
@@ -173,11 +179,21 @@ func (a *App) guard(rt route) http.Handler {
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, max)
 		err := func() error {
-			if err := c.whoAsks(); err != nil {
+			if err := c.whoAsks(rt.dav); err != nil {
 				return err
 			}
 			if rt.who != anyone && c.p == nil {
+				if rt.dav {
+					w.Header().Set("WWW-Authenticate", `Basic realm="Attic", charset="UTF-8"`)
+				}
 				return no(401, "signin")
+			}
+			if c.s != nil && !c.s.may(rt) {
+				if rt.who == anyone {
+					c.p, c.s = nil, nil // then as nobody
+				} else {
+					return no(403, "scope")
+				}
 			}
 			if rt.who == owner && c.p.Role != "owner" {
 				return no(403, "owner")

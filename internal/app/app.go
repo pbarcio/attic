@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/go-webauthn/webauthn/webauthn"
+	"golang.org/x/net/webdav"
 
 	"github.com/pbarcio/attic/internal/db"
 	"github.com/pbarcio/attic/internal/disk"
@@ -59,6 +60,7 @@ type App struct {
 	lines    lines
 	opened   map[string]time.Time // which servers are open in which browsers; lines.mu guards it
 	vaultMu  sync.Mutex
+	davs     davs
 }
 
 // New opens the files and the database.
@@ -78,6 +80,7 @@ func New(cfg Config, web fs.FS) (*App, error) {
 	a.newsOf, a.quiet = map[int64]*waiting{}, time.Minute
 	a.unread, a.freshed = make(chan struct{}, 1), map[string]time.Time{}
 	a.jobs.all, a.jobs.turn, a.patience = map[string]*job{}, make(chan struct{}, jobsAtOnce), time.Second
+	a.davs.locks, a.davs.junk = map[string]webdav.LockSystem{}, map[string]*junk{}
 	a.lines.open, a.opened = map[int64]*held{}, map[string]time.Time{}
 	var secret string
 	if err := d.QueryRow("INSERT INTO settings (key, value) VALUES ('secret', ?) ON CONFLICT DO UPDATE SET value = value RETURNING value", token()).Scan(&secret); err != nil {

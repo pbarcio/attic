@@ -693,7 +693,7 @@ func (c *call) fetch(ctx context.Context, j *job, s server, paths []string, to *
 			j.change(func() { j.Left++ })
 			continue
 		}
-		got, err := c.a.bring(ctx, c.p, to, coming{dir: disk.Dir(at), name: name, size: t.Size, time: t.Time, open: func(from int64) (io.ReadCloser, error) {
+		got, err := c.a.bring(ctx, c.p, to, coming{dir: disk.Dir(at), name: name, size: t.Size, time: t.Time, again: true, open: func(from int64) (io.ReadCloser, error) {
 			if conn.Dead() {
 				end()
 				next, nextEnd, err := c.a.line(ctx, c.p.ID, s)

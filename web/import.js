@@ -2,7 +2,7 @@
 // read here in the browser and then written like any other page. Nothing that is there already is changed.
 import { h, icon, get, post, put, many, dialog, act, oops, toast, brief } from './lib.js';
 import { go } from './app.js';
-import { upload } from './upload.js';
+import { upload, pickFiles } from './upload.js';
 import { read, write, fresh, headSet, schema } from './markdown.js';
 import { fromOutline } from './outline.js';
 import { resolve, address } from './links.js';
@@ -13,12 +13,11 @@ const sec = (t) => Math.max(0, Math.round(new Date(t).getTime() / 1000)) || 0;
 
 export async function dialog1() {
   const space = h('select', { 'aria-label': 'Where to' }, h('option', { value: 'mine' }, 'My documents'), h('option', { value: 'shared' }, 'Shared, for everybody here'));
-  const pick = (more) => new Promise((ok) => { const input = h('input.picker', { type: 'file', ...more }); input.addEventListener('change', () => { ok([...input.files]); input.remove(); }); input.addEventListener('cancel', () => { ok([]); input.remove(); }); document.body.append(input); input.click(); });
   const files = await dialog('Import pages', (close) => [
     h('p.dialog-text', 'Choose the ZIP file of an export, or Markdown files. Pages keep their order, pictures and links to each other. What you have here already stays as it is.'),
     h('ul.plain-list', h('li', h('b', 'Outline'), ': Settings › Export › JSON (or Markdown)'), h('li', h('b', 'Notion'), ': Export as “Markdown & CSV”'), h('li', h('b', 'Obsidian'), ' or a folder of notes: the folder, or a ZIP of it')),
     h('label.field', h('span', 'Where to'), space),
-    h('div.modal-actions', 'webkitdirectory' in HTMLInputElement.prototype && !matchMedia('(pointer: coarse)').matches && h('button.btn.ghost', { onclick: act(async () => { const f = await pick({ webkitdirectory: true }); if (f.length) close(f); }) }, icon('folder'), 'Choose a folder'), h('button.btn.primary', { onclick: act(async () => { const f = await pick({ multiple: true, accept: '.zip,.md,.markdown,application/zip,text/markdown' }); if (f.length) close(f); }) }, icon('inbox'), 'Choose files'))]);
+    h('div.modal-actions', 'webkitdirectory' in HTMLInputElement.prototype && !matchMedia('(pointer: coarse)').matches && h('button.btn.ghost', { onclick: act(async () => { const f = await pickFiles({ webkitdirectory: true }); if (f.length) close(f); }) }, icon('folder'), 'Choose a folder'), h('button.btn.primary', { onclick: act(async () => { const f = await pickFiles({ multiple: true, accept: '.zip,.md,.markdown,application/zip,text/markdown' }); if (f.length) close(f); }) }, icon('inbox'), 'Choose files'))]);
   if (!files) return;
   await bring(files, space.value);
 }

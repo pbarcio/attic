@@ -40,6 +40,13 @@ type Session struct {
 	Seen  int64
 	Fresh int64 // when they last showed that it is them
 	hash  string
+
+	// of a key for an app; see keys.go
+	Name       string
+	Scope      string
+	Space, Dir string // the only folder it is for; "": all of them
+	Home       bool
+	Expires    int64
 }
 
 const (
@@ -101,25 +108,33 @@ func (c *call) cookie(name string) string {
 }
 
 // whoAsks finds out who it is, from the cookie of a browser or the key of an app.
-func (c *call) whoAsks() error {
+func (c *call) whoAsks(dav bool) error {
 	kind, key := "web", c.cookie("attic")
 	if h, ok := strings.CutPrefix(c.r.Header.Get("Authorization"), "Bearer "); ok {
-		kind, key = "app", h
+		if kind, key = "app", h; strings.HasPrefix(h, keyMark) {
+			kind = "key"
+		}
+	} else if dav { // a program that opens Attic like a disk. It has the key as its password, and a cookie doesn't count
+		_, key, _ = c.r.BasicAuth()
+		kind = "key"
 	}
 	if key == "" {
 		return nil
 	}
 	p, s := &Person{}, &Session{hash: hash(key)}
-	err := c.a.db.QueryRow("SELECT "+personRow+", s.id, s.kind, s.seen, s.fresh FROM sessions s JOIN people p ON p.id = s.person WHERE s.hash = ? AND s.kind = ?", s.hash, kind).
-		Scan(append(p.row(), &s.ID, &s.Kind, &s.Seen, &s.Fresh)...)
+	err := c.a.db.QueryRow("SELECT "+personRow+", s.id, s.kind, s.seen, s.fresh, s.name, s.scope, s.space, s.dir, s.home, s.expires FROM sessions s JOIN people p ON p.id = s.person WHERE s.hash = ? AND s.kind = ?", s.hash, kind).
+		Scan(append(p.row(), &s.ID, &s.Kind, &s.Seen, &s.Fresh, &s.Name, &s.Scope, &s.Space, &s.Dir, &s.Home, &s.Expires)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	} else if err != nil {
 		return err
 	}
 	now := c.a.now()
-	if p.Disabled || (s.Kind == "web" && now.Sub(time.Unix(s.Seen, 0)) > sessionFor) {
+	if p.Disabled || (s.Kind == "web" && now.Sub(time.Unix(s.Seen, 0)) > sessionFor) || (s.Expires > 0 && now.Unix() >= s.Expires) {
 		return nil
+	}
+	if s.Home && !c.a.cfg.home(c.r) {
+		return no(403, "away")
 	}
 	if now.Unix()-s.Seen > 300 {
 		if _, err := c.a.db.Exec("UPDATE sessions SET seen = ?, ip = ? WHERE id = ?", now.Unix(), c.ip, s.ID); err != nil {
@@ -189,11 +204,14 @@ func (c *call) signIn(p *Person) error {
 // note writes something into the activity log.
 func (c *call) note(what, space, path, detail string) {
 	var id int64
-	name := ""
+	name, via := "", ""
 	if c.p != nil {
 		id, name = c.p.ID, c.p.Name
 	}
-	if _, err := c.a.db.Exec("INSERT INTO activity (at, person, who, what, space, path, detail, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", c.a.now().Unix(), id, name, what, space, path, detail, c.ip); err != nil {
+	if c.s != nil && c.s.Kind == "key" {
+		via = c.s.Name
+	}
+	if _, err := c.a.db.Exec("INSERT INTO activity (at, person, who, what, space, path, detail, ip, via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", c.a.now().Unix(), id, name, what, space, path, detail, c.ip, via); err != nil {
 		c.a.log.Printf("activity: %v", err)
 	}
 }

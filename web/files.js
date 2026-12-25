@@ -4,6 +4,7 @@ import { to, go, show, refreshMe } from './app.js';
 import { chooseFiles, dropped, send } from './upload.js';
 import { view } from './view.js';
 import { shareDialog, askDialog } from './shares.js';
+import { unpack } from './drive.js';
 
 export const SPACES = { mine: 'My files', shared: 'Shared' };
 const up = (p) => p.split('/').slice(0, -1).join('/');
@@ -86,6 +87,7 @@ export function itemMenu(at, i, list, pickIt) {
   menu(at, [
     [i.folder ? 'folder' : 'eye', 'Open', () => open(i, list)],
     ['down', i.folder ? 'Download as ZIP' : 'Download', () => download([i])],
+    !i.folder && /.\.zip$/i.test(i.name) && ['box', 'Unpack here', () => unpack(i)],
     ['link', 'Share', () => shareDialog([i])],
     i.folder && ['inbox', 'Ask for files', () => askDialog({ space: i.space, path: i.path })],
     ['star', i.star ? 'No longer a favorite' : 'Favorite', async () => { await star(i); await show(); }],

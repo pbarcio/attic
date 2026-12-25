@@ -166,6 +166,7 @@ type coming struct {
 	size      int64
 	time      time.Time
 	open      func(at int64) (io.ReadCloser, error) // from there on
+	again     bool                                  // it can begin in the middle: worth trying again when it breaks off
 }
 
 // bring takes one file in, the way an upload comes in: it needs room, it is tidied up if it breaks off, and nobody sees half
@@ -220,6 +221,13 @@ func (a *App) fill(ctx context.Context, s *disk.Space, id string, f coming, j *j
 				if got != want {
 					return io.ErrUnexpectedEOF // shorter than it was said to be
 				}
+				if before+want == f.size { // and there is nothing after it. (Here a ZIP finds out whether it was all right.)
+					if n, err := io.ReadFull(in, make([]byte, 1)); n > 0 {
+						return io.ErrUnexpectedEOF
+					} else if err != io.EOF {
+						return err
+					}
+				}
 				return nil
 			})
 			if err == nil {
@@ -232,7 +240,7 @@ func (a *App) fill(ctx context.Context, s *disk.Space, id string, f coming, j *j
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if tries++; tries > 5 || !remote.Lost(err) {
+		if tries++; tries > 5 || !f.again || !remote.Lost(err) {
 			return err
 		}
 		if in != nil {

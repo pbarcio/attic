@@ -134,6 +134,9 @@ func (c *call) move() error {
 		if name == "" {
 			name = path.Base(p)
 		}
+		if err := c.loose(s.Key, p); err != nil {
+			return err
+		}
 		var at string
 		if s == to {
 			if at, err = s.Move(p, dir, name, q.Name == ""); err != nil {
@@ -600,6 +603,9 @@ func (c *call) upload() (upload, *disk.Space, error) {
 	}
 	if err := c.a.db.QueryRow("SELECT space, dir, name, how, size, mtime, at FROM uploads WHERE id = ? AND person = ? AND share = ? AND visitor = ?", u.id, from.p.ID, from.share, from.visitor).Scan(&u.key, &u.dir, &u.name, &u.how, &u.size, &u.mtime, &u.at); err != nil {
 		return u, nil, err
+	}
+	if !c.reach(u.key, u.dir) {
+		return u, nil, no(404, "gone")
 	}
 	s, err := c.a.disk.Space(u.key)
 	return u, s, err

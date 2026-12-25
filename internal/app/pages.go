@@ -328,6 +328,9 @@ func (c *call) page() error {
 		if err := rows.Scan(&x.Path); err != nil {
 			return err
 		}
+		if !c.reach(s.Key, x.Path) {
+			continue
+		}
 		from = append(from, place{c.query("space"), x.Path})
 	}
 	back := make([]map[string]string, len(from))

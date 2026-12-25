@@ -69,6 +69,9 @@ func (a *App) indexMove(key, from, to string) error {
 			return err
 		}
 	}
+	if _, err := tx.Exec("UPDATE sessions SET dir = ? || substr(dir, length(?) + 1) WHERE space = ? AND "+strings.ReplaceAll(below, "path", "dir"), to, from, key, from, from, from); err != nil { // keys that are for a folder in there
+		return err
+	}
 	if page.Is(from) && page.Is(to) { // its place among the others is kept under its name without the ending
 		if _, err := tx.Exec("UPDATE OR REPLACE page_order SET path = ? WHERE space = ? AND path = ?", page.Stem(to), key, page.Stem(from)); err != nil {
 			return err

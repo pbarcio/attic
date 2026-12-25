@@ -44,6 +44,15 @@ func (s *Space) UploadStart(id string) error {
 	return f.Close()
 }
 
+// UploadOpen opens the file of an upload for writing at its end.
+func (s *Space) UploadOpen(id string) (*os.File, error) {
+	p, err := kept("uploads", id)
+	if err != nil {
+		return nil, err
+	}
+	return s.root.OpenFile(p, os.O_WRONLY|os.O_APPEND, 0)
+}
+
 // UploadTrim cuts off what is after at: the server was stopped in the middle of a piece, and nobody has checked that part.
 func (s *Space) UploadTrim(id string, at int64) error {
 	p, err := kept("uploads", id)

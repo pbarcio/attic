@@ -18,6 +18,9 @@ func (c *call) me() error {
 	if err := c.a.db.QueryRow("SELECT ntfy FROM people WHERE id = ?", c.p.ID).Scan(&topic); err != nil {
 		return err
 	}
+	if c.s.Kind == "key" { // the topic is a secret, and none of its business
+		topic = ""
+	}
 	return c.json(map[string]any{"topic": topic, "ntfy": c.a.cfg.Ntfy, "name": c.p.Name, "role": c.p.Role, "servers": c.p.Role == "owner" && c.a.cfg.Servers != "off", "used": used, "quota": c.p.Quota, "free": max(free-spare, 0), "fresh": c.a.now().Unix()-c.s.Fresh < int64(freshFor.Seconds())})
 }
 
@@ -41,7 +44,7 @@ func (c *call) signOut() error {
 }
 
 func (c *call) devices() error {
-	rows, err := c.a.db.Query("SELECT id, kind, name, ip, created, seen FROM sessions WHERE person = ? ORDER BY seen DESC", c.p.ID)
+	rows, err := c.a.db.Query("SELECT id, kind, name, ip, created, seen FROM sessions WHERE person = ? AND kind <> 'key' ORDER BY seen DESC", c.p.ID)
 	if err != nil {
 		return err
 	}
@@ -61,12 +64,12 @@ func (c *call) devices() error {
 func (c *call) id() int64 { n, _ := strconv.ParseInt(c.r.PathValue("id"), 10, 64); return n }
 
 func (c *call) deviceOut() error {
-	_, err := c.a.db.Exec("DELETE FROM sessions WHERE id = ? AND person = ?", c.id(), c.p.ID)
+	_, err := c.a.db.Exec("DELETE FROM sessions WHERE id = ? AND person = ? AND kind <> 'key'", c.id(), c.p.ID)
 	return err
 }
 
 func (c *call) devicesOut() error {
-	_, err := c.a.db.Exec("DELETE FROM sessions WHERE person = ? AND id <> ?", c.p.ID, c.s.ID)
+	_, err := c.a.db.Exec("DELETE FROM sessions WHERE person = ? AND id <> ? AND kind <> 'key'", c.p.ID, c.s.ID)
 	c.note("signoutall", "", "", "")
 	return err
 }
@@ -273,7 +276,7 @@ func (c *call) activity() error {
 		before = 1 << 62
 	}
 	mine := c.query("who") != "all" || c.p.Role != "owner"
-	rows, err := c.a.db.Query("SELECT id, at, person, who, what, space, path, detail, ip FROM activity WHERE id < ? AND (? = 0 OR person = ?) ORDER BY id DESC LIMIT 100", before, mine, c.p.ID)
+	rows, err := c.a.db.Query("SELECT id, at, person, who, what, space, path, detail, ip, via FROM activity WHERE id < ? AND (? = 0 OR person = ?) ORDER BY id DESC LIMIT 100", before, mine, c.p.ID)
 	if err != nil {
 		return err
 	}
@@ -281,11 +284,11 @@ func (c *call) activity() error {
 	out := []map[string]any{}
 	for rows.Next() {
 		var id, at, whose int64
-		var name, what, space, path, detail, ip string
-		if err := rows.Scan(&id, &at, &whose, &name, &what, &space, &path, &detail, &ip); err != nil {
+		var name, what, space, path, detail, ip, via string
+		if err := rows.Scan(&id, &at, &whose, &name, &what, &space, &path, &detail, &ip, &via); err != nil {
 			return err
 		}
-		line := map[string]any{"id": id, "at": at, "who": name, "you": whose == c.p.ID, "what": what, "detail": detail, "ip": ip}
+		line := map[string]any{"id": id, "at": at, "who": name, "you": whose == c.p.ID, "what": what, "detail": detail, "ip": ip, "via": via}
 		switch {
 		case space == Shared:
 			line["space"], line["path"] = "shared", path

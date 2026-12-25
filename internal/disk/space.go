@@ -236,6 +236,16 @@ func (s *Space) Mkdir(dir, name string) (string, error) {
 	return p, nil
 }
 
+// Touch gives a file another time.
+func (s *Space) Touch(p string, t time.Time) error {
+	if e, err := s.Stat(p); err != nil {
+		return err
+	} else if e.Dir {
+		return fs.ErrInvalid
+	}
+	return s.root.Chtimes(p, t, t)
+}
+
 // MkdirFree makes a folder that isn't there yet: with a number behind its name if need be.
 func (s *Space) MkdirFree(dir, name string) (string, error) {
 	name, err := Name(name)

@@ -6,6 +6,7 @@ import * as account from './account.js';
 import { door } from './door.js';
 import * as shares from './shares.js';
 import { chooseFiles, watch } from './upload.js';
+import { moveIn } from './drive.js';
 import * as servers from './servers.js';
 
 let docs = null; // with the editor it is large, so it comes when it is needed
@@ -57,7 +58,7 @@ function build() {
   );
 }
 function addMenu(at) {
-  menu(at, [['up', 'Upload files', () => chooseFiles(files.current())], !!('webkitdirectory' in h('input')) && !matchMedia('(pointer: coarse)').matches && ['folder', 'Upload a folder', () => chooseFiles(files.current(), true)], null, ['page', 'New page', async () => { await later('write1')(); }], ['plus', 'New folder', () => files.newFolder(files.current())], ['inbox', 'Ask for files', () => shares.askDialog(files.current())], !!crypto.subtle && ['lock', 'Send something sealed', () => shares.sealDialog()]]);
+  menu(at, [['up', 'Upload files', () => chooseFiles(files.current())], !!('webkitdirectory' in h('input')) && !matchMedia('(pointer: coarse)').matches && ['folder', 'Upload a folder', () => chooseFiles(files.current(), true)], null, ['page', 'New page', async () => { await later('write1')(); }], ['plus', 'New folder', () => files.newFolder(files.current())], ['inbox', 'Ask for files', () => shares.askDialog(files.current())], ['move', 'From another drive', moveIn], !!crypto.subtle && ['lock', 'Send something sealed', () => shares.sealDialog()]]);
 }
 export async function refreshMe() {
   Object.assign(me, await get('/api/me'));
