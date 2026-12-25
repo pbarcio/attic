@@ -8,7 +8,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/pbarcio/attic
 
 FROM alpine:3.25
 # vips makes the small pictures: of photos (also the iPhone's), and of the first page of a PDF
-RUN apk add --no-cache vips-tools vips-heif vips-poppler ca-certificates tzdata && mkdir /files /data && chown 1000:1000 /files /data
+RUN apk add --no-cache vips-tools vips-heif vips-poppler font-liberation ca-certificates tzdata && mkdir /files /data && chown 1000:1000 /files /data
 COPY --from=build /attic /usr/local/bin/attic
 USER 1000:1000
 ENV FILES_DIR=/files DATA_DIR=/data PORT=8080

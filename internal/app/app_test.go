@@ -460,6 +460,17 @@ func TestUploadsGoOn(t *testing.T) {
 	sam.refused(409, "offset", "PUT", "/api/uploads/"+id+"?at=3", []byte("lo"))
 	sam.refused(400, "size", "PUT", "/api/uploads/"+id+"?at=5", []byte("much too long"))
 	sam.refused(409, "offset", "POST", "/api/uploads/"+id+"/done", nil)
+	// the server was killed in the middle of a piece: what nobody checked doesn't count
+	part := filepath.Join(h.dir, "files/sam/.attic/uploads", id)
+	if f, err := os.OpenFile(part, os.O_APPEND|os.O_WRONLY, 0); err != nil {
+		t.Fatal(err)
+	} else {
+		f.WriteString("XX")
+		f.Close()
+	}
+	if a := sam.must("GET", "/api/uploads/"+id, nil).m["at"]; a != 5.0 {
+		t.Fatal(a)
+	}
 	// the browser was closed: the same file goes on where it was
 	again := sam.must("POST", "/api/uploads", what).m
 	if again["id"] != id || again["at"] != 5.0 {

@@ -69,7 +69,8 @@ async function run(u) {
     }, async () => { u.at = (await get(`/api/uploads/${s.id}`)).at; });
     draw();
   }
-  return patient(u, () => post(`/api/uploads/${s.id}/done`, {}));
+  let tries = 0; // if the answer got lost, it is done and nobody knows the upload any more
+  return patient(u, () => post(`/api/uploads/${s.id}/done`, {}).catch((e) => { if (tries++ && e.code === 'gone') return {}; throw e; }));
 }
 
 /** Does something until it works, as long as the trouble is one that passes: no network, the server is restarting. */

@@ -487,12 +487,13 @@ func (c *call) uploadNew() error {
 	now := c.a.now().Unix()
 	// the same file again, and it wasn't done: go on where it stopped
 	var id string
-	if c.a.db.QueryRow("SELECT id FROM uploads WHERE person = ? AND space = ? AND dir = ? AND name = ? AND size = ? AND mtime = ? ORDER BY touched DESC LIMIT 1", c.p.ID, s.Key, dir, name, q.Size, q.Time).Scan(&id) == nil {
+	var sure int64
+	if c.a.db.QueryRow("SELECT id, at FROM uploads WHERE person = ? AND space = ? AND dir = ? AND name = ? AND size = ? AND mtime = ? ORDER BY touched DESC LIMIT 1", c.p.ID, s.Key, dir, name, q.Size, q.Time).Scan(&id, &sure) == nil {
 		if at, err := s.UploadAt(id); err == nil {
 			if _, err := c.a.db.Exec("UPDATE uploads SET how = ?, touched = ? WHERE id = ?", q.How, now, id); err != nil {
 				return err
 			}
-			return c.json(map[string]any{"id": id, "at": at, "piece": Piece})
+			return c.json(map[string]any{"id": id, "at": min(at, sure), "piece": Piece})
 		}
 		c.a.db.Exec("DELETE FROM uploads WHERE id = ?", id)
 	}
@@ -512,13 +513,13 @@ func (c *call) uploadNew() error {
 
 type upload struct {
 	id, key, dir, name, how string
-	size, mtime             int64
+	size, mtime, at         int64 // at: how much has arrived and was checked
 }
 
 // upload finds an upload, if it is of whoever asks.
 func (c *call) upload() (upload, *disk.Space, error) {
 	u := upload{id: c.r.PathValue("id")}
-	if err := c.a.db.QueryRow("SELECT space, dir, name, how, size, mtime FROM uploads WHERE id = ? AND person = ?", u.id, c.p.ID).Scan(&u.key, &u.dir, &u.name, &u.how, &u.size, &u.mtime); err != nil {
+	if err := c.a.db.QueryRow("SELECT space, dir, name, how, size, mtime, at FROM uploads WHERE id = ? AND person = ?", u.id, c.p.ID).Scan(&u.key, &u.dir, &u.name, &u.how, &u.size, &u.mtime, &u.at); err != nil {
 		return u, nil, err
 	}
 	s, err := c.a.disk.Space(u.key)
@@ -538,6 +539,12 @@ func (c *call) uploadPiece() error {
 		return no(409, "busy")
 	}
 	defer c.a.busy.give(u.id)
+	if u, s, err = c.upload(); err != nil { // the one before may have been done only now
+		return err
+	}
+	if err := s.UploadTrim(u.id, u.at); err != nil {
+		return err
+	}
 	http.NewResponseController(c.w).SetReadDeadline(time.Now().Add(10 * time.Minute))
 	sum := newSum()
 	said, _ := hex.DecodeString(c.r.Header.Get("X-Piece-Sha256"))
@@ -554,7 +561,9 @@ func (c *call) uploadPiece() error {
 	} else if err != nil {
 		return err
 	}
-	c.a.db.Exec("UPDATE uploads SET touched = ? WHERE id = ?", c.a.now().Unix(), u.id)
+	if _, err := c.a.db.Exec("UPDATE uploads SET at = ?, touched = ? WHERE id = ?", now, c.a.now().Unix(), u.id); err != nil {
+		return err
+	}
 	return c.json(map[string]any{"at": now})
 }
 
@@ -567,7 +576,7 @@ func (c *call) uploadAt() error {
 	if err != nil {
 		return err
 	}
-	return c.json(map[string]any{"at": at, "size": u.size, "piece": Piece})
+	return c.json(map[string]any{"at": min(at, u.at), "size": u.size, "piece": Piece})
 }
 
 func (c *call) uploadDone() error {
@@ -581,8 +590,8 @@ func (c *call) uploadDone() error {
 	defer c.a.busy.give(u.id)
 	if at, err := s.UploadAt(u.id); err != nil {
 		return err
-	} else if at != u.size {
-		return fail{Status: 409, Code: "offset", Params: map[string]any{"at": at}}
+	} else if at != u.size || u.at != u.size {
+		return fail{Status: 409, Code: "offset", Params: map[string]any{"at": min(at, u.at)}}
 	}
 	var mtime time.Time
 	if u.mtime > 0 {

@@ -31,7 +31,7 @@ CREATE INDEX files_added ON files (space, folder, added);
 CREATE INDEX files_dir ON files (space, dir);
 CREATE TABLE uploads (
   id TEXT PRIMARY KEY, person INTEGER NOT NULL, space TEXT NOT NULL, dir TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL,
-  mtime INTEGER NOT NULL, how TEXT NOT NULL, created INTEGER NOT NULL, touched INTEGER NOT NULL);
+  mtime INTEGER NOT NULL, how TEXT NOT NULL, at INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, touched INTEGER NOT NULL);
 CREATE TABLE versions (
   id TEXT PRIMARY KEY, space TEXT NOT NULL, path TEXT NOT NULL, size INTEGER NOT NULL, mtime INTEGER NOT NULL, created INTEGER NOT NULL, by TEXT NOT NULL);
 CREATE INDEX versions_path ON versions (space, path);

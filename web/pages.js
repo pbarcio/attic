@@ -40,7 +40,7 @@ export async function trash() {
     refreshMe(); await show();
   };
   return [h('div.head', h('div', h('h1', 'Trash'), h('p', items.length ? `${size(items.reduce((n, i) => n + i.size, 0))}. Everything is deleted for good after 30 days.` : '')), items.length > 0 && h('button.btn.ghost', { onclick: act(() => drop(items, true)) }, icon('trash'), 'Empty the trash')),
-    items.length ? h('div.panel', items.map((i) => h('div.r.with-place', tile(i), h('div.n', h('div', h('span.name', { title: i.name }, i.name), h('small', `${placeName(i)} · ${size(i.size)}`))), h('span', { title: placeName(i) }, `${placeName(i)}${i.space === 'shared' ? ` · ${i.by}` : ''}`), h('span', size(i.size)), h('span', { title: `Thrown away ${exact(i.at)}` }, `${many(Math.max(0, Math.ceil((i.until - now) / 86400)), 'day')} left`),
+    items.length ? h('div.panel', items.map((i) => h('div.r.gone', h('div.n', tile(i), h('div', h('span.name', { title: i.name }, i.name), h('small', `${placeName(i)} · ${size(i.size)}`))), h('span', { title: placeName(i) }, `${placeName(i)}${i.space === 'shared' ? ` · ${i.by}` : ''}`), h('span', size(i.size)), h('span', { title: `Thrown away ${exact(i.at)}` }, `${many(Math.max(0, Math.ceil((i.until - now) / 86400)), 'day')} left`),
       h('button.icon-btn', { 'aria-label': `What to do with ${i.name}`, onclick: (e) => menu(e.currentTarget, [['back', 'Bring it back', () => back([i])], ['trash', 'Delete for good', () => drop([i]), true]]) }, icon('more')))))
       : empty('trash', 'The trash is empty', 'What you delete stays here for 30 days.')].filter(Boolean);
 }
@@ -52,7 +52,7 @@ export async function activity(_, { who = 'me' }) {
   let last = 0;
   const line = (a) => {
     const [pic, text] = DID[a.what] || ['pulse', a.what], name = a.path?.split('/').pop();
-    return h('div.up', icon(pic), h('div', h('b', { title: a.path }, `${a.you ? 'You' : a.who} ${text} ${a.private ? 'something of their own' : name ? `“${name}”` : a.what === 'invite' ? a.detail : ''}`), h('small', [exact(a.at), a.space && a.path && placeName(a), a.what === 'signin' && a.detail, ['signin', 'recovery', 'join'].includes(a.what) && a.ip].filter(Boolean).join(' · '))));
+    return h('div.up.act', icon(pic), h('div', h('b', { title: a.path }, `${a.you ? 'You' : a.who} ${text} ${a.private ? 'something of their own' : name ? `“${name}”` : a.what === 'invite' ? a.detail : ''}`), h('small', [exact(a.at), a.space && a.path && placeName(a), a.what === 'signin' && a.detail, ['signin', 'recovery', 'join'].includes(a.what) && a.ip].filter(Boolean).join(' · '))));
   };
   const more = h('button.btn.ghost', { style: { margin: '18px auto', display: 'flex' }, onclick: act(() => load()) }, 'Show more');
   const load = async () => { const { items } = await get(`/api/activity?who=${all ? 'all' : 'me'}&before=${last}`); box.append(...items.map(line)); last = items.at(-1)?.id || 0; more.hidden = items.length < 100; };

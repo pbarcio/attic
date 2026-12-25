@@ -7,7 +7,7 @@ const SHOWN = new Set('png jpg jpeg gif webp avif bmp'.split(' ')), TEXT_MAX = 5
 
 export function view(first, list) {
   let i = first, version = null;
-  const bar = h('div.view-bar'), stage = h('div.stage'), info = h('aside.info', { hidden: remember('info') !== '1' || innerWidth < 900 }), el = h('dialog.view', { 'aria-label': 'File' }, bar, stage, info);
+  const bar = h('div.view-bar'), stage = h('div.stage'), info = h('aside.info', { hidden: remember('info') !== '1' || innerWidth < 900 }), el = h('dialog.view', { 'aria-label': 'File', 'data-theme': 'dark' }, bar, stage, info);
   const near = (n) => list[list.indexOf(i) + n];
   const step = (n) => { const x = near(n); if (x) { i = x; version = null; draw(); } };
 

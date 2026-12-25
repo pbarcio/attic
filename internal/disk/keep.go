@@ -44,7 +44,24 @@ func (s *Space) UploadStart(id string) error {
 	return f.Close()
 }
 
-// UploadAt is how much of an upload has arrived.
+// UploadTrim cuts off what is after at: the server was stopped in the middle of a piece, and nobody has checked that part.
+func (s *Space) UploadTrim(id string, at int64) error {
+	p, err := kept("uploads", id)
+	if err != nil {
+		return err
+	}
+	f, err := s.root.OpenFile(p, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err != nil || st.Size() <= at {
+		return err
+	}
+	return f.Truncate(at)
+}
+
+// UploadAt is how long the file of an upload is.
 func (s *Space) UploadAt(id string) (int64, error) {
 	p, err := kept("uploads", id)
 	if err != nil {
@@ -85,6 +102,9 @@ func (s *Space) UploadWrite(id string, at, max int64, r io.Reader, check func() 
 	}
 	if err == nil {
 		err = check()
+	}
+	if err == nil {
+		err = f.Sync() // what we say we have, we have, also after a power cut. And the end of a large file isn't a long wait
 	}
 	if err != nil {
 		if terr := f.Truncate(at); terr != nil {

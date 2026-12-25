@@ -26,7 +26,7 @@ const MENU = ['', 'files', 'favorites', null, 'activity', 'trash', 'people'];
 
 function menuLinks() {
   return MENU.map((k) => {
-    if (k === null) return h('div.nav-sec', 'House');
+    if (k === null) return h('div.nav-sec', 'More');
     const [name, pic, , owners] = PAGES[k];
     return (!owners || me.role === 'owner') && h('a', { href: to(k), 'data-page': k }, icon(pic), name);
   });

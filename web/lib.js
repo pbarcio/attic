@@ -184,7 +184,7 @@ export { thumbUrl };
 export function tile(i, big) {
   const [k, pic] = kind(i), el = h(big ? 'div.cover' : 'span.ic', { class: `k-${k}` }, icon(pic));
   if (big && !i.folder && ending(i.name)) el.append(h('span.ext', ending(i.name).slice(0, 5).toUpperCase()));
-  if (hasPicture(i)) {
+  if (hasPicture(i) && !i.until) { // (what is in the trash has none)
     const img = h('img', { loading: 'lazy', decoding: 'async', alt: '', src: i.picture || thumbUrl(i) });
     img.addEventListener('load', () => el.classList.add('has-pic'));
     img.addEventListener('error', () => img.remove());
