@@ -10,6 +10,7 @@ struct RootView: View {
             if model.server == nil { SignInView() } else { tabs }
         }
         .sheet(item: $model.pairing) { PairView(pairing: $0) }
+        .environment(\.server, model.server)
     }
 
     private var tabs: some View {

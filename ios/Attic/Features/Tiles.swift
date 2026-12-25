@@ -1,16 +1,6 @@
 import CryptoKit
 import SwiftUI
 
-extension Kind {
-    var colors: [Color] {
-        func c(_ a: UInt32, _ b: UInt32) -> [Color] { [a, b].map { Color(red: Double($0 >> 16 & 255) / 255, green: Double($0 >> 8 & 255) / 255, blue: Double($0 & 255) / 255) } }
-        return switch self {
-        case .pdf: c(0xfb7185, 0xe11d48); case .image, .slides: c(0xfbbf24, 0xf97316); case .video: c(0x818cf8, 0x4f46e5); case .doc, .text: c(0x5eead4, 0x0d9488); case .sheet: c(0x86efac, 0x16a34a)
-        case .code: c(0x64748b, 0x1e293b); case .folder: c(0xc4b5fd, 0x7c3aed); case .zip, .other: c(0xd6d3d1, 0x78716c); case .audio: c(0xf0abfc, 0xc026d3); case .page: c(0xeceafd, 0xd5d1fa)
-        }
-    }
-}
-
 /// The small pictures. They are made by the server, and kept here until iOS needs the room.
 actor Pictures {
     static let shared = Pictures()

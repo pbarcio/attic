@@ -195,7 +195,7 @@ struct Web: UIViewRepresentable {
         }
         func webView(_: WKWebView, navigationAction _: WKNavigationAction, didBecome d: WKDownload) { d.delegate = self }
         func webView(_: WKWebView, navigationResponse _: WKNavigationResponse, didBecome d: WKDownload) { d.delegate = self }
-        func download(_: WKDownload, decideDestinationUsing _: URLResponse, suggestedFilename n: String) async -> URL? { file = try? Uploads.room(n); return file }
+        func download(_: WKDownload, decideDestinationUsing _: URLResponse, suggestedFilename n: String) async -> URL? { file = try? Scratch.room(n); return file }
         func downloadDidFinish(_: WKDownload) {
             guard let file, let top = Front.window?.rootViewController else { return }
             let s = UIActivityViewController(activityItems: [file], applicationActivities: nil)

@@ -25,10 +25,10 @@ enum TabName: String, Hashable { case home, files, docs, servers, more }
     @ObservationIgnored private let toaster = Toaster()
     @ObservationIgnored private var toastEnd: Task<Void, Never>?
 
-    var appearance: Appearance { didSet { UserDefaults.standard.set(appearance.rawValue, forKey: "appearance") } }
+    var appearance: Appearance { didSet { Accounts.defaults.set(appearance.rawValue, forKey: "appearance") } }
 
     init() {
-        appearance = UserDefaults.standard.string(forKey: "appearance").flatMap(Appearance.init) ?? .light
+        appearance = Accounts.defaults.string(forKey: "appearance").flatMap(Appearance.init) ?? .light
         #if DEBUG
         Debugging.start()
         if let t = UserDefaults.standard.string(forKey: "tab").flatMap(TabName.init) { tab = t }
@@ -36,6 +36,7 @@ enum TabName: String, Hashable { case home, files, docs, servers, more }
         use(Accounts.current)
         uploads.model = self
         kept.model = self
+        Files.domains()
         #if DEBUG
         Task { Debugging.go(self) }
         #endif

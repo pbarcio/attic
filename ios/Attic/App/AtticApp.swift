@@ -22,13 +22,3 @@ import SwiftUI
         }
     }
 }
-
-/// What SwiftUI leaves to UIKit: the letters of the bars.
-enum Look {
-    @MainActor static func setUp() {
-        let bar = UINavigationBar.appearance()
-        bar.titleTextAttributes = [.font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: UIFont(name: "PlusJakartaSans-Bold", size: 16) ?? .boldSystemFont(ofSize: 16)), .foregroundColor: UIColor(named: "Strong") ?? .label]
-        bar.largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: UIFont(name: "PlusJakartaSans-ExtraBold", size: 30) ?? .boldSystemFont(ofSize: 30)), .foregroundColor: UIColor(named: "Strong") ?? .label, .kern: -0.9]
-        UITabBarItem.appearance().setTitleTextAttributes([.font: UIFont(name: "PlusJakartaSans-SemiBold", size: 10.5) ?? .systemFont(ofSize: 10.5)], for: .normal)
-    }
-}

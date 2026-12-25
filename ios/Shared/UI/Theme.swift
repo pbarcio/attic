@@ -163,3 +163,33 @@ struct Eyebrow: View {
         .foregroundStyle(Color.accentText)
     }
 }
+
+// MARK: - Kinds of files
+
+extension Kind {
+    var colors: [Color] {
+        func c(_ a: UInt32, _ b: UInt32) -> [Color] { [a, b].map { Color(red: Double($0 >> 16 & 255) / 255, green: Double($0 >> 8 & 255) / 255, blue: Double($0 & 255) / 255) } }
+        return switch self {
+        case .pdf: c(0xfb7185, 0xe11d48); case .image, .slides: c(0xfbbf24, 0xf97316); case .video: c(0x818cf8, 0x4f46e5); case .doc, .text: c(0x5eead4, 0x0d9488); case .sheet: c(0x86efac, 0x16a34a)
+        case .code: c(0x64748b, 0x1e293b); case .folder: c(0xc4b5fd, 0x7c3aed); case .zip, .other: c(0xd6d3d1, 0x78716c); case .audio: c(0xf0abfc, 0xc026d3); case .page: c(0xeceafd, 0xd5d1fa)
+        }
+    }
+}
+struct KindTile: View {
+    let kind: Kind
+    var size: CGFloat = 40
+    var body: some View {
+        Image(systemName: kind.symbol).font(.system(size: size * 0.45, weight: .medium)).foregroundStyle(kind == .page ? Color(red: 79/255, green: 70/255, blue: 197/255) : .white).frame(width: size, height: size)
+            .background(RoundedRectangle(cornerRadius: size * 0.275, style: .continuous).fill(LinearGradient(colors: kind.colors, startPoint: .topLeading, endPoint: .bottomTrailing)))
+    }
+}
+
+/// What SwiftUI leaves to UIKit: the letters of the bars.
+enum Look {
+    @MainActor static func setUp() {
+        let bar = UINavigationBar.appearance()
+        bar.titleTextAttributes = [.font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: UIFont(name: "PlusJakartaSans-Bold", size: 16) ?? .boldSystemFont(ofSize: 16)), .foregroundColor: UIColor(named: "Strong") ?? .label]
+        bar.largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: UIFont(name: "PlusJakartaSans-ExtraBold", size: 30) ?? .boldSystemFont(ofSize: 30)), .foregroundColor: UIColor(named: "Strong") ?? .label, .kern: -0.9]
+        UITabBarItem.appearance().setTitleTextAttributes([.font: UIFont(name: "PlusJakartaSans-SemiBold", size: 10.5) ?? .systemFont(ofSize: 10.5)], for: .normal)
+    }
+}

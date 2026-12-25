@@ -69,13 +69,6 @@ import VisionKit
             if some, open.isEmpty { let n = jobs.count; model?.toast(n == 1 ? "“\(Say.brief(jobs[0].source.name))” is in your attic" : "\(n) files are in your attic"); try? await Task.sleep(for: .seconds(2)); if open.isEmpty { jobs = [] } }
         }
     }
-
-    /// A folder of its own for each, so that names can't get in each other's way.
-    nonisolated static func room(_ name: String) throws -> URL {
-        let d = URL.temporaryDirectory.appending(path: "up-\(UUID().uuidString)", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
-        return d.appending(path: name.replacingOccurrences(of: "/", with: "-"))
-    }
 }
 
 /// How far the uploads are, over the menu at the bottom of every page.
@@ -201,7 +194,7 @@ struct AddMenu<L: View>: View {
     private func keep(_ pdf: Data) {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        model.act { let u = try Uploads.room("Scan \(f.string(from: .now)).pdf"); try pdf.write(to: u); model.uploads.add([.init(file: u, name: u.lastPathComponent, ours: true)], to: to) }
+        model.act { let u = try Scratch.room("Scan \(f.string(from: .now)).pdf"); try pdf.write(to: u); model.uploads.add([.init(file: u, name: u.lastPathComponent, ours: true)], to: to) }
     }
 }
 extension AddMenu where L == Image { init(to: Place) { self.init(to: to) { Image(systemName: "plus") } } }
@@ -214,7 +207,7 @@ struct Photo: Transferable {
         FileRepresentation(importedContentType: .image) { try take($0) }
     }
     private static func take(_ r: ReceivedTransferredFile) throws -> Photo {
-        let to = try Uploads.room(r.file.lastPathComponent)
+        let to = try Scratch.room(r.file.lastPathComponent)
         try FileManager.default.copyItem(at: r.file, to: to)
         return Photo(file: to)
     }
@@ -266,8 +259,8 @@ struct Snapshot: UIViewControllerRepresentable {
             let f = DateFormatter()
             f.dateFormat = "yyyy-MM-dd HH.mm.ss"
             let name = f.string(from: .now)
-            if let film = info[.mediaURL] as? URL, let to = try? Uploads.room("Video \(name).\(film.pathExtension)"), (try? FileManager.default.moveItem(at: film, to: to)) != nil { return done(to) }
-            guard let i = info[.originalImage] as? UIImage, let d = i.jpegData(compressionQuality: 0.9), let to = try? Uploads.room("Photo \(name).jpg"), (try? d.write(to: to)) != nil else { return done(nil) }
+            if let film = info[.mediaURL] as? URL, let to = try? Scratch.room("Video \(name).\(film.pathExtension)"), (try? FileManager.default.moveItem(at: film, to: to)) != nil { return done(to) }
+            guard let i = info[.originalImage] as? UIImage, let d = i.jpegData(compressionQuality: 0.9), let to = try? Scratch.room("Photo \(name).jpg"), (try? d.write(to: to)) != nil else { return done(nil) }
             done(to)
         }
     }

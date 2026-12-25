@@ -51,3 +51,12 @@ extension Server {
         return try await f()
     }
 }
+
+enum Scratch {
+    /// A folder of its own for each file, so that names can't get in each other's way.
+    static func room(_ name: String) throws -> URL {
+        let d = URL.temporaryDirectory.appending(path: "up-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d.appending(path: name.replacingOccurrences(of: "/", with: "-"))
+    }
+}

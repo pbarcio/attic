@@ -7,9 +7,9 @@ import SwiftUI
     @ObservationIgnored private var left: Date?
     @ObservationIgnored private var asking = false
     static let after: TimeInterval = 60
-    var on: Bool { didSet { UserDefaults.standard.set(on, forKey: "lock") } }
+    var on: Bool { didSet { Accounts.defaults.set(on, forKey: "lock") } }
 
-    init() { let on = UserDefaults.standard.bool(forKey: "lock"); self.on = on; closed = on }
+    init() { let on = Accounts.defaults.bool(forKey: "lock"); self.on = on; closed = on }
 
     static var name: String {
         let c = LAContext()
@@ -28,12 +28,7 @@ import SwiftUI
         if asking { return }
         asking = true
         defer { asking = false }
-        if await Self.ask("Open Attic") { withAnimation { closed = false } }
-    }
-    static func ask(_ why: String) async -> Bool {
-        let c = LAContext()
-        guard c.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return true } // a device without any code
-        return (try? await c.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: why)) ?? false
+        if await Owner.ask("Open Attic") { withAnimation { closed = false } }
     }
 }
 

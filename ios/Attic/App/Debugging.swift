@@ -22,7 +22,7 @@ enum Debugging {
         }
         guard let s = d.string(forKey: "server").flatMap(URL.init), let key = d.string(forKey: "key") else { return }
         for a in Accounts.all { Accounts.remove(a) }
-        do { try Accounts.add(Account(address: s, person: "Sam Example"), key: key) } catch { print("debugging: \(error)") }
+        do { try Accounts.add(Account(id: "debug", address: s, person: "Sam Example"), key: key) } catch { print("debugging: \(error)") }
     }
 }
 #endif

@@ -148,4 +148,45 @@ import XCTest
         wait(text("is in your attic"), 60)
         shot("r-up")
     }
+
+    /// Attic in Apple's Files
+    func testFilesApp() {
+        start(["-tab", "files"])
+        sleep(4)
+        let f = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
+        f.launch()
+        let browse = f.tabBars.buttons["Browse"].firstMatch
+        if browse.waitForExistence(timeout: 6) { browse.tap(); sleep(1) }
+        let attic = f.cells["DOC.sidebar.item.Attic"].firstMatch
+        if !attic.waitForExistence(timeout: 3) { browse.tap() } // it opens where it was the last time
+        shot("a-first")
+        wait(attic, 6).tap()
+        let on = f.buttons["Turn On"].firstMatch
+        if on.waitForExistence(timeout: 4) { on.tap(); sleep(2); if !f.staticTexts["My files"].exists, attic.exists { attic.tap() } }
+        sleep(4)
+        shot("a-top")
+        wait(f.staticTexts["My files"].firstMatch, 15).tap()
+        sleep(4)
+        shot("a-mine")
+        print("FILESTREE"); print(f.debugDescription)
+    }
+    /// Photos -> Share -> Attic
+    func testShare() {
+        start(["-tab", "files"])
+        let p = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
+        p.terminate()
+        p.launch()
+        let go = p.buttons["Continue"].firstMatch
+        if go.waitForExistence(timeout: 4) { go.tap(); sleep(1) }
+        let back = p.buttons["BackButton"].firstMatch // it opens where it was the last time
+        if back.exists { back.tap(); sleep(2) }
+        p.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).element(boundBy: 1).tap()
+        sleep(2)
+        let share = p.buttons["Share"].firstMatch
+        if share.waitForExistence(timeout: 5) { share.tap() }
+        wait(p.cells.matching(NSPredicate(format: "label == 'Attic'")).firstMatch).tap()
+        sleep(4)
+        shot("s-first")
+        print("PHOTOSTREE"); print(p.debugDescription)
+    }
 }

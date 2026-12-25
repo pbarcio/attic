@@ -252,7 +252,7 @@ struct RemoteFolder: View {
         tasks[e.name] = Task {
             defer { busy[e.name] = nil; tasks[e.name] = nil }
             do {
-                let s = try await remotes.session(id), to = try Uploads.room(e.name)
+                let s = try await remotes.session(id), to = try Scratch.room(e.name)
                 do { try await s.fetch(path, to: to) { n in Task { @MainActor in if busy[e.name] != nil { busy[e.name] = min(1, Double(n) / Double(max(1, e.size))) } } } } catch { try? FileManager.default.removeItem(at: to.deletingLastPathComponent()); throw error }
                 then(to)
             } catch { if !(error is CancellationError) { model.oops(error) } }

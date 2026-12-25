@@ -40,7 +40,7 @@ struct SettingsView: View {
         Form {
             Section("Look") { Picker("Appearance", selection: $model.appearance) { ForEach(Appearance.allCases) { Text($0.label).tag($0) } }.pickerStyle(.segmented).listRowBackground(Color.panel) }
             Section {
-                Toggle("Ask for \(Lock.name)", isOn: Binding { lock.on } set: { v in Task { if await Lock.ask(v ? "Lock Attic" : "Turn off the lock") { lock.on = v } } })
+                Toggle("Ask for \(Lock.name)", isOn: Binding { lock.on } set: { v in Task { if await Owner.ask(v ? "Lock Attic" : "Turn off the lock") { lock.on = v } } })
             } footer: { Text("When the app is opened, and after a minute in the background.").font(.jakarta(12.5)) }.listRowBackground(Color.panel)
             Section {
                 Toggle("Show in the Files app", isOn: $inFiles).onChange(of: inFiles) { Files.on = inFiles; Files.domains() }
@@ -62,8 +62,14 @@ struct SettingsView: View {
         let want = on ? Accounts.all : []
         Task {
             guard let have = try? await NSFileProviderManager.domains() else { return }
-            for d in have where !want.contains(where: { $0.id == d.identifier.rawValue }) { _ = try? await NSFileProviderManager.remove(d, mode: .removeAll) }
-            for a in want where !have.contains(where: { $0.identifier.rawValue == a.id }) { try? await NSFileProviderManager.add(NSFileProviderDomain(identifier: .init(a.id), displayName: want.count > 1 ? "\(a.person), \(a.host)" : a.host)) }
+            for d in have where !want.contains(where: { $0.id == d.identifier.rawValue }) {
+                _ = try? await NSFileProviderManager.remove(d, mode: .removeAll)
+                for e in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(at: Accounts.folder.appending(path: "files-\(d.identifier.rawValue).db\(e)")) }
+            }
+            for a in want {
+                let name = want.filter { $0.host == a.host }.count > 1 ? "\(a.person), \(a.host)" : a.host
+                if have.first(where: { $0.identifier.rawValue == a.id })?.displayName != name { try? await NSFileProviderManager.add(NSFileProviderDomain(identifier: .init(a.id), displayName: name)) }
+            }
         }
     }
     /// Something has changed here: Files looks, too.
