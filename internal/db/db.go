@@ -57,6 +57,16 @@ ALTER TABLE people ADD COLUMN ntfy TEXT NOT NULL DEFAULT '';
 `, `
 CREATE TABLE sealed (id TEXT PRIMARY KEY, space TEXT NOT NULL, share INTEGER NOT NULL, meta TEXT NOT NULL, size INTEGER NOT NULL, created INTEGER NOT NULL);
 CREATE INDEX sealed_share ON sealed (share);
+`, `
+CREATE TABLE pages (
+  id INTEGER PRIMARY KEY, space TEXT NOT NULL, path TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '', mtime INTEGER NOT NULL, size INTEGER NOT NULL,
+  by INTEGER NOT NULL DEFAULT 0, began INTEGER NOT NULL DEFAULT 0, saved INTEGER NOT NULL DEFAULT 0, UNIQUE (space, path));
+CREATE VIRTUAL TABLE page_text USING fts5(title, body, tokenize = 'unicode61 remove_diacritics 2', prefix = '2 3');
+CREATE TRIGGER pages_gone AFTER DELETE ON pages BEGIN DELETE FROM page_text WHERE rowid = old.id; END;
+CREATE TABLE page_links (page INTEGER NOT NULL REFERENCES pages(id) ON DELETE CASCADE, path TEXT NOT NULL, embed INTEGER NOT NULL, PRIMARY KEY (page, path)) WITHOUT ROWID;
+CREATE INDEX page_links_path ON page_links (path);
+CREATE TABLE page_order (space TEXT NOT NULL, path TEXT NOT NULL, pos INTEGER NOT NULL, PRIMARY KEY (space, path)) WITHOUT ROWID;
+CREATE INDEX files_pages ON files (space, path) WHERE folder = 0 AND substr(folded, -3) = '.md';
 `}
 
 // Open opens the file, and makes it if need be.

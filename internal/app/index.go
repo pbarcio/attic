@@ -10,6 +10,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/pbarcio/attic/internal/disk"
+	"github.com/pbarcio/attic/internal/page"
 )
 
 // The index: what is on the disk, once more in the database, so that searching and adding up don't wake the disks. The disk
@@ -40,7 +41,7 @@ func (a *App) indexPut(x execer, key string, e disk.Entry, scan int64) error {
 const below = "(path = ? OR (path > ? || '/' AND path < ? || '0'))"
 
 func (a *App) indexDrop(x execer, key, p string) error {
-	for _, table := range []string{"files", "favorites", "opened"} {
+	for _, table := range []string{"files", "favorites", "opened", "pages", "page_order"} {
 		if _, err := x.Exec("DELETE FROM "+table+" WHERE space = ? AND "+below, key, p, p, p); err != nil {
 			return err
 		}
@@ -58,13 +59,18 @@ func (a *App) indexMove(key, from, to string) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, table := range []string{"files", "favorites", "opened", "versions", "share_items"} {
+	for _, table := range []string{"files", "favorites", "opened", "pages", "page_order", "versions", "share_items"} {
 		if table != "versions" && table != "share_items" { // something the index still had in the new place
 			if _, err := tx.Exec("DELETE FROM "+table+" WHERE space = ? AND "+below, key, to, to, to); err != nil {
 				return err
 			}
 		}
 		if _, err := tx.Exec("UPDATE "+table+" SET path = ? || substr(path, length(?) + 1) WHERE space = ? AND "+below, to, from, key, from, from, from); err != nil {
+			return err
+		}
+	}
+	if page.Is(from) && page.Is(to) { // its place among the others is kept under its name without the ending
+		if _, err := tx.Exec("UPDATE OR REPLACE page_order SET path = ? WHERE space = ? AND path = ?", page.Stem(to), key, page.Stem(from)); err != nil {
 			return err
 		}
 	}
@@ -75,7 +81,11 @@ func (a *App) indexMove(key, from, to string) error {
 	if _, err := tx.Exec("UPDATE files SET dir = ?, name = ?, folded = ? WHERE space = ? AND path = ?", disk.Dir(to), name, fold(name), key, to); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	a.relink(key, from, to)
+	return nil
 }
 
 // indexFolder compares one folder that was just read with what the index has.
@@ -124,6 +134,7 @@ func (a *App) indexFolder(key, dir string, list []disk.Entry) error {
 			return err
 		}
 	}
+	defer a.look()
 	return tx.Commit()
 }
 
@@ -170,6 +181,7 @@ func (a *App) indexTree(s *disk.Space, p string) error {
 	if err := write(); err != nil {
 		return err
 	}
+	defer a.look()
 	// what wasn't met is gone. (Unless it came in the meantime: then it has been added after the scan began.)
 	began := time.Unix(0, scan).Unix()
 	if p == "" {

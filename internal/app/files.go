@@ -141,19 +141,8 @@ func (c *call) move() error {
 			if err := c.a.indexMove(s.Key, p, at); err != nil {
 				return err
 			}
-		} else { // into the other space: a copy, and the old one goes into the trash once all of it has arrived
-			if at, err = s.Copy(p, to, dir, func(n int64) error { return c.a.room(c.p, to, n) }); err != nil {
-				return err
-			}
-			if err := c.a.indexTree(to, at); err != nil {
-				return err
-			}
-			if _, err := c.a.db.Exec("UPDATE share_items SET space = ?, path = ? || substr(path, length(?) + 1) WHERE space = ? AND "+below, to.Key, at, p, s.Key, p, p, p); err != nil {
-				return err
-			}
-			if err := c.throwAway(s, p); err != nil {
-				return err
-			}
+		} else if at, err = c.across(s, p, to, dir, ""); err != nil {
+			return err
 		}
 		c.note("move", to.Key, at, p)
 		paths = append(paths, at)
@@ -706,6 +695,7 @@ func (a *App) placed(s *disk.Space, p string) error {
 			return err
 		}
 	}
+	a.look()
 	return nil
 }
 

@@ -1,0 +1,24 @@
+{
+  "name": "attic-vendor",
+  "private": true,
+  "description": "What the website uses from others, put into a few files. Run build.sh; the results are checked in (web/vendor).",
+  "type": "module",
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "markdown-it": "15.2.1",
+    "mermaid": "13.0.0",
+    "prosemirror-commands": "1.7.3",
+    "prosemirror-dropcursor": "1.8.4",
+    "prosemirror-gapcursor": "1.4.1",
+    "prosemirror-history": "1.5.3",
+    "prosemirror-inputrules": "1.7.0",
+    "prosemirror-keymap": "1.2.3",
+    "prosemirror-model": "1.26.0",
+    "prosemirror-schema-list": "1.6.1",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-tables": "1.8.5",
+    "prosemirror-transform": "1.13.1",
+    "prosemirror-view": "1.45.0",
+    "temml": "0.14.1"
+  }
+}

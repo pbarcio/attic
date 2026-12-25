@@ -58,6 +58,16 @@ var routes = []route{
 	{method: "POST", path: "/api/trash/restore", who: person, do: (*call).trashBack},
 	{method: "DELETE", path: "/api/trash", who: person, fresh: true, do: (*call).trashEmpty},
 
+	// pages
+	{method: "GET", path: "/api/pages", who: person, do: (*call).pages},
+	{method: "POST", path: "/api/pages", who: person, body: 4 << 20, do: (*call).pageNew},
+	{method: "POST", path: "/api/pages/move", who: person, do: (*call).pageMove},
+	{method: "POST", path: "/api/pages/trash", who: person, do: (*call).pageTrash},
+	{method: "PUT", path: "/api/pages/order", who: person, body: 1 << 20, do: (*call).pageOrder},
+	{method: "GET", path: "/api/page", who: person, do: (*call).page},
+	{method: "PUT", path: "/api/page", who: person, body: 4 << 20, do: (*call).pageSave},
+	{method: "GET", path: "/api/inside", who: person, do: (*call).inside},
+
 	// share links, for whoever makes them
 	{method: "GET", path: "/api/shares", who: person, do: (*call).shareList},
 	{method: "POST", path: "/api/shares", who: person, body: 1 << 20, do: (*call).shareNew},

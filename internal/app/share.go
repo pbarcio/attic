@@ -20,6 +20,7 @@ import (
 	"rsc.io/qr"
 
 	"github.com/pbarcio/attic/internal/disk"
+	"github.com/pbarcio/attic/internal/page"
 )
 
 // Share links. There are two kinds: "files" lets somebody see and take along what is behind the link, "request" lets somebody
@@ -631,10 +632,41 @@ func (c *call) within() (*disk.Space, string, string, error) {
 		return nil, "", "", err
 	}
 	s, err := c.a.disk.Space(key)
+	if err != nil {
+		return nil, "", "", err
+	}
+	top := p
 	if inside != "" {
 		p = disk.Join(p, inside)
 	}
+	if link := c.query("link"); link != "" { // something in the page p
+		p, err = c.linked(key, top, p, link)
+	}
 	return s, p, inside, err
+}
+
+// linked finds what a page that is shared points to. The visitor gets the pictures that are shown in it and the files that
+// belong to it. Other pages and files it only mentions were not shared with anybody.
+func (c *call) linked(key, top, p, link string) (string, error) {
+	to, ok := page.Resolve(disk.Dir(p), link)
+	if !ok || !page.Is(p) {
+		return "", no(404, "gone")
+	}
+	to, err := disk.Clean(to)
+	if err != nil {
+		return "", err
+	}
+	if top != p && disk.Within(to, top) { // the whole folder is shared
+		return to, nil
+	}
+	var embed bool
+	if err := c.a.db.QueryRow("SELECT l.embed FROM page_links l JOIN pages g ON g.id = l.page WHERE g.space = ? AND g.path = ? AND l.path = ?", key, p, to).Scan(&embed); err != nil {
+		return "", err
+	}
+	if page.Is(to) || (!embed && !disk.Within(to, page.Stem(p))) {
+		return "", no(404, "gone")
+	}
+	return to, nil
 }
 
 func (c *call) sharedList() error {

@@ -43,25 +43,26 @@ func (b *busy) give(k string) { b.mu.Lock(); delete(b.set, k); b.mu.Unlock() }
 const (
 	trashFor    = 30 * 24 * time.Hour
 	versionsFor = 180 * 24 * time.Hour
-	versionsMax = 30 // of one file
+	versionsMax = 30  // of one file
+	historyMax  = 300 // of one page. They are small, and don't end by themselves
 	uploadsFor  = 7 * 24 * time.Hour
 )
 
-// throwAway puts something into the trash and writes down what it was.
-func (c *call) throwAway(s *disk.Space, p string) error {
+// throwAway puts something into the trash and writes down what it was. It returns by which name it can be got back.
+func (c *call) throwAway(s *disk.Space, p string) (string, error) {
 	size, err := s.Size(p)
 	if err != nil {
-		return err
+		return "", err
 	}
 	id, e, err := s.Trash(p)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if _, err := c.a.db.Exec("INSERT INTO trash (id, space, path, name, folder, size, created, by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", id, s.Key, p, e.Name, e.Dir, size, c.a.now().Unix(), c.p.Name); err != nil {
 		s.Untrash(id, p) // better back where it was than somewhere nobody finds it
-		return err
+		return "", err
 	}
-	return c.a.indexDrop(c.a.db, s.Key, p)
+	return id, c.a.indexDrop(c.a.db, s.Key, p)
 }
 
 func (c *call) trash() error {
@@ -72,17 +73,20 @@ func (c *call) trash() error {
 	if len(q.Items) == 0 || len(q.Items) > 1000 {
 		return no(400, "question")
 	}
+	ids := []string{}
 	for _, i := range q.Items {
 		s, p, err := c.where(i.Space, i.Path)
 		if err != nil {
 			return err
 		}
-		if err := c.throwAway(s, p); err != nil {
+		id, err := c.throwAway(s, p)
+		if err != nil {
 			return err
 		}
+		ids = append(ids, id)
 		c.note("trash", s.Key, p, "")
 	}
-	return nil
+	return c.json(map[string]any{"ids": ids})
 }
 
 func (c *call) trashList() error {
@@ -199,7 +203,7 @@ func (c *call) versions() error {
 	if err != nil {
 		return err
 	}
-	rows, err := c.a.db.Query("SELECT id, size, mtime, created, by FROM versions WHERE space = ? AND path = ? ORDER BY created DESC, rowid DESC", s.Key, p)
+	rows, err := c.a.db.Query("SELECT id, size, mtime, created, by FROM versions WHERE space = ? AND path = ? ORDER BY created DESC, mtime DESC, rowid DESC", s.Key, p)
 	if err != nil {
 		return err
 	}
@@ -297,7 +301,7 @@ func (a *App) tidy() {
 	}
 	drop("trash", "created < ?", []any{old(trashFor)}, (*disk.Space).TrashDrop)
 	drop("uploads", "touched < ?", []any{old(uploadsFor)}, (*disk.Space).UploadDrop)
-	drop("versions", "created < ?1 OR id IN (SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY space, path ORDER BY created DESC) n FROM versions) WHERE n > ?2)", []any{old(versionsFor), versionsMax}, (*disk.Space).VersionDrop)
+	drop("versions", "(lower(substr(path, -3)) <> '.md' AND created < ?1) OR id IN (SELECT id FROM (SELECT id, path, row_number() OVER (PARTITION BY space, path ORDER BY created DESC, mtime DESC) n FROM versions) WHERE n > iif(lower(substr(path, -3)) = '.md', ?3, ?2))", []any{old(versionsFor), versionsMax, historyMax}, (*disk.Space).VersionDrop)
 	for _, q := range []struct {
 		q   string
 		arg int64

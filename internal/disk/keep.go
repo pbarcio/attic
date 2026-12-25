@@ -120,6 +120,7 @@ const (
 	KeepBoth = "both"    // the new one gets a free name
 	Replace  = "replace" // the old one becomes a version
 	Ask      = "ask"     // neither: say so
+	Quietly  = "quietly" // the old one is gone: for a page that is saved every few seconds while somebody writes
 )
 
 // Finish puts an upload that is complete into its place. It returns the path, and the id of the version the old file became ("" if there was none).
@@ -155,7 +156,7 @@ func (s *Space) place(from, dir, name, how string) (string, string, error) {
 	to, version := Join(dir, name), ""
 	if old, err := s.root.Lstat(to); err == nil {
 		switch {
-		case how == KeepBoth, how == Replace && !old.Mode().IsRegular():
+		case how == KeepBoth, how != Ask && !old.Mode().IsRegular():
 			to = Join(dir, s.free(dir, name))
 		case how == Replace:
 			version = newID()
@@ -163,6 +164,7 @@ func (s *Space) place(from, dir, name, how string) (string, string, error) {
 			if err := s.root.Rename(to, v); err != nil {
 				return "", "", err
 			}
+		case how == Quietly:
 		default:
 			return "", "", ErrExists
 		}
@@ -175,6 +177,40 @@ func (s *Space) place(from, dir, name, how string) (string, string, error) {
 		return "", "", err
 	}
 	return to, version, nil
+}
+
+// Write puts a small file into its place, all of it or nothing: the one that is there stays until the new one is on the disk.
+func (s *Space) Write(dir, name string, data []byte, how string, mtime time.Time) (string, string, error) {
+	name, err := Name(name)
+	if err != nil {
+		return "", "", err
+	}
+	id := newID()
+	p, _ := kept("uploads", id)
+	f, err := s.root.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return "", "", err
+	}
+	_, err = f.Write(data)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	var to, version string
+	if err == nil {
+		to, version, err = s.Finish(id, dir, name, how, mtime)
+	}
+	if err != nil {
+		s.drop("uploads", id)
+	}
+	return to, version, err
+}
+
+// Prune removes a folder if it is empty.
+func (s *Space) Prune(dir string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, err := s.Stat(dir)
+	return dir != "" && err == nil && e.Dir && s.root.Remove(dir) == nil // the system refuses when there is something in it
 }
 
 // UploadDrop forgets an upload.
