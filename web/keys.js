@@ -12,10 +12,10 @@ const p = (...text) => h('p.dialog-text', ...text);
 function ways(key) {
   const at = location.origin, k = key || 'YOUR-KEY';
   return [
-    part('Claude and other assistants', false, p('Attic speaks MCP. In Claude Code this line is enough; other programs want the address and the header in it. Claude then finds and reads files and pages, and writes them if the key may.'), line(`claude mcp add --transport http attic ${at}/mcp --header "Authorization: Bearer ${k}"`)),
+    part('Claude and other assistants', false, p('Attic speaks MCP. In Claude Code this line is enough; other programs want the address and the header in it. Claude then finds and reads files and pages, and writes them if the key may.'), line(`claude mcp add --transport http attic ${at}/mcp --header "Authorization: Bearer ${k}"`), p(h('a', { href: '#/help/mcp', target: '_blank' }, 'Claude Desktop, Cursor and others, and what the tools can do'))),
     part('A Mac, as a disk', false, p('In the Finder: Go, Connect to Server. Any name will do; the password is the key.'), line(`${at}/dav/`)),
     part('Windows and other programs', false, p('Every program that speaks WebDAV can use this address, such as Cyberduck, WinSCP, rclone or a scanner. Any name will do; the password is the key. Windows’ own “Map network drive” works too, but stops at files over 50 MB.'), line(`${at}/dav/`)),
-    part('Scripts', false, p('Put a file into Attic:'), line(`curl -T report.pdf -H "Authorization: Bearer ${k}" "${at}/api/raw?space=mine&path=Reports/report.pdf&how=replace&folders=1"`), p('And get one:'), line(`curl -OJ -H "Authorization: Bearer ${k}" "${at}/api/raw?space=mine&path=Reports/report.pdf"`), p('What else there is: ', h('a', { href: '#/help/api', target: '_blank' }, 'all addresses'), '.')),
+    part('Scripts', false, p('Put a file into Attic:'), line(`curl -T report.pdf -H "Authorization: Bearer ${k}" "${at}/api/raw?space=mine&path=Reports/report.pdf&how=replace&folders=1"`), p('And get one:'), line(`curl -OJ -H "Authorization: Bearer ${k}" "${at}/api/raw?space=mine&path=Reports/report.pdf"`), p('What else there is: ', h('a', { href: '#/help/api', target: '_blank' }, 'how it works'), ' and ', h('a', { href: '#/help/reference', target: '_blank' }, 'all addresses'), '.')),
   ];
 }
 const howTo = (key) => dialog(key ? 'The new key' : 'What a key opens', (close) => [

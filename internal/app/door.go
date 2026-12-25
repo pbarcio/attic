@@ -57,6 +57,9 @@ func (c *call) json(v any) error {
 
 // read reads the question's body. What it doesn't know is refused: a typo shouldn't pass silently.
 func (c *call) read(v any) error {
+	if asked != nil {
+		asked(c.r, v)
+	}
 	if ct, _, _ := strings.Cut(c.r.Header.Get("Content-Type"), ";"); ct != "application/json" {
 		return no(415, "type")
 	}
@@ -74,7 +77,15 @@ func (c *call) read(v any) error {
 	return nil
 }
 
-func (c *call) query(name string) string { return c.r.URL.Query().Get(name) }
+func (c *call) query(name string) string {
+	if asked != nil {
+		asked(c.r, name)
+	}
+	return c.r.URL.Query().Get(name)
+}
+
+// asked hears in the tests what an address reads out of a question, and which errors it answers with: the reference has to know them all.
+var asked func(r *http.Request, what any)
 
 // space is one of the two folders somebody can name: their own and the one everybody shares. Nobody can name anybody
 // else's, there is no word for it.
@@ -216,6 +227,9 @@ func (a *App) guard(rt route) http.Handler {
 		}()
 		if err != nil {
 			f := a.asFail(r, err)
+			if asked != nil {
+				asked(r, f)
+			}
 			if c.done { // half an answer is out: break it off, so nobody takes it for a whole one
 				panic(http.ErrAbortHandler)
 			}

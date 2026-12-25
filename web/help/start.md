@@ -8,15 +8,20 @@ Attic keeps your files, pages and share links on a server you or somebody you kn
 - [Sharing](sharing.md): links for others, asking others for files
 - [Documents](documents.md): pages, the editor and its shortcuts
 - [Moving in](moving.md): from Google Drive, Dropbox, iCloud Drive, Outline, Notion or Obsidian
-- [Keys for apps](keys.md): Claude, the Finder, scripts
 - [Signing in](signin.md): passkeys, the recovery code, a lost phone
 - [Phone and tablet](phone.md): the app, and how it gets in
 
-## For whoever runs the server
+## For running a server
 
 - [Running Attic](running.md): the first start, settings, the proxy in front, backups, updates
 - [Servers](servers.md): grabbing a file from another server
-- [The addresses for scripts](api.md)
+
+## For programs
+
+- [Keys for apps](keys.md): letting a program in
+- [Scripts and the API](api.md): how it works, with examples
+- [API reference](reference.md): every address, to look up and to try out
+- [Claude and MCP](mcp.md): letting an assistant in, and its tools
 
 ## What is in it
 

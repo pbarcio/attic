@@ -162,7 +162,7 @@ func (s *Space) Read(p string) (*os.File, Entry, error) {
 		return nil, e, err
 	}
 	if e.Dir {
-		return nil, e, fs.ErrInvalid
+		return nil, e, ErrFolder
 	}
 	f, err := s.root.Open(p)
 	return f, e, err

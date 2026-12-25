@@ -4,6 +4,8 @@ package disk
 
 import (
 	"errors"
+	"fmt"
+	"io/fs"
 	"path"
 	"strings"
 	"unicode"
@@ -16,9 +18,10 @@ import (
 const Hidden = ".attic"
 
 var (
-	ErrName   = errors.New("name")   // not a name a file can have
-	ErrExists = errors.New("exists") // there is something of that name
-	ErrInside = errors.New("inside") // a folder can't go into itself
+	ErrName   = errors.New("name")                      // not a name a file can have
+	ErrExists = errors.New("exists")                    // there is something of that name
+	ErrInside = errors.New("inside")                    // a folder can't go into itself
+	ErrFolder = fmt.Errorf("folder: %w", fs.ErrInvalid) // it was asked for as a file
 )
 
 // Clean checks a path that came from outside and gives it back without slashes at the ends. "" is the top of the space.

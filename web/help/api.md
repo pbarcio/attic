@@ -1,135 +1,162 @@
-# The addresses for scripts
+# Scripts and the API
 
-Everything the website does goes through these addresses, and a script can use them too. It needs a key: make one under Account, “Keys for apps”, and say there what it may do.
+Whatever the website does with files, pages and links, a script can do too. This page is how it works, with examples to begin with. Every address with all its words is in the [API reference](reference.md), where you can also try it out.
+
+## The first question
+
+Make a key under Account, “Keys for apps”, and say there what it may do. It is shown once. Then:
 
 ```bash
-curl -H "Authorization: Bearer attic_…" "https://attic.example.com/api/files?space=mine&path=Reports"
+curl -H "Authorization: Bearer attic_…" \
+  "https://attic.example.com/api/files?space=mine&path=Reports"
+```
+
+```json
+{
+  "items": [
+    {
+      "space": "mine",
+      "path": "Reports/2026.pdf",
+      "name": "2026.pdf",
+      "size": 482113,
+      "time": 1766620800
+    }
+  ]
+}
 ```
 
 ## How it works
 
 - **Where things are.** `space` is `mine` (your files) or `shared` (the folder everybody shares). `path` is the way from there, such as `Reports/2026.pdf`, and empty for the top. In an address it has to be encoded: `%20` for a space, `%26` for &.
 - **Questions with a body** are JSON, with `Content-Type: application/json`. A word Attic doesn’t know there is an error, so that a typing mistake doesn’t pass unseen.
-- **A thing** is `{"space": "mine", "path": "Reports/2026.pdf"}`.
 - **Times** are seconds since 1970, sizes are bytes.
-- **When something goes wrong** the status is 400 or more, and the answer says why: `{"error": "exists"}`. The words are [further down](#When-something-goes-wrong).
-- **What a key may.** *Look* is enough for everything marked look; *change* for change too; *share* for everything. A key that is only for one folder can’t use what is marked with a star, because that looks at everything, and finds nothing (404) outside of its folder.
+- **What a key may.** *Look*, *change* or *share*; each can do what the one before can. A key for one folder finds nothing (404) outside of it, and can’t use what looks at everything.
+- **Nothing is lost.** What a script replaces stays as an earlier version, and what it throws away is in the trash for 30 days. A key can’t delete anything for good.
 
-## Files
+## A script that keeps a page up to date
 
-| Address | May | What it does |
-| --- | --- | --- |
-| `GET /api/files?space=&path=` | look | What is in a folder: `{"items": [{"path", "name", "folder", "size", "time", …}]}` |
-| `GET /api/raw?space=&path=` | look | The file itself. Parts of it too, with `Range`. `&download=1` makes a browser save it |
-| `PUT /api/raw?space=&path=` | change | Writes a file in one go; the body is the file. More [below](#Putting-a-file-into-Attic) |
-| `GET /api/thumb?space=&path=` | look | A small picture (WebP) of a picture or a PDF. `&large=1` for one that fills a screen |
-| `GET /api/zip?space=&path=` | look | Folders and files as one ZIP. `path` can be there several times |
-| `POST /api/folders` | change | `{"space", "path", "name"}` makes a folder in the folder `path`; answers with its `path` |
-| `POST /api/move` | change | `{"items": [things], "to": thing}`, for a single one also `"name"`. Links and favorites go along |
-| `POST /api/copy` | change | `{"items": [things], "to": thing}` |
-| `POST /api/trash` | change | `{"items": [things]}`; answers with `ids`. They stay for 30 days |
-| `GET /api/trash` | look \* | What is in the trash |
-| `POST /api/trash/restore` | change \* | `{"ids": [ … ]}` brings them back; answers with the `paths` |
-| `GET /api/versions?space=&path=` | look | Earlier versions of a file |
-| `GET /api/versions/{id}` | look \* | An earlier version itself |
-| `POST /api/versions/{id}/restore` | change \* | Makes it the file again; what is there now becomes a version |
-| `GET /api/search?q=` | look \* | Files and folders by their name |
-| `GET /api/recent` | look \* | What came last |
-| `GET /api/favorites` | look \* | The favorites |
-| `GET /api/me` | look \* | Your name, and how much room there is: `used`, `quota`, `free` |
+For a table, a status, a list that is made anew every hour. The script writes the whole page; what was there before is in its history.
 
-### Putting a file into Attic
+```python
+import os
+import requests
+
+ATTIC = "https://attic.example.com"
+PAGE = {"space": "mine", "path": "Documents/Games/Scores.md"}
+
+attic = requests.Session()
+attic.headers["Authorization"] = "Bearer " + os.environ["ATTIC_KEY"]
+
+
+def update_page(text: str) -> None:
+    page = attic.get(f"{ATTIC}/api/page", params=PAGE, timeout=30)
+    page.raise_for_status()
+    # rev says which state of the page this is about. If somebody writes in
+    # between, the answer is 409 and nothing of theirs is lost: run it again.
+    saved = attic.put(f"{ATTIC}/api/page", json={**PAGE, "text": text, "base": page.json()["rev"]}, timeout=30)
+    saved.raise_for_status()
+
+
+update_page("| Player | Points |\n| --- | --- |\n| Sam | 12 |\n")
+```
+
+A key that may *change*, only for the folder `Documents/Games`, is enough for that.
+
+### If the script wrote to Outline before
+
+| Outline | Attic |
+| --- | --- |
+| `documents.info` | [`GET /api/page`](reference.md#readPage): `text` is the page. It is found by its `path`, not by an id |
+| `documents.update` | [`PUT /api/page`](reference.md#savePage), with the `rev` of `GET /api/page` as `base` |
+| `documents.create` | [`POST /api/pages`](reference.md#newPage) |
+| `documents.list` | [`GET /api/pages`](reference.md#listPages) |
+| `documents.search` | [`GET /api/inside`](reference.md#searchPages) |
+| `documents.move` | [`POST /api/pages/move`](reference.md#movePage) |
+| `documents.delete` | [`POST /api/pages/trash`](reference.md#trashPage) |
+
+The title isn’t part of the text in either of them. If somebody moves the page or gives it another title, its path changes, and the script has to know the new one.
+
+## Putting a file into Attic
 
 ```bash
 curl -T scan.pdf -H "Authorization: Bearer attic_…" \
   "https://attic.example.com/api/raw?space=mine&path=Scans/scan.pdf&folders=1"
 ```
 
-- `how=ask`, or nothing: if there is one of that name, the answer is 409 `exists`, and nothing happens.
-- `how=replace`: it takes the place of the one that is there, which stays as an earlier version.
-- `how=both`: it gets a number, `scan 2.pdf`. The answer says the `path`.
-- `folders=1`: makes the folders on the way if they aren’t there.
-- `time=1766620800`: when the file was last changed.
+If there is one of that name, nothing happens and the answer is 409 `exists`. With `&how=replace` it takes its place, and the old one stays as an earlier version. With `&how=both` it gets a number, `scan (2).pdf`.
 
-Nobody sees the file before all of it has arrived.
+For a backup every night, as a line for cron:
 
-### Large files, in pieces
+```bash
+0 3 * * *  tar czf - /srv/app | curl -fsS -T - -H "Authorization: Bearer attic_…" "https://attic.example.com/api/raw?space=mine&path=Backups/app-$(date +\%F).tar.gz&folders=1"
+```
 
-For files of many gigabytes, or a connection that breaks. An upload that was interrupted goes on where it stopped, for a week.
+A proxy in front may refuse what is larger than 100 MB; Cloudflare does. Then send it in pieces:
 
-| Address | May | What it does |
-| --- | --- | --- |
-| `POST /api/uploads` | change | `{"space", "path", "name", "size", "time", "how"}`; `path` is the folder. Answers with `id`, and with `piece`, how large a piece may be |
-| `GET /api/uploads/{id}` | change | How far it is: `at` |
-| `PUT /api/uploads/{id}?at=` | change | A piece, from the byte `at` on. The header `X-Piece-Sha256` has its SHA-256 (hexadecimal), so that Attic notices damage on the way |
-| `POST /api/uploads/{id}/done` | change | All of it is there: now it becomes a file. Answers with its `path` |
-| `DELETE /api/uploads/{id}` | change | Never mind |
+```python
+import hashlib
+import os
+import requests
 
-## Documents
+ATTIC = "https://attic.example.com"
+attic = requests.Session()
+attic.headers["Authorization"] = "Bearer " + os.environ["ATTIC_KEY"]
 
-A page is a Markdown file in the folder `Documents`, so everything above works for pages too. These addresses do what the editor does: they keep the history, and notice when somebody else has written.
 
-| Address | May | What it does |
-| --- | --- | --- |
-| `GET /api/pages` | look \* | All pages and collections |
-| `GET /api/page?space=&path=` | look | A page: its `text`, its `rev`, and `from`, the pages that link to it |
-| `POST /api/pages` | change | `{"space", "dir", "title", "text"}` makes a page in the folder `dir`; answers with `path` and `rev` |
-| `PUT /api/page` | change | `{"space", "path", "text", "base"}`; `base` is the `rev` from which you began. If somebody has written since, the answer is 409 `changed`, and nothing is lost |
-| `POST /api/pages/move` | change \* | `{"space", "path", "title", "to"}`: another title or another place. Links to it follow |
-| `POST /api/pages/trash` | change \* | `{"space", "path"}`, with the pages below it |
-| `PUT /api/pages/order` | change \* | `{"space", "dir", "names": [ … ]}`: the order in the list |
-| `GET /api/inside?q=` | look \* | Searches in what is written |
+def upload(file: str, folder: str) -> str:
+    size = os.path.getsize(file)
+    up = attic.post(f"{ATTIC}/api/uploads", timeout=30, json={
+        "space": "mine", "folder": folder, "name": os.path.basename(file), "size": size, "how": "both"})
+    up.raise_for_status()
+    up = up.json()  # at is more than 0 if this file broke off before
+    with open(file, "rb") as f:
+        while up["at"] < size:
+            f.seek(up["at"])
+            piece = f.read(up["piece"])
+            r = attic.put(f"{ATTIC}/api/uploads/{up['id']}", params={"at": up["at"]}, data=piece, timeout=300,
+                          headers={"X-Piece-Sha256": hashlib.sha256(piece).hexdigest()})
+            r.raise_for_status()
+            up["at"] = r.json()["at"]
+    done = attic.post(f"{ATTIC}/api/uploads/{up['id']}/done", timeout=60)
+    done.raise_for_status()
+    return done.json()["path"]
 
-## Links
 
-| Address | May | What it does |
-| --- | --- | --- |
-| `GET /api/shares` | share \* | Your links |
-| `POST /api/shares` | share | Makes one; answers with `id` and `link` |
-| `PUT /api/shares/{id}` | share \* | Changes it: the same words as when making one, `password` only if it is to change |
-| `DELETE /api/shares/{id}` | share \* | Ends it |
-| `GET /api/shares/{id}/qr` | share \* | The link as a QR code (PNG) |
+print(upload("film.mp4", "Films"))
+```
 
-For files: `{"kind": "files", "items": [things]}`. For a page on which others send you files: `{"kind": "request", "title": "Photos", "to": thing}`, and if you like `maxFiles` and `maxBytes`. Both know `title`, `message`, `password`, `expires` (a time), `views` (how often it can be opened), `notify` (tell me when it is), `off` (paused) and `name` (a link one can remember; it needs a password).
+## Fetching everything
 
-### Short links
+```bash
+curl -OJ -H "Authorization: Bearer attic_…" "https://attic.example.com/api/zip?space=mine&path=Documents"
+```
 
-| Address | May | What it does |
-| --- | --- | --- |
-| `GET /api/shorts` | share \* | Your short links, with how often each was opened |
-| `POST /api/shorts` | share \* | Makes one; answers with `id` and `link` |
-| `PUT /api/shorts/{id}` | share \* | Changes it; without `url` it goes on leading where it did |
-| `DELETE /api/shorts/{id}` | share \* | Deletes it |
-| `GET /api/shorts/{id}/qr` | share \* | The link as a QR code (PNG) |
+## A link for somebody
 
-`{"url": "https://example.org/a/very/long/address"}` is enough. If you like: `name` (instead of random letters), `title` (only you see it), `expires` (a time) and `off` (paused).
+```bash
+curl -H "Authorization: Bearer attic_…" -H "Content-Type: application/json" \
+  -d '{"kind": "files", "items": [{"space": "mine", "path": "Reports/2026.pdf"}], "password": "correct horse"}' \
+  "https://attic.example.com/api/shares"
+```
+
+The answer has the `link`. The key has to be allowed to share for this.
 
 ## When something goes wrong
 
+The status is 400 or more, and the answer has one word that says why: `{"error": "exists"}`. Some have more in `params`. The usual ones:
+
 | Status | Error | What it means |
 | --- | --- | --- |
+| 400 | `question` | Something is missing, or a word in it Attic doesn’t know |
 | 401 | `signin` | No key, or one that doesn’t work any more |
 | 403 | `scope` | The key may not do that |
 | 404 | `gone` | It isn’t there, or not for this key |
 | 409 | `exists` | There is something with that name already |
 | 409 | `changed` | Somebody else has changed the page |
-| 409 | `offset` | The upload is somewhere else: go on from `at` |
-| 400 | `name`, `question`, `space`, `size`, `broken` | Something in the question isn’t right |
-| 413 | `big` | Too much at once |
 | 507 | `quota`, `full` | Your room, or the disk, is full |
-| 429 | `wait` | Too many tries. Wait a quarter of an hour |
+
+Each address in the [reference](reference.md) says which ones it knows.
 
 ## WebDAV
 
 `https://attic.example.com/dav/` is for programs that open Attic like a disk: the Finder, Cyberduck, rclone, a scanner. Any name will do, and the key is the password. What is replaced there becomes an earlier version, and what is deleted goes into the trash, as everywhere in Attic.
-
-## Claude and other assistants
-
-`POST https://attic.example.com/mcp` speaks MCP (streamable HTTP, without sessions). An assistant finds, reads and writes there with the same key and the same limits. For Claude Code:
-
-```bash
-claude mcp add --transport http attic https://attic.example.com/mcp \
-  --header "Authorization: Bearer attic_…"
-```
-
-A key that may only look is a good beginning. What is in files and pages can come from anybody, and an assistant may take it for an instruction: give it no more than it needs, or one folder.

@@ -118,6 +118,14 @@ func TestHelp(t *testing.T) {
 			t.Errorf("%s has no title", f)
 		}
 	}
+	for _, g := range opGroups { // the website makes these out of the reference
+		for _, o := range g.ops {
+			heads["reference#"+o.id] = true
+		}
+	}
+	for _, x := range tools {
+		heads["mcp#"+x.name] = true
+	}
 	for name, text := range texts {
 		for _, l := range helpLink.FindAllStringSubmatch(text, -1) {
 			to, at := l[1], l[2]

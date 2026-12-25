@@ -240,9 +240,6 @@ func (c *call) raw() error {
 func (c *call) sendFile(s *disk.Space, p string) error {
 	f, e, err := s.Read(p)
 	if err != nil {
-		if errors.Is(err, fs.ErrInvalid) {
-			return no(400, "folder")
-		}
 		return err
 	}
 	defer f.Close()

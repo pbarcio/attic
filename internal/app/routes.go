@@ -4,6 +4,7 @@ package app
 var routes = []route{
 	{method: "GET", path: "/api/health", who: anyone, share: true, do: func(c *call) error { return c.a.db.Ping() }},
 	{method: "GET", path: "/api/status", who: anyone, do: (*call).status},
+	{method: "GET", path: "/api/openapi.json", who: anyone, do: (*call).openAPI},
 
 	// coming in
 	{method: "POST", path: "/api/demo", who: anyone, do: (*call).demoStart},

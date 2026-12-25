@@ -37,7 +37,7 @@ To only look around, start it with `DEMO=on` and empty folders: everybody who co
 ## Read on
 
 - [Running Attic](web/help/running.md): all settings, the proxy, share links on an address of their own, backups, updates
-- [Keys for apps](web/help/keys.md) and [all addresses for scripts](web/help/api.md)
+- [Keys for apps](web/help/keys.md), [scripts and the API](web/help/api.md) with a reference inside the program (OpenAPI), and [MCP for assistants](web/help/mcp.md)
 - [Servers](web/help/servers.md)
 - [Security](SECURITY.md)
 - [The plan](docs/PLAN.md) and [where the work stands](docs/PROGRESS.md)

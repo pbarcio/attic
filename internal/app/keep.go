@@ -51,6 +51,9 @@ const (
 
 // throwAway puts something into the trash and writes down what it was. It returns by which name it can be got back.
 func (c *call) throwAway(s *disk.Space, p string) (string, error) {
+	if p == "" {
+		return "", no(400, "all")
+	}
 	size, err := s.Size(p)
 	if err != nil {
 		return "", err

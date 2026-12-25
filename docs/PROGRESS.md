@@ -37,8 +37,9 @@ Read this first when going on. The plan is in PLAN.md; every step there ends up 
 - [x] "From another drive": the exports of Google, Dropbox and Apple; ZIP files are unpacked on the server (`unpack.go`)
 - [x] Keys for apps (`keys.go`): look, change or share; everything or one folder; only from home; with an end
 - [x] A file in one go (`PUT /api/raw`) and WebDAV (`dav.go`). Tried with rclone, litmus and a Mac; not yet with Windows
-- [x] MCP for Claude and other assistants (`mcp.go`), with a key. Sign-in with OAuth, which claude.ai needs, is missing
-- [x] The help (`web/help/*.md`, shown by `help.js`), with all addresses for scripts; a test compares it with `routes.go`
+- [x] MCP for Claude and other assistants (`mcp.go`), with a key. claude.ai takes a key too by now (not tried yet); signing in with OAuth is missing
+- [x] The help (`web/help/*.md`, shown by `help.js`)
+- [x] The API reference and the MCP tools in the help (`apidocs.go`, `web/apidocs.js`), to look up and to try out, and as OpenAPI 3.1 at `/api/openapi.json`. The tests ask every address for real and compare what goes in and comes out, so it can't fall behind `routes.go`
 - [ ] Writing on servers, if it is wanted
 
 ## Step 5: for others

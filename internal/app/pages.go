@@ -358,6 +358,9 @@ func (c *call) pageNew() error {
 	if err := c.a.room(c.p, s, int64(len(q.Text))); err != nil {
 		return err
 	}
+	if e, err := s.Stat(dir); err == nil && !e.Dir { // one that isn't there yet will be made
+		return no(404, "gone")
+	}
 	c.a.pageMu.Lock()
 	defer c.a.pageMu.Unlock()
 	name := freePair(s, dir, page.Name(q.Title))

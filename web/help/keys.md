@@ -19,7 +19,7 @@ claude mcp add --transport http attic https://attic.example.com/mcp \
   --header "Authorization: Bearer attic_…"
 ```
 
-Then ask: “What did I write about the heating?”, “Put these notes on a new page in House.” Other assistants that speak MCP over HTTP want the same address and the same header.
+Then ask: “What did I write about the heating?”, “Put these notes on a new page in House.” [Claude and MCP](mcp.md) has the settings for other programs, and what an assistant can do here.
 
 What is in your files and pages can come from anybody. An assistant may take it for an instruction, so give it no more than it needs.
 
@@ -49,4 +49,4 @@ curl -T report.pdf -H "Authorization: Bearer attic_…" \
   "https://attic.example.com/api/raw?space=mine&path=Reports/report.pdf&how=replace&folders=1"
 ```
 
-[All addresses](api.md) are in the reference.
+[Scripts and the API](api.md) has more examples, and the [reference](reference.md) every address.

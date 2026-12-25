@@ -637,9 +637,12 @@ func (c *call) serverKey(s server) error {
 }
 
 func (c *call) serverDrop(s server) error {
-	_, err := c.a.db.Exec("DELETE FROM servers WHERE id = ?", s.ID)
+	if _, err := c.a.db.Exec("DELETE FROM servers WHERE id = ?", s.ID); err != nil {
+		return err
+	}
 	c.a.hangUp(s.ID)
-	return err
+	c.note("serverdrop", "", "", s.Name)
+	return nil
 }
 
 // serverOpen connects. The first time, and when the server's key has changed, somebody has to say yes to its fingerprint:
