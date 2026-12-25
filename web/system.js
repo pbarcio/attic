@@ -17,7 +17,8 @@ export async function system() {
     s.root ? line('bad', 'Attic runs as root', 'It doesn’t need that. Start the container with ', code('--user 1000:1000'), ' or whoever the files belong to.') : null,
     s.caged ? line('ok', 'Previews are made in a locked room', 'The program that opens pictures and PDFs from others can’t see or reach anything else.') : line('tip', 'Previews are made without a locked room', 'This system doesn’t have Landlock (Linux 5.13 or newer, and turned on). Everything works; it is one safeguard less against broken pictures from strangers.'),
     low ? line('bad', 'The disk is nearly full', `${size(s.free)} of ${size(s.total)} are left.`) : line('ok', 'There is room', `${size(s.free)} of ${size(s.total)} are free.`),
-    s.copied ? line('ok', 'The database is copied every day', `Last ${when(s.copied).toLowerCase()}, into `, code('/data/copies'), '. The last seven are kept.') : line('tip', 'The database is copied every day', 'The first copy is made about half a minute after the start.'),
+    s.copied && Date.now() / 1000 - Math.max(s.copied, s.started) > 2 * 86400 ? line('bad', 'The database isn’t copied any more', `The last copy is from ${when(s.copied)}. The log says why.`)
+      : s.copied ? line('ok', 'The database is copied every day', `Last ${when(s.copied).toLowerCase()}, into `, code('/data/copies'), '. The last seven are kept.') : line('tip', 'The database is copied every day', 'The first copy is made about half a minute after the start.'),
     line('tip', 'Your files are only as safe as your backup', 'Trash and earlier versions help against mistakes, but not against a broken disk. Copy ', code('/files'), ' and ', code('/data'), ' to another place, best to one in another house. ', h('a', { href: to('help', 'running', 'Backups') }, 'More')),
   ];
   const fact = (name, value, title) => h('div', { title }, h('b', value), h('small', name));

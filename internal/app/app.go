@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -42,6 +43,7 @@ type App struct {
 	thumbs  *thumbs
 	busy    busy
 	ended   endings
+	strange map[string]time.Time // what lies in the hidden folders and nobody knows, and since when that is noticed
 	roomMu  sync.Mutex
 	secret  []byte // for the cookies of share links
 	newsMu  sync.Mutex
@@ -73,6 +75,9 @@ func New(cfg Config, web fs.FS) (*App, error) {
 	}
 	d, err := db.Open(filepath.Join(cfg.Data, "attic.db"))
 	if err != nil {
+		if all := (&App{cfg: cfg}).copies(); db.Broken(err) && len(all) > 0 {
+			err = fmt.Errorf("the database is damaged: %w\n\nNobody's files are in it, they are all right. The newest whole copy is %s. To bring it back, put it in the place of attic.db and delete attic.db-wal and attic.db-shm", err, filepath.Join(cfg.Data, "copies", all[len(all)-1]))
+		}
 		return nil, err
 	}
 	files, err := disk.Open(cfg.Files)

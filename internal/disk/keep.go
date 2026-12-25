@@ -338,6 +338,46 @@ func (s *Space) Leftovers(kind string) ([]Entry, error) {
 	return out, err
 }
 
+// Adopt takes such a thing into the trash, where its person sees it. Nobody knows what it was called; size and head (how it begins) are all there is to tell.
+func (s *Space) Adopt(kind, id string) (e Entry, size int64, head []byte, err error) {
+	from, err := kept(kind, id)
+	if err != nil {
+		return e, 0, nil, err
+	}
+	if e, err = s.Stat(from); err != nil {
+		return e, 0, nil, err
+	}
+	if size, err = s.Size(from); err != nil {
+		return e, 0, nil, err
+	}
+	if !e.Dir {
+		f, _, err := s.Read(from)
+		if err != nil {
+			return e, 0, nil, err
+		}
+		head = make([]byte, 512)
+		n, _ := io.ReadFull(f, head)
+		head = head[:n]
+		f.Close()
+	}
+	if kind == "trash" {
+		return e, size, head, nil
+	}
+	to, _ := kept("trash", id)
+	if s.exists(to) {
+		return e, 0, nil, fs.ErrExist
+	}
+	return e, size, head, s.root.Rename(from, to)
+}
+
+// Sweep deletes what is left of an upload or of a copy that broke off.
+func (s *Space) Sweep(name string) error {
+	if !idShape.MatchString(strings.TrimPrefix(name, "copy-")) {
+		return ErrName
+	}
+	return s.root.RemoveAll(Hidden + "/uploads/" + name)
+}
+
 // Erase deletes the whole folder of a guest of the demo, for good. mark is how the names of guests begin: anybody else's folder is refused.
 func (d *Disk) Erase(key, mark string) error {
 	if _, err := Name(key); err != nil || mark == "" || !(strings.HasPrefix(key, mark) || strings.HasPrefix(key, "Shared-"+mark)) {

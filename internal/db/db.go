@@ -3,9 +3,10 @@ package db
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 )
 
 // steps are only ever added to: a database remembers how many it has had.
@@ -82,6 +83,12 @@ CREATE TRIGGER keys_gone AFTER DELETE ON sessions WHEN old.kind = 'key' BEGIN UP
 ALTER TABLE sessions ADD COLUMN app INTEGER NOT NULL DEFAULT 0;
 CREATE TRIGGER app_gone AFTER DELETE ON sessions WHEN old.kind = 'app' BEGIN DELETE FROM sessions WHERE app = old.id; END;
 `}
+
+// Broken says whether the file itself is damaged.
+func Broken(err error) bool {
+	var e *sqlite.Error
+	return errors.As(err, &e) && (e.Code()&0xff == 11 || e.Code()&0xff == 26) // SQLITE_CORRUPT, SQLITE_NOTADB
+}
 
 // Open opens the file, and makes it if need be.
 func Open(file string) (*sql.DB, error) {

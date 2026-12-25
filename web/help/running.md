@@ -118,6 +118,8 @@ Attic can lose nothing that is also somewhere else. Copy both folders, best to a
 
 A file of a running database can be broken in a copy. That is why Attic puts a whole copy into `/data/copies` every day. To bring one back, stop Attic, put the copy in the place of `attic.db`, delete `attic.db-wal` and `attic.db-shm`, and start it again.
 
+Files and pages are there as they are on the disk, also those from after the copy. Links, favorites and keys are as they were when it was made. What was thrown away or written over since then has lost its name: after about an hour it is in the trash as “Found again”.
+
 If only `/files` is left, nothing you wrote or put in is lost, only links, favorites and who may come in. Start with an empty `/data`. The first person gets the folder of their name back. Everybody you invite gets a new one, such as `alex-2`, because Attic never gives somebody a folder that was there before: move the files over from `alex` on the server.
 
 ## Updates

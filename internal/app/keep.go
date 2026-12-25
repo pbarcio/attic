@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"strings"
 	"sync"
 	"time"
 
@@ -321,21 +322,94 @@ func (a *App) tidy() {
 	a.thumbs.tidy()
 }
 
-func (a *App) scanAll() {
+// strays looks for things in the hidden folders that nobody knows any more: the power went out between two steps, or an older copy of the
+// database was brought back. Whatever was thrown away, or was an earlier version, goes into the list of the trash: its person can look and
+// decide. What is only half of an upload is deleted. Nothing happens to a thing the first time it is seen, it may be on its way.
+func (a *App) strays() {
+	now, seen, found := a.now(), map[string]time.Time{}, 0
+	for _, key := range a.spaces() {
+		if !a.disk.Has(key) {
+			continue
+		}
+		s, err := a.disk.Space(key)
+		if err != nil {
+			continue
+		}
+		for _, kind := range []string{"trash", "versions", "uploads"} {
+			list, err := s.Leftovers(kind)
+			if err != nil {
+				a.log.Printf("looking at %s of %s: %v", kind, key, err)
+				continue
+			}
+			for _, e := range list {
+				var known int
+				if err := a.db.QueryRow("SELECT count(*) FROM "+kind+" WHERE id = ?", e.Name).Scan(&known); err != nil || known > 0 {
+					continue
+				}
+				id := key + "/" + kind + "/" + e.Name
+				since, ok := a.strange[id]
+				if !ok {
+					since = now
+				}
+				seen[id] = since
+				if kind == "uploads" {
+					if now.Sub(since) > 2*24*time.Hour {
+						err = s.Sweep(e.Name)
+					}
+				} else if now.Sub(since) > 30*time.Minute {
+					if err = a.adopt(s, kind, e.Name); err == nil {
+						found++
+					}
+				}
+				if err != nil {
+					a.log.Printf("something left over (%s): %v", id, err)
+				}
+			}
+		}
+	}
+	a.strange = seen
+	if found > 0 {
+		a.log.Printf("%d things that nobody knew any more are now in the trash", found)
+	}
+}
+
+func (a *App) adopt(s *disk.Space, kind, id string) error {
+	e, size, head, err := s.Adopt(kind, id)
+	if err != nil {
+		return err
+	}
+	name := "Found again"
+	if !e.Dir {
+		what, _, _ := strings.Cut(http.DetectContentType(head), ";")
+		if len(head) > 12 && string(head[4:8]) == "ftyp" && strings.HasPrefix(string(head[8:12]), "hei") {
+			what = "image/heic"
+		}
+		name += map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp", "image/heic": ".heic", "application/pdf": ".pdf", "application/zip": ".zip", "video/mp4": ".mp4", "video/webm": ".webm", "audio/mpeg": ".mp3", "text/plain": ".txt", "text/html": ".html"}[what]
+	}
+	_, err = a.db.Exec("INSERT INTO trash (id, space, path, name, folder, size, created, by) VALUES (?, ?, ?, ?, ?, ?, ?, '')", id, s.Key, name, name, e.Dir, size, a.now().Unix())
+	return err
+}
+
+// spaces are the folders of everybody, and the one they share.
+func (a *App) spaces() []string {
 	keys := []string{Shared}
 	rows, err := a.db.Query("SELECT slug FROM people")
 	if err != nil {
 		a.log.Printf("reading the files: %v", err)
-		return
+		return nil
 	}
+	defer rows.Close()
 	for rows.Next() {
 		var k string
 		if rows.Scan(&k) == nil {
 			keys = append(keys, k)
 		}
 	}
-	rows.Close()
-	for _, k := range keys {
+	return keys
+}
+
+func (a *App) scanAll() {
+	for _, k := range a.spaces() {
 		if k != Shared && !a.disk.Has(k) {
 			// a disk that isn't there looks like a folder that isn't there. Forgetting everything would be the wrong answer
 			a.log.Printf("the folder %q is missing; its files stay in the index", k)
@@ -381,6 +455,9 @@ func (a *App) Work(stop <-chan struct{}) {
 		}
 		if n%24 == 0 {
 			a.scanAll()
+		}
+		if n%24 < 2 {
+			a.strays()
 		}
 	}
 }

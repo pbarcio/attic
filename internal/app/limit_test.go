@@ -4,6 +4,7 @@ import (
 	"io"
 	"net"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -146,4 +147,59 @@ func TestDoneTwice(t *testing.T) {
 	}
 	h.at = h.at.Add(2 * time.Hour)
 	send(sam, "/api/uploads", obj{"space": "mine", "path": "", "name": "c.txt", "size": 5})
+}
+
+// Things in the hidden folders that the database doesn't know are found again.
+func TestStrays(t *testing.T) {
+	h := newHouse(t)
+	sam := h.owner("Sam")
+	sam.upload("mine", "", "note.txt", "one", "ask")
+	sam.upload("mine", "", "note.txt", "two", "replace") // now there is an earlier version
+	sam.upload("mine", "", "p.pdf", "%PDF-1.7 and so on", "ask")
+	sam.must("POST", "/api/folders", obj{"space": "mine", "path": "", "name": "Old"})
+	sam.upload("mine", "Old", "a.txt", "12345", "ask")
+	sam.upload("mine", "", "known.txt", "known", "ask")
+	sam.must("POST", "/api/trash", obj{"items": []any{obj{"space": "mine", "path": "p.pdf"}, obj{"space": "mine", "path": "Old"}, obj{"space": "mine", "path": "known.txt"}}})
+	half := sam.must("POST", "/api/uploads", obj{"space": "mine", "path": "", "name": "half.bin", "size": 9}).m["id"].(string)
+	going := sam.must("POST", "/api/uploads", obj{"space": "mine", "path": "", "name": "going.bin", "size": 9}).m["id"].(string)
+	for _, q := range []string{"DELETE FROM trash WHERE name <> 'known.txt'", "DELETE FROM versions", "DELETE FROM uploads WHERE name = 'half.bin'"} {
+		if _, err := h.a.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := func() string {
+		t.Helper()
+		var out []string
+		for _, i := range sam.must("GET", "/api/trash", nil).m["items"].([]any) {
+			i := i.(obj)
+			out = append(out, i["name"].(string)+" "+itoa(int(i["size"].(float64))))
+		}
+		slices.Sort(out)
+		return strings.Join(out, ", ")
+	}
+	h.a.strays()
+	h.a.strays()
+	if l := list(); l != "known.txt 5" {
+		t.Errorf("taken at once: %s", l)
+	}
+	h.at = h.at.Add(time.Hour)
+	h.a.strays()
+	h.a.strays()
+	if l := list(); l != "Found again 5, Found again.pdf 18, Found again.txt 3, known.txt 5" {
+		t.Errorf("found: %s", l)
+	}
+	for _, i := range sam.must("GET", "/api/trash", nil).m["items"].([]any) {
+		if i := i.(obj); i["name"] == "Found again" {
+			sam.must("POST", "/api/trash/restore", obj{"ids": []any{i["id"]}})
+		}
+	}
+	if n := names(sam.must("GET", "/api/files?"+at("mine", "Found again"), nil)); n != "a.txt" {
+		t.Errorf("in the folder: %s", n)
+	}
+	h.at = h.at.Add(50 * time.Hour)
+	h.a.strays()
+	s, _ := h.a.disk.Space("sam")
+	if left, _ := s.Leftovers("uploads"); len(left) != 1 || left[0].Name != going || going == half {
+		t.Errorf("uploads: %v", left)
+	}
 }
