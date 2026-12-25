@@ -1,5 +1,5 @@
 // The frame: who is here, the menu, which page is shown.
-import { h, icon, get, add, size, oops, spinner, menu, empty } from './lib.js';
+import { h, icon, get, add, size, oops, spinner, menu, empty, toast, Trouble } from './lib.js';
 import * as files from './files.js';
 import * as pages from './pages.js';
 import * as account from './account.js';
@@ -69,6 +69,7 @@ export async function show() {
   const q = Object.fromEntries(new URLSearchParams(params));
   if (name === 'confirmed') { new BroadcastChannel('attic').postMessage('confirmed'); window.close(); }
   if (!status.signedIn || name === 'join' || name === 'confirmed') { frame = null; return door(status, name, rest, q); }
+  if (name === 'signin') { history.replaceState(null, '', '#/account'); if (q.error) toast(new Trouble(q.error).message, { bad: true }); return show(); }
   if (!frame) { build(); await refreshMe(); add(frame.nav, menuLinks()); }
   const page = PAGES[name] || ['Nothing here', 'x', () => empty('search', 'There is nothing here', 'This address leads nowhere.')], mine = ++turn;
   document.title = name ? `${page[0]} · Attic` : 'Attic';

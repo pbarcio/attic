@@ -127,7 +127,7 @@ function draw() { drawing ||= requestAnimationFrame(() => { drawing = 0; paint()
 function paint() {
   if (!queue.length) { panel?.el.remove(); panel = null; return; }
   if (!panel) {
-    panel = { title: h('b'), sub: h('small'), bar: h('i'), list: h('div.uploads-list'), rows: new Map() };
+    panel = { title: h('b'), sub: h('small'), bar: h('i'), list: h('div.uploads-list', { hidden: innerWidth < 700 }) };
     panel.el = h('section.uploads', { 'aria-label': 'Uploads' }, h('div.uploads-head', h('div', panel.title, panel.sub), h('button.icon-btn', { 'aria-label': 'Show or hide the list', onclick: () => { panel.list.hidden = !panel.list.hidden; } }, icon('list')),
       h('button.icon-btn', { 'aria-label': 'Close', onclick: close }, icon('x'))), h('div.bar', panel.bar), panel.list);
     document.body.append(panel.el);

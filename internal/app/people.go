@@ -323,3 +323,23 @@ func (a *App) NewRecovery(slug string) (string, error) {
 	}
 	return code, nil
 }
+
+// NewOwner makes the first person without the setup code, for somebody the sign-in service knows (attic owner <name> <their id there>).
+func (a *App) NewOwner(name, subject string) error {
+	if a.cfg.OIDCIssuer == "" || subject == "" {
+		return errors.New("this needs OIDC_ISSUER, and the id that person has there")
+	}
+	name, err := personName(name)
+	if err != nil {
+		return errors.New("that is not a name")
+	}
+	c := &call{a: a}
+	_, _, err = c.join(joining{Name: name, Role: "owner"}, func(tx *sql.Tx, id int64) error {
+		_, err := tx.Exec("INSERT INTO identities (issuer, subject, person) VALUES (?, ?, ?)", a.cfg.OIDCIssuer, subject, id)
+		return err
+	})
+	if f, ok := err.(fail); ok && f.Code == "taken" {
+		return errors.New("somebody lives here already")
+	}
+	return err
+}

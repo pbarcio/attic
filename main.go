@@ -57,8 +57,14 @@ func main() {
 		fmt.Println("Sign in with this code. It works once:\n\n       ", code)
 		return
 	}
+	if len(os.Args) == 4 && os.Args[1] == "owner" { // for a setup by script, before the first start
+		if err := a.NewOwner(os.Args[2], os.Args[3]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) > 1 {
-		log.Fatal("attic, attic health, or attic recovery <name of the folder>")
+		log.Fatal("attic, attic health, attic recovery <name of the folder>, or attic owner <name> <id at the sign-in service>")
 	}
 	stop := make(chan struct{})
 	go a.Work(stop)
