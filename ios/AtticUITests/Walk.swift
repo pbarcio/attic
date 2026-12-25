@@ -67,6 +67,7 @@ import XCTest
     func testKeepAndLook() {
         start(["-go", "files/mine/House"])
         wait(button("What to do with Lease 2026.pdf")).tap()
+        if button("Remove from this device").waitForExistence(timeout: 2) { button("Remove from this device").tap(); sleep(1); button("What to do with Lease 2026.pdf").tap() } // from the last time
         wait(button("Keep on this device")).tap()
         wait(text("is coming onto this device"))
         wait(app.images["On this device"].firstMatch, 10)
