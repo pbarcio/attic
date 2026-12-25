@@ -1,0 +1,493 @@
+[
+ {
+  "text": "# Hi\n",
+  "props": [],
+  "set": [
+   {
+    "key": "status",
+    "values": [
+     "open"
+    ],
+    "list": false,
+    "text": "---\nstatus: open\n---\n\n# Hi\n"
+   },
+   {
+    "key": "tags",
+    "values": [
+     "a",
+     "b c"
+    ],
+    "list": true,
+    "text": "---\ntags: [a, b c]\n---\n\n# Hi\n"
+   },
+   {
+    "key": "tags",
+    "values": [],
+    "list": true,
+    "text": "# Hi\n"
+   },
+   {
+    "key": "x",
+    "values": null,
+    "list": false,
+    "text": "# Hi\n"
+   }
+  ]
+ },
+ {
+  "text": "",
+  "props": [],
+  "set": [
+   {
+    "key": "due",
+    "values": [
+     "2027-03-01"
+    ],
+    "list": false,
+    "text": "---\ndue: 2027-03-01\n---\n\n"
+   }
+  ]
+ },
+ {
+  "text": "---\nicon: 🏠\ntags: [house, \"a, b\", 'it''s']\nstatus: open # for now\n---\n\nText\n",
+  "props": [
+   {
+    "key": "icon",
+    "values": [
+     "🏠"
+    ]
+   },
+   {
+    "key": "tags",
+    "values": [
+     "house",
+     "a, b",
+     "it's"
+    ],
+    "list": true
+   },
+   {
+    "key": "status",
+    "values": [
+     "open"
+    ]
+   }
+  ],
+  "set": [
+   {
+    "key": "status",
+    "values": [
+     "done: yes"
+    ],
+    "list": false,
+    "text": "---\nicon: 🏠\ntags: [house, \"a, b\", 'it''s']\nstatus: \"done: yes\"\n---\n\nText\n"
+   },
+   {
+    "key": "tags",
+    "values": [
+     "house"
+    ],
+    "list": true,
+    "text": "---\nicon: 🏠\ntags: [house]\nstatus: open # for now\n---\n\nText\n"
+   },
+   {
+    "key": "tags",
+    "values": [],
+    "list": true,
+    "text": "---\nicon: 🏠\nstatus: open # for now\n---\n\nText\n"
+   },
+   {
+    "key": "status",
+    "values": null,
+    "list": false,
+    "text": "---\nicon: 🏠\ntags: [house, \"a, b\", 'it''s']\n---\n\nText\n"
+   },
+   {
+    "key": "cost",
+    "values": [
+     "400"
+    ],
+    "list": false,
+    "text": "---\nicon: 🏠\ntags: [house, \"a, b\", 'it''s']\nstatus: open # for now\ncost: 400\n---\n\nText\n"
+   }
+  ]
+ },
+ {
+  "text": "---\ntags: one, #two , ONE\n---\nText",
+  "props": [
+   {
+    "key": "tags",
+    "values": [
+     "one",
+     "two"
+    ],
+    "list": true
+   }
+  ],
+  "set": [
+   {
+    "key": "tags",
+    "values": [
+     "one",
+     "two",
+     "three"
+    ],
+    "list": true,
+    "text": "---\ntags: [one, two, three]\n---\nText"
+   },
+   {
+    "key": "tags",
+    "values": null,
+    "list": true,
+    "text": "Text"
+   }
+  ]
+ },
+ {
+  "text": "---\nTags:\n  - house\n  - \"#garden\"\nPeople:\n- Kim\n- Alex\n\nempty:\nno: ~\n---\n",
+  "props": [
+   {
+    "key": "Tags",
+    "values": [
+     "house",
+     "garden"
+    ],
+    "list": true
+   },
+   {
+    "key": "People",
+    "values": [
+     "Kim",
+     "Alex"
+    ],
+    "list": true
+   },
+   {
+    "key": "empty",
+    "values": [
+     ""
+    ]
+   },
+   {
+    "key": "no",
+    "values": [
+     ""
+    ]
+   }
+  ],
+  "set": [
+   {
+    "key": "tags",
+    "values": [
+     "house",
+     "x: y"
+    ],
+    "list": true,
+    "text": "---\nTags:\n  - house\n  - \"x: y\"\nPeople:\n- Kim\n- Alex\n\nempty:\nno: ~\n---\n"
+   },
+   {
+    "key": "People",
+    "values": [
+     "Kim"
+    ],
+    "list": true,
+    "text": "---\nTags:\n  - house\n  - \"#garden\"\nPeople:\n  - Kim\n\nempty:\nno: ~\n---\n"
+   },
+   {
+    "key": "empty",
+    "values": [
+     ""
+    ],
+    "list": false,
+    "text": "---\nTags:\n  - house\n  - \"#garden\"\nPeople:\n- Kim\n- Alex\n\nempty:\nno: ~\n---\n"
+   },
+   {
+    "key": "People",
+    "values": [],
+    "list": true,
+    "text": "---\nTags:\n  - house\n  - \"#garden\"\nPeople: []\n\nempty:\nno: ~\n---\n"
+   }
+  ]
+ },
+ {
+  "text": "---\nauthor:\n  name: Kim\n  born: 1980\ntext: |\n  One\n  # Two\n\n  Three\nmap: {a: 1}\nlist: [a, [b]]\nmixed:\n  - a: 1\nref: &x 1\nlast: 5\n---\nT\n",
+  "props": [
+   {
+    "key": "author",
+    "values": [
+     "name: Kim born: 1980"
+    ],
+    "fixed": true
+   },
+   {
+    "key": "text",
+    "values": [
+     "| One # Two"
+    ],
+    "fixed": true
+   },
+   {
+    "key": "map",
+    "values": [
+     "{a: 1}"
+    ],
+    "fixed": true
+   },
+   {
+    "key": "list",
+    "values": [
+     "[a, [b]]"
+    ],
+    "fixed": true
+   },
+   {
+    "key": "mixed",
+    "values": [
+     "- a: 1"
+    ],
+    "fixed": true
+   },
+   {
+    "key": "ref",
+    "values": [
+     "&x 1"
+    ],
+    "fixed": true
+   },
+   {
+    "key": "last",
+    "values": [
+     "5"
+    ]
+   }
+  ],
+  "set": [
+   {
+    "key": "map",
+    "values": [
+     "x"
+    ],
+    "list": false,
+    "text": "---\nauthor:\n  name: Kim\n  born: 1980\ntext: |\n  One\n  # Two\n\n  Three\nmap: {a: 1}\nlist: [a, [b]]\nmixed:\n  - a: 1\nref: &x 1\nlast: 5\n---\nT\n"
+   },
+   {
+    "key": "last",
+    "values": null,
+    "list": false,
+    "text": "---\nauthor:\n  name: Kim\n  born: 1980\ntext: |\n  One\n  # Two\n\n  Three\nmap: {a: 1}\nlist: [a, [b]]\nmixed:\n  - a: 1\nref: &x 1\n---\nT\n"
+   }
+  ]
+ },
+ {
+  "text": "---\r\nstatus: open\r\ntags: [a]\r\n---\r\n\r\nText\r\n",
+  "props": [
+   {
+    "key": "status",
+    "values": [
+     "open"
+    ]
+   },
+   {
+    "key": "tags",
+    "values": [
+     "a"
+    ],
+    "list": true
+   }
+  ],
+  "set": [
+   {
+    "key": "status",
+    "values": [
+     "done"
+    ],
+    "list": false,
+    "text": "---\r\nstatus: done\r\ntags: [a]\r\n---\r\n\r\nText\r\n"
+   },
+   {
+    "key": "new",
+    "values": [
+     "1"
+    ],
+    "list": false,
+    "text": "---\r\nstatus: open\r\ntags: [a]\r\nnew: 1\r\n---\r\n\r\nText\r\n"
+   }
+  ]
+ },
+ {
+  "text": "---\ndue: {{When: date}}\ntags: [{{Kind: a / b}}, x]\nurl: https://example.com/a#b\nq: \"say \\\"hi\\\" \\\\ now\"\nneg: -5\ntime: 12:30\nstatus: open\nstatus: twice\n# a note\ntwo words: yes\n---\n",
+  "props": [
+   {
+    "key": "due",
+    "values": [
+     "{{When: date}}"
+    ]
+   },
+   {
+    "key": "tags",
+    "values": [
+     "{{Kind: a / b}}",
+     "x"
+    ],
+    "list": true
+   },
+   {
+    "key": "url",
+    "values": [
+     "https://example.com/a#b"
+    ]
+   },
+   {
+    "key": "q",
+    "values": [
+     "say \"hi\" \\ now"
+    ]
+   },
+   {
+    "key": "neg",
+    "values": [
+     "-5"
+    ]
+   },
+   {
+    "key": "time",
+    "values": [
+     "12:30"
+    ]
+   },
+   {
+    "key": "status",
+    "values": [
+     "open"
+    ]
+   },
+   {
+    "key": "two words",
+    "values": [
+     "yes"
+    ]
+   }
+  ],
+  "set": [
+   {
+    "key": "neg",
+    "values": [
+     "- x"
+    ],
+    "list": false,
+    "text": "---\ndue: {{When: date}}\ntags: [{{Kind: a / b}}, x]\nurl: https://example.com/a#b\nq: \"say \\\"hi\\\" \\\\ now\"\nneg: \"- x\"\ntime: 12:30\nstatus: open\nstatus: twice\n# a note\ntwo words: yes\n---\n"
+   }
+  ]
+ },
+ {
+  "text": "---\nx: \"open\ny: 'a' b\nz: 'fine' # yes\nsay: null\n---\n",
+  "props": [
+   {
+    "key": "x",
+    "values": [
+     "\"open"
+    ],
+    "fixed": true
+   },
+   {
+    "key": "y",
+    "values": [
+     "'a' b"
+    ],
+    "fixed": true
+   },
+   {
+    "key": "z",
+    "values": [
+     "fine"
+    ]
+   },
+   {
+    "key": "say",
+    "values": [
+     ""
+    ]
+   }
+  ],
+  "set": [
+   {
+    "key": "say",
+    "values": [
+     "null"
+    ],
+    "list": false,
+    "text": "---\nx: \"open\ny: 'a' b\nz: 'fine' # yes\nsay: \"null\"\n---\n"
+   },
+   {
+    "key": "say",
+    "values": [
+     "a #b"
+    ],
+    "list": false,
+    "text": "---\nx: \"open\ny: 'a' b\nz: 'fine' # yes\nsay: \"a #b\"\n---\n"
+   },
+   {
+    "key": "say",
+    "values": [
+     "#b"
+    ],
+    "list": false,
+    "text": "---\nx: \"open\ny: 'a' b\nz: 'fine' # yes\nsay: \"#b\"\n---\n"
+   },
+   {
+    "key": "say",
+    "values": [
+     "C:\\x"
+    ],
+    "list": false,
+    "text": "---\nx: \"open\ny: 'a' b\nz: 'fine' # yes\nsay: C:\\x\n---\n"
+   }
+  ]
+ },
+ {
+  "text": "---\ntags: [#a, #b c]\nx: # nothing\ny:   # what\n  - 1\n---\n",
+  "props": [
+   {
+    "key": "tags",
+    "values": [
+     "a",
+     "b c"
+    ],
+    "list": true
+   },
+   {
+    "key": "x",
+    "values": [
+     ""
+    ]
+   },
+   {
+    "key": "y",
+    "values": [
+     "1"
+    ],
+    "list": true
+   }
+  ],
+  "set": [
+   {
+    "key": "x",
+    "values": [
+     "2"
+    ],
+    "list": false,
+    "text": "---\ntags: [#a, #b c]\nx: 2\ny:   # what\n  - 1\n---\n"
+   }
+  ]
+ },
+ {
+  "text": "Text\n\n---\na: b\n---\n",
+  "props": [],
+  "set": []
+ },
+ {
+  "text": "---\n\n# A rule, not a head\n",
+  "props": [],
+  "set": []
+ }
+]

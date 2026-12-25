@@ -78,6 +78,9 @@ var routes = []route{
 	{method: "PUT", path: "/api/pages/order", who: person, key: mayChange, wide: true, body: 1 << 20, do: (*call).pageOrder},
 	{method: "GET", path: "/api/page", who: person, key: mayLook, do: (*call).page},
 	{method: "PUT", path: "/api/page", who: person, key: mayChange, body: 4 << 20, do: (*call).pageSave},
+	{method: "PUT", path: "/api/page/props", who: person, key: mayChange, body: 1 << 20, do: (*call).pageProps},
+	{method: "GET", path: "/api/tags", who: person, key: mayLook, wide: true, do: (*call).tags},
+	{method: "PUT", path: "/api/tags", who: person, key: mayChange, wide: true, do: (*call).tagChange},
 	{method: "GET", path: "/api/inside", who: person, key: mayLook, wide: true, do: (*call).inside},
 
 	// what is said about them

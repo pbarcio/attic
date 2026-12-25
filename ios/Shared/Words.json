@@ -18,6 +18,7 @@
  "disabled": "Your account here is turned off.",
  "enough": "That is more than was asked for.",
  "exists": "There is something with that name already.",
+ "fixed": "There is more in it than a word or a list. Change it in the Markdown of the page.",
  "folder": "That is a folder.",
  "full": "There isn’t enough room on the disk.",
  "gone": "It isn’t there any more.",

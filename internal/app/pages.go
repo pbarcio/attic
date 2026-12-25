@@ -10,7 +10,6 @@ import (
 	"path"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/pbarcio/attic/internal/disk"
@@ -80,6 +79,9 @@ func (a *App) indexPage(key string, e disk.Entry, text string) (id int64, err er
 				return 0, err
 			}
 		}
+	}
+	if err := propsIn(tx, id, text); err != nil {
+		return 0, err
 	}
 	return id, tx.Commit()
 }
@@ -232,6 +234,7 @@ func (c *call) pages() error {
 		Icon   string `json:"icon,omitempty"`
 		Time   int64  `json:"time,omitempty"`
 		Pos    int64  `json:"pos,omitempty"`
+		about
 	}
 	out := []node{}
 	for _, name := range []string{"mine", "shared"} {
@@ -263,6 +266,10 @@ func (c *call) pages() error {
 			out = append(out, n)
 		}
 		rows.Close()
+		say, err := c.abouts(s.Key)
+		if err != nil {
+			return err
+		}
 		empty, err := c.marks("SELECT f.path, 1 FROM files f WHERE f.space = ? AND f.folder = 1 AND f.path > ? AND f.path < ? AND NOT EXISTS (SELECT 1 FROM files x WHERE x.space = f.space AND x.dir = f.path)", s.Key, Documents+"/", Documents+"0")
 		if err != nil {
 			return err
@@ -273,7 +280,7 @@ func (c *call) pages() error {
 		}
 		for i := range out {
 			if out[i].Space == name && !out[i].Folder {
-				out[i].Beside = dirs[page.Stem(out[i].Path)]
+				out[i].Beside, out[i].about = dirs[page.Stem(out[i].Path)], say[out[i].Path]
 			}
 		}
 		for _, n := range folders {
@@ -376,7 +383,7 @@ func (c *call) page() error {
 	for i, x := range from {
 		back[i] = map[string]string{"space": x.Space, "path": x.Path}
 	}
-	return c.json(map[string]any{"text": text, "rev": rev(text), "time": e.Time.Unix(), "size": e.Size, "star": star, "versions": old, "links": links, "comments": open, "from": back})
+	return c.json(map[string]any{"text": text, "rev": rev(text), "time": e.Time.Unix(), "size": e.Size, "star": star, "versions": old, "links": links, "comments": open, "from": back, "tags": tagsOf(text), "props": propsOf(text)})
 }
 
 func (c *call) pageNew() error {
@@ -472,44 +479,70 @@ func (c *call) pageSave() error {
 	if was == q.Text {
 		return c.json(map[string]any{"rev": rev(was), "time": e.Time.Unix()})
 	}
-	var by, began, saved int64
-	var who string
-	if err := c.a.db.QueryRow("SELECT p.by, p.began, p.saved, coalesce(h.name, (SELECT k.name FROM sessions k WHERE k.id = -p.by), '') FROM pages p LEFT JOIN people h ON h.id = p.by WHERE p.space = ? AND p.path = ?", s.Key, p).Scan(&by, &began, &saved, &who); err != nil && err != sql.ErrNoRows {
-		return err
-	}
 	if rev(was) != q.Base {
+		who, by, err := c.lastBy(s.Key, p)
+		if err != nil {
+			return err
+		}
 		return fail{Status: 409, Code: "changed", Params: map[string]any{"by": who, "me": by == c.author(), "time": e.Time.Unix()}}
 	}
-	if err := c.a.room(c.p, s, int64(len(q.Text))); err != nil {
-		return err
+	at, err := c.pagePut(s, p, e, q.Text, q.Keep, q.Time)
+	return c.sayIf(err, map[string]any{"rev": rev(q.Text), "time": at})
+}
+
+// lastBy says who has written on a page last.
+func (c *call) lastBy(key, p string) (who string, by int64, err error) {
+	err = c.a.db.QueryRow("SELECT p.by, coalesce(h.name, (SELECT k.name FROM sessions k WHERE k.id = -p.by), '') FROM pages p LEFT JOIN people h ON h.id = p.by WHERE p.space = ? AND p.path = ?", key, p).Scan(&by, &who)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return who, by, err
+}
+
+// pagePut writes a page that is there already, e, and keeps what was there as a version if a new go of writing begins (or keep says so).
+// pageMu is held. It gives the time of the file.
+func (c *call) pagePut(s *disk.Space, p string, e disk.Entry, text string, keep bool, at int64) (int64, error) {
+	if len(text) > pageMax {
+		return 0, no(413, "big")
+	}
+	who, by, err := c.lastBy(s.Key, p)
+	if err != nil {
+		return 0, err
+	}
+	var began, saved int64
+	if err := c.a.db.QueryRow("SELECT began, saved FROM pages WHERE space = ? AND path = ?", s.Key, p).Scan(&began, &saved); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, err
+	}
+	if err := c.a.room(c.p, s, int64(len(text))); err != nil {
+		return 0, err
 	}
 	now := c.a.now()
 	begins := by != c.author() || now.Sub(time.Unix(saved, 0)) > pagePause || now.Sub(time.Unix(began, 0)) > pageRun
 	how := disk.Quietly
-	if begins || q.Keep {
+	if begins || keep {
 		how = disk.Replace
 	}
 	var mtime time.Time
-	if q.Time > 0 {
-		mtime = time.Unix(q.Time, 0)
+	if at > 0 {
+		mtime = time.Unix(at, 0)
 	}
-	_, version, err := s.Write(disk.Dir(p), e.Name, []byte(q.Text), how, mtime)
+	_, version, err := s.Write(disk.Dir(p), e.Name, []byte(text), how, mtime)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if version != "" {
 		if err := c.a.versionNote(version, s.Key, p, e, who); err != nil {
-			return err
+			return 0, err
 		}
 	}
-	if err := c.pageSaved(s, p, q.Text, begins); err != nil {
-		return err
+	if err := c.pageSaved(s, p, text, begins); err != nil {
+		return 0, err
 	}
 	if begins {
 		c.note("write", s.Key, p, "")
 	}
 	e, err = s.Stat(p)
-	return c.sayIf(err, map[string]any{"rev": rev(q.Text), "time": e.Time.Unix()})
+	return e.Time.Unix(), err
 }
 
 func (c *call) sayIf(err error, v any) error {
@@ -702,30 +735,4 @@ func (c *call) pageOrder() error {
 		}
 	}
 	return tx.Commit()
-}
-
-// inside searches what is written in the pages.
-func (c *call) inside() error {
-	var ask []string
-	for _, w := range strings.FieldsFunc(c.query("q"), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.Is(unicode.M, r) }) {
-		ask = append(ask, `"`+w+`"*`) // only letters and digits: nothing in it means anything to the search
-	}
-	if len(ask) == 0 || len(ask) > 10 {
-		return c.json(map[string]any{"items": []any{}})
-	}
-	rows, err := c.a.db.Query("SELECT p.space, p.path, p.icon, p.mtime, snippet(page_text, 1, char(2), char(3), '…', 24) FROM page_text JOIN pages p ON p.id = page_text.rowid WHERE page_text MATCH ? AND p.space IN (?, ?) ORDER BY bm25(page_text, 8.0, 1.0) LIMIT 50", strings.Join(ask, " "), c.p.Slug, c.a.shared(c.p))
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	out := []map[string]any{}
-	for rows.Next() {
-		var key, p, icon, bit string
-		var at int64
-		if err := rows.Scan(&key, &p, &icon, &at, &bit); err != nil {
-			return err
-		}
-		out = append(out, map[string]any{"space": c.spaceName(key), "path": p, "name": path.Base(p), "icon": icon, "time": at, "text": bit})
-	}
-	return c.sayIf(rows.Err(), map[string]any{"items": out})
 }

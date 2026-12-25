@@ -61,5 +61,12 @@ if (write(changed, page) !== '# ALine one line two\n\nLine one\nline two   \n\n*
   if (`${rows}` !== '4,6,9,12,14' || `${d.lines}` !== `${rows}`) fail('lines of the blocks', '4,6,9,12,14', `${rows} / ${d.lines}`);
   if (names !== 'the-plan the-plan-1 größe--maß') fail('names of headings', '', names);
 }
+{ // the head of a page: the same cases as for the server
+  const { props, setProp } = await import(join(web, 'props.js').replace(/^/, 'file://')), is = (x) => JSON.stringify(x.map(({ key, values, list, fixed }) => [key, values, !!list, !!fixed]));
+  for (const c of JSON.parse(readFileSync(join(import.meta.dirname, '../../internal/page/testdata/heads.json'), 'utf8'))) {
+    if (is(props(c.text)) !== is(c.props)) fail(`head ${JSON.stringify(c.text)}`, is(c.props), is(props(c.text)));
+    for (const x of c.set) { const got = setProp(c.text, x.key, x.values, x.list); if (got !== x.text) fail(`head, ${x.key} = ${x.values}`, x.text, got); }
+  }
+}
 for (const f of process.argv.slice(2)) { const b = bad; for (const l of readFileSync(f, 'utf8').split('\n').filter(Boolean)) { const d = JSON.parse(l); check(d.title, d.text || ''); } console.log(f, `${pages} pages, ${blocks} blocks, ${bad - b} bad`); }
 process.exit(bad ? 1 : 0);

@@ -104,6 +104,11 @@ CREATE INDEX comments_path ON comments (space, path);
 CREATE INDEX comments_parent ON comments (parent);
 CREATE INDEX comments_share ON comments (share);
 ALTER TABLE shares ADD COLUMN comments INTEGER NOT NULL DEFAULT 0;
+`, `
+CREATE TABLE page_props (page INTEGER NOT NULL REFERENCES pages(id) ON DELETE CASCADE, pos INTEGER NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, list INTEGER NOT NULL,
+  low TEXT NOT NULL, folded TEXT NOT NULL, PRIMARY KEY (page, pos)) WITHOUT ROWID;
+CREATE INDEX page_props_low ON page_props (low, folded);
+UPDATE pages SET mtime = 0;
 `}
 
 // Broken says whether the file itself is damaged.

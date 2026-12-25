@@ -315,8 +315,12 @@ func TestReference(t *testing.T) {
 	first(p, "from")
 	ask("savePage", nil, m{"space": "mine", "path": "Documents/House/Garden.md", "text": "Tomatoes and beans.", "base": p.m["rev"], "keep": true})
 	key.refused(409, "changed", "PUT", "/api/page", m{"space": "mine", "path": "Documents/House/Garden.md", "text": "x", "base": p.m["rev"]})
-	first(ask("searchPages", m{"q": "beans"}, nil), "items")
+	ask("setProperties", nil, m{"space": "mine", "path": "Documents/House/Garden.md", "tags": []string{"garden", "winter"}, "add": []string{"spring"}, "remove": []string{"winter"}, "props": m{"status": "open", "cost": 40, "people": []string{"Kim"}, "nothing": nil}})
+	first(ask("searchPages", m{"q": "beans tag:garden status:open"}, nil), "items")
 	first(ask("listPages", nil, nil), "items")
+	first(ask("listTags", nil, nil), "props")
+	first(ask("listTags", nil, nil), "tags")
+	ask("changeTag", nil, m{"from": "garden", "to": "outside"})
 	first(ask("brokenLinks", nil, nil), "items")
 	said := ask("newComment", nil, m{"space": "mine", "path": "Documents/House/Garden.md", "text": "Which ones?", "quote": "beans", "before": "Tomatoes and ", "after": ".", "spot": 13}).m["id"]
 	ask("newComment", nil, m{"space": "mine", "path": "Documents/House/Garden.md", "text": "The red ones.", "parent": said})

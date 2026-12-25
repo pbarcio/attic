@@ -275,7 +275,7 @@ var (
 	special = regexp.MustCompile("[\\\\`*_\\[\\]<>~$=|&]")
 )
 
-var head = regexp.MustCompile(`^---[ \t]*\n(?s:.*?\n)?---[ \t]*(?:\n|$)`)
+var head = regexp.MustCompile(`^---[ \t]*\r?\n(?s:.*?\n)?---[ \t]*(?:\r?\n|$)`)
 
 // Icon is the picture a page has given itself, in its head.
 func Icon(text string) string {

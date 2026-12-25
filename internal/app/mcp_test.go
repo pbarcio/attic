@@ -63,6 +63,13 @@ func TestMCP(t *testing.T) {
 	is(share, true, "number 1", "comment", mine(m{"path": "Documents/Bread.md", "text": "How much?", "quote": "water, salt"}))
 	is(share, true, "number 2", "comment", mine(m{"path": "Documents/Bread.md", "text": "10 g", "reply_to": 1, "done": true}))
 	is(share, true, "1, about “water, salt”, done", "read_comments", mine(m{"path": "Documents/Bread.md"}))
+	is(share, true, "Its tags: food, rye", "set_properties", mine(m{"path": "Documents/Bread.md", "add_tags": []string{"food", "#rye"}, "properties": m{"status": "open", "minutes": 90}}))
+	is(share, true, "Bread.md  #food  #rye  minutes: 90  status: open", "list_pages", m{"tag": "#Food"})
+	is(share, true, "No page", "list_pages", m{"tag": "drink"})
+	is(share, true, "Bread.md", "search", m{"query": "tag:rye status:open"})
+	is(share, true, "Nothing", "search", m{"query": "-tag:rye status:open"})
+	is(share, true, "food\"", "set_properties", mine(m{"path": "Documents/Bread.md", "properties": m{"was": "food"}}))
+	is(share, true, "Its tags: . Its properties: {}", "set_properties", mine(m{"path": "Documents/Bread.md", "remove_tags": []string{"food", "rye"}, "properties": m{"status": nil, "minutes": nil, "was": nil}}))
 	is(look, false, "no tool", "comment", mine(m{"path": "Documents/Bread.md", "text": "x"}))
 	is(share, true, "secret.txt (6 B", "list_folder", mine(m{}))
 	is(share, true, "secret.txt", "search", m{"query": "secr"})
@@ -95,7 +102,7 @@ func TestMCP(t *testing.T) {
 	sam.must("POST", "/api/folders", m{"space": "mine", "path": "", "name": "Work"})
 	one := sam.script(m{"may": "share", "in": m{"space": "mine", "path": "Work"}})
 	for name, in := range map[string]m{"list_folder": {}, "read_file": {"path": "secret.txt"}, "read_page": {"path": "Documents/Bread.md"}, "write_file": {"path": "secret.txt", "text": "x", "replace": true}, "edit_page": {"path": "Documents/Bread.md", "old": "By", "new": "x"},
-		"move": {"path": "secret.txt", "to_space": "mine", "to_folder": "Work"}, "trash": {"paths": []string{"secret.txt"}}, "share": {"paths": []string{"secret.txt"}}, "new_folder": {"name": "x"}, "new_page": {"folder": "Documents", "title": "x", "text": "x"}, "search": {"query": "secret"}, "list_pages": {}, "write_page": {"path": "Documents/Bread.md", "text": "x"}} {
+		"move": {"path": "secret.txt", "to_space": "mine", "to_folder": "Work"}, "trash": {"paths": []string{"secret.txt"}}, "share": {"paths": []string{"secret.txt"}}, "new_folder": {"name": "x"}, "new_page": {"folder": "Documents", "title": "x", "text": "x"}, "search": {"query": "secret"}, "list_pages": {}, "set_properties": {"path": "Documents/Bread.md", "add_tags": []string{"x"}}, "write_page": {"path": "Documents/Bread.md", "text": "x"}} {
 		if got, ok := one.tool(name, mine(in)); ok {
 			t.Errorf("%s got out: %s", name, got)
 		}
