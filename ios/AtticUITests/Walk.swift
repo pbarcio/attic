@@ -357,4 +357,60 @@ import XCTest
         shot("s-done")
         XCTAssertTrue(names("Photos").contains { $0.hasPrefix("IMG_") }, "Not on the server: \(names("Photos"))")
     }
+    /// A link from Safari becomes a page in the documents.
+    func testShareLink() {
+        start(["-tab", "files"])
+        let s = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        s.open(URL(string: "https://example.com")!)
+        sleep(4)
+        shot("l-safari")
+        let share = s.buttons["ShareButton"].firstMatch
+        if !share.waitForExistence(timeout: 3) { s.buttons["MoreMenuButton"].firstMatch.tap(); sleep(1); shot("l-more") }
+        if share.exists { share.tap() } else { wait(s.buttons["Share"].firstMatch).tap() }
+        sleep(2)
+        shot("l-share")
+        wait(s.cells.matching(NSPredicate(format: "label == 'Attic'")).firstMatch).tap()
+        sleep(4)
+        shot("l-first")
+        s.buttons["Put it there"].firstMatch.tap()
+        sleep(3) // the sheet is gone sooner than this test can look
+        XCTAssertTrue(names("Documents").contains("Example Domain.md"), "No page: \(names("Documents"))")
+        api("POST", "/api/trash", ["items": [["space": "mine", "path": "Documents/Example Domain.md"]]])
+    }
+    /// Another app changes a file: the new one arrives, and the one before stays as an older version.
+    func testMarkup() {
+        start(["-tab", "files"])
+        let p = XCUIApplication(bundleIdentifier: "com.apple.Preview")
+        p.terminate() // else it still has its pens out from the last time
+        sleep(3)
+        let f = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
+        f.launch()
+        let browse = f.tabBars.buttons["Browse"].firstMatch
+        if browse.waitForExistence(timeout: 6) { browse.tap(); sleep(1) }
+        let attic = f.cells["DOC.sidebar.item.Attic"].firstMatch
+        for _ in 0..<4 where !attic.waitForExistence(timeout: 2) { browse.tap() }
+        wait(attic, 6).tap()
+        wait(f.staticTexts["My files"].firstMatch, 15).tap()
+        sleep(3)
+        f.cells["House, Folder"].firstMatch.tap()
+        sleep(3)
+        wait(f.cells.matching(NSPredicate(format: "identifier BEGINSWITH 'Lease'")).firstMatch).tap()
+        sleep(6)
+        shot("m-open")
+        let was = size("House", "Lease 2026.pdf")
+        wait(p.buttons["Markup"].firstMatch, 6).tap()
+        sleep(2)
+        shot("m-pens")
+        let page = p.scrollViews["PDFScrollView"].firstMatch
+        page.coordinate(withNormalizedOffset: .init(dx: 0.3, dy: 0.7)).press(forDuration: 0.05, thenDragTo: page.coordinate(withNormalizedOffset: .init(dx: 0.7, dy: 0.76)))
+        sleep(1)
+        shot("m-drawn")
+        f.activate()
+        sleep(8)
+        shot("m-back")
+        XCTAssertNotEqual(size("House", "Lease 2026.pdf"), was, "What was drawn isn’t on the server")
+        let before = api("GET", "/api/versions?space=mine&path=House/Lease%202026.pdf")["items"] as? [[String: Any]] ?? []
+        XCTAssertTrue(before.contains { $0["size"] as? Int == was }, "The one before is gone: \(before)")
+    }
+    private func size(_ folder: String, _ name: String) -> Int { (api("GET", "/api/files?space=mine&path=\(folder)")["items"] as? [[String: Any]] ?? []).first { $0["name"] as? String == name }?["size"] as? Int ?? 0 }
 }
