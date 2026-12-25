@@ -15,7 +15,8 @@ let docs = null, help = null; // with the editor it is large, so it comes when i
 const later = (what) => async (...a) => { docs ??= await import('./docs.js'); return docs[what](...a); };
 
 export const me = {};
-let status = {}, frame = null, turn = 0;
+export let status = {};
+let frame = null, turn = 0;
 
 /** Somewhere in the website: go('files', 'mine', 'a/b') or go('search', { q: 'x' }). */
 export const to = (page, ...rest) => {

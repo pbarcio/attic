@@ -17,6 +17,7 @@ Read this first when going on. The plan is in PLAN.md; every step there ends up 
 - [x] Links: password, end date, view limit, name, message, pause, "tell me", QR code; they follow files that move
 - [x] Requests for files, with limits and a folder for each sender
 - [x] An address (`SHARE_URL`) and a port (`SHARE_PORT`) that know nothing but share links
+- [x] Short links (`short.go`): a short address for a long one, with a name or without, that can lead somewhere else later
 - [x] Notifications through ntfy
 - [x] End-to-end encrypted links ("Send something sealed"): encrypted and opened in the browser, damage and cut-off files are noticed
 
@@ -48,6 +49,8 @@ Read this first when going on. The plan is in PLAN.md; every step there ends up 
 - [x] GitHub Actions: tests for pull requests, an image for each tag `v*` (never run so far)
 - [x] Bringing a copy of the database back, tried for real. What the database doesn't know any more turns up in the trash (`strays` in `keep.go`)
 - [x] A second look at everything the internet can reach (`limit.go`): passwords of links tried all at the same moment, one address keeping others from signing in, bodies that are announced and never come, ZIPs whose sizes add up to more than a number holds
+- [x] A second lock for the program that makes previews (`cage_calls_linux.go`, seccomp): no network, and it can't change anything, also where Landlock is missing
+- [x] Attacked by OWASP ZAP, as nobody and as the owner; govulncheck and gosec
 - [ ] The first public release: making the repository public, and a tag
 - [ ] A public demo server, which Apple needs for the review of the app
 

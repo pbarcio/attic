@@ -17,8 +17,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"rsc.io/qr"
-
 	"github.com/pbarcio/attic/internal/disk"
 	"github.com/pbarcio/attic/internal/page"
 )
@@ -55,11 +53,7 @@ func (h *share) sender() sender { return sender{p: h.p, share: h.id, visitor: h.
 
 // link is the address somebody gets.
 func (a *App) link(token string) string {
-	u := a.cfg.Public
-	if a.cfg.Share != nil {
-		u = a.cfg.Share
-	}
-	return u.String() + "/s/" + token
+	return a.linksAt().String() + "/s/" + token
 }
 
 // ---- for whoever shares
@@ -278,6 +272,13 @@ func (c *call) shareChange() error {
 			h.password = lockUp(*q.Password)
 		} else if h.kind != shareRequest && len(h.token) != 22 {
 			return no(400, "namepassword")
+		} else if h.kind != shareRequest { // a short link with a name leads here: then the password is all there is
+			var named int
+			if err := c.a.db.QueryRow("SELECT count(*) FROM shorts WHERE share = ? AND (named = 1 OR length(code) < ?)", h.id, shortShare).Scan(&named); err != nil {
+				return err
+			} else if named > 0 {
+				return no(400, "shortpassword")
+			}
 		}
 	}
 	_, err = c.a.db.Exec("UPDATE shares SET title = ?, message = ?, password = ?, expires = ?, max_views = ?, notify = ?, off = ?, max_files = ?, max_bytes = ? WHERE id = ?",
@@ -404,15 +405,7 @@ func (c *call) shareQR() error {
 	if err := c.a.db.QueryRow("SELECT token FROM shares WHERE id = ? AND person = ?", c.id(), c.p.ID).Scan(&tok); err != nil {
 		return err
 	}
-	q, err := qr.Encode(c.a.link(tok), qr.M)
-	if err != nil {
-		return err
-	}
-	q.Scale = 10
-	c.w.Header().Set("Content-Type", "image/png")
-	c.done = true
-	_, err = c.w.Write(q.PNG())
-	return err
+	return c.picture(c.a.link(tok))
 }
 
 // ---- passwords of links. (People have none.)

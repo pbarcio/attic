@@ -28,6 +28,9 @@ func Cage(dir, program string, args []string) error {
 			return err
 		}
 	}
+	if err := mute(); err != nil {
+		return err
+	}
 	return syscall.Exec(program, append([]string{program}, args...), os.Environ())
 }
 

@@ -226,6 +226,16 @@ func (a *App) guard(rt route) http.Handler {
 	})
 }
 
+// missing says 404 with a page that looks like one.
+type missing struct{ http.ResponseWriter }
+
+func (m *missing) WriteHeader(code int) {
+	if code == 200 {
+		code = 404
+	}
+	m.ResponseWriter.WriteHeader(code)
+}
+
 // page is the website itself: a handful of files that are inside the program.
 func (a *App) page(w http.ResponseWriter, r *http.Request, share bool) {
 	if r.Method != "GET" && r.Method != "HEAD" {
@@ -239,6 +249,17 @@ func (a *App) page(w http.ResponseWriter, r *http.Request, share bool) {
 	case p == "" && !share:
 		p = "index.html"
 	case share && (p == "" || p == "index.html"):
+		p = "nothing.html"
+	case (share || a.cfg.Share == nil) && len(p) <= 60 && shortName.MatchString(strings.ToLower(p)): // a short link, perhaps
+		c := &call{a: a, w: w, r: r, ip: a.cfg.clientIP(r.RemoteAddr, r.Header.Values("X-Forwarded-For"))}
+		if gone, err := c.shortGo(p); err != nil {
+			f := a.asFail(r, err)
+			http.Error(w, "Not now. Please try again later.", f.Status)
+			return
+		} else if gone {
+			return
+		}
+		w = &missing{ResponseWriter: w}
 		p = "nothing.html"
 	}
 	h := w.Header()
@@ -259,7 +280,11 @@ func (a *App) page(w http.ResponseWriter, r *http.Request, share bool) {
 		if err != nil || st.IsDir() {
 			break
 		}
-		h.Set("Cache-Control", "no-cache")
+		// private: Cloudflare would keep scripts for hours, whatever no-cache says, and mix old with new after an update.
+		// no-transform: it would also put a script of its own into the page. Only there, because it turns off packing as well.
+		if h.Set("Cache-Control", "private, no-cache"); strings.HasSuffix(p, ".html") {
+			h.Set("Cache-Control", "private, no-cache, no-transform")
+		}
 		if Version != "dev" {
 			h.Set("ETag", `"`+hash(Version + p)[:16]+`"`)
 		}

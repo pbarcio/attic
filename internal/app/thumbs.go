@@ -1,7 +1,9 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -67,19 +69,29 @@ func (t *thumbs) get(ctx context.Context, f *os.File, key string, e disk.Entry, 
 	}
 	end, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
-	tmp := filepath.Join(work, "picture.webp") // one at a time, so one name is enough
+	tmp := filepath.Join(work, "picture.webp")                              // one at a time, so one name is enough
+	pic, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) // open already: the program itself can't open any file for writing
+	if err != nil {
+		return nil, err
+	}
 	defer os.Remove(tmp)
-	cmd := exec.CommandContext(end, self, "cage", work, vips, "stdin", "--size", fmt.Sprintf("%dx%d>", size, size), "--rotate", "-o", tmp+"[Q=80,strip]")
+	defer pic.Close()
+	cmd := exec.CommandContext(end, self, "cage", work, vips, "stdin", "--size", fmt.Sprintf("%dx%d>", size, size), "--rotate", "-o", ".webp[Q=80,strip]")
 	cmd.Stdin = f
 	cmd.Dir = work
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + work, "VIPS_CONCURRENCY=1", "VIPS_DISC_THRESHOLD=48m", "TMPDIR=" + work}
 	if ext := strings.ToLower(path.Ext(e.Name)); ext != ".pdf" { // a "photo" that is something else inside isn't opened
 		cmd.Env = append(cmd.Env, "VIPS_BLOCK_UNTRUSTED=1")
 	}
-	out, err := cmd.CombinedOutput()
+	said := &bytes.Buffer{}
+	cmd.Stdout, cmd.Stderr = pic, said
+	err = cmd.Run()
+	if st, e := pic.Stat(); err == nil && (e != nil || st.Size() == 0) {
+		err = errors.New("nothing came out")
+	}
 	if err != nil {
 		t.bad.Store(id, true)
-		t.log.Printf("no small picture of a %s file: %v %.200s", path.Ext(e.Name), err, strings.TrimSpace(string(out)))
+		t.log.Printf("no small picture of a %s file: %v %.200s", path.Ext(e.Name), err, strings.TrimSpace(said.String()))
 		return nil, no(404, "nopicture")
 	}
 	if err := os.Rename(tmp, file); err != nil {

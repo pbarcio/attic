@@ -3,7 +3,7 @@
 #   sh ios/scripts/release.sh 7            the archive only: nothing is signed, nothing leaves the Mac
 #   sh ios/scripts/release.sh 7 export     signs it, too. Apple then registers the bundle ids of project.yml for your team
 #   sh ios/scripts/release.sh 7 upload     and sends it to App Store Connect (TestFlight)
-# Signing needs ~/.appstoreconnect/env (ASC_KEY_ID, ASC_ISSUER_ID, TEAM) and the key in ~/.appstoreconnect/private_keys.
+# Signing needs Xcode signed in with an Apple ID (Settings, Accounts), and TEAM=<your team> in ~/.appstoreconnect/env.
 set -e
 BUILD=${1:?the number of the build}
 WHAT=${2:-archive}
@@ -48,6 +48,6 @@ cat > build/Export.plist <<P
 <key>teamID</key><string>$TEAM</string><key>signingStyle</key><string>automatic</string>
 </dict></plist>
 P
-xcodebuild -exportArchive -archivePath "$A" -exportOptionsPlist build/Export.plist -exportPath "build/$WHAT" -allowProvisioningUpdates \
-  -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_"$ASC_KEY_ID".p8 -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" > export.log 2>&1 || true
+# With the account Xcode is signed in with: a key for App Store Connect may not make the group the app shares with its helpers.
+xcodebuild -exportArchive -archivePath "$A" -exportOptionsPlist build/Export.plist -exportPath "build/$WHAT" -allowProvisioningUpdates > export.log 2>&1 || true
 grep -E 'error|Upload succeeded|EXPORT' export.log

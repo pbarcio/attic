@@ -21,3 +21,14 @@ The link goes along when you move or rename what is in it. Under “Shares” yo
 “Send something sealed” encrypts files in your browser before they are sent. The key is only in the link, in the part after the #, which browsers never send to a server. So nobody can read them, not even whoever runs this one or stands in between.
 
 Send the whole link, best by another way than the password. Attic can’t show previews of sealed files, can’t search them, and can’t help when the link is lost.
+
+## Short links
+
+Under “Shares”, “Short link” makes a short address out of a long one, for a website or for one of your own links. It is easy to read out, to type, and to print as a QR code.
+
+- **A name of your own**, such as `/wifi`, or five random letters and digits.
+- **It can lead somewhere else later.** Choose “Change”: what you have printed or sent goes on working.
+- **You see how often it was opened.** That also counts programs that only make a preview, as messengers do. Attic doesn’t note who it was.
+- You can pause it, let it end on a day, or delete it.
+
+Short addresses can be guessed, so don’t use one for a secret. For links to your own shares Attic is careful: they get eight letters and digits, and a name only if the share has a password. When the share ends, its short link goes as well. A sealed link can’t be made shorter, because its key would have to be on the server.

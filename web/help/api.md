@@ -88,9 +88,21 @@ A page is a Markdown file in the folder `Documents`, so everything above works f
 | `POST /api/shares` | share | Makes one; answers with `id` and `link` |
 | `PUT /api/shares/{id}` | share \* | Changes it: the same words as when making one, `password` only if it is to change |
 | `DELETE /api/shares/{id}` | share \* | Ends it |
-| `GET /api/shares/{id}/qr` | share \* | The link as a QR code (SVG) |
+| `GET /api/shares/{id}/qr` | share \* | The link as a QR code (PNG) |
 
 For files: `{"kind": "files", "items": [things]}`. For a page on which others send you files: `{"kind": "request", "title": "Photos", "to": thing}`, and if you like `maxFiles` and `maxBytes`. Both know `title`, `message`, `password`, `expires` (a time), `views` (how often it can be opened), `notify` (tell me when it is), `off` (paused) and `name` (a link one can remember; it needs a password).
+
+### Short links
+
+| Address | May | What it does |
+| --- | --- | --- |
+| `GET /api/shorts` | share \* | Your short links, with how often each was opened |
+| `POST /api/shorts` | share \* | Makes one; answers with `id` and `link` |
+| `PUT /api/shorts/{id}` | share \* | Changes it; without `url` it goes on leading where it did |
+| `DELETE /api/shorts/{id}` | share \* | Deletes it |
+| `GET /api/shorts/{id}/qr` | share \* | The link as a QR code (PNG) |
+
+`{"url": "https://example.org/a/very/long/address"}` is enough. If you like: `name` (instead of random letters), `title` (only you see it), `expires` (a time) and `off` (paused).
 
 ## When something goes wrong
 

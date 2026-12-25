@@ -1,6 +1,6 @@
 // Share links: making one, asking for files, and the page with all of them.
 import { h, icon, get, post, put, del, size, when, many, tile, empty, act, sure, toast, menu, dialog, copyText, brief, oops, remember } from './lib.js';
-import { me, show, to } from './app.js';
+import { me, show, status, to } from './app.js';
 import { SPACES } from './files.js';
 import { send, arrived } from './upload.js';
 import { newKey, sealer } from './seal.js';
@@ -45,11 +45,17 @@ function options(kind, s) {
   return { el, value, title };
 }
 
-async function made(share, title, text) {
+/** kind: which list of the server it is in. A link of random letters can be made shorter; a sealed one can't, its key would have to be on the server. */
+async function made(share, title, text, kind = 'shares') {
   copyText(share.link).catch(() => {});
+  const words = h('span', share.link.replace(/^https?:\/\//, '')), shorter = kind === 'shares' && !share.link.includes('#') && h('button.btn.ghost', { onclick: act(async () => {
+    share = await post('/api/shorts', { url: share.link, title: share.title || '' }); kind = 'shorts';
+    words.textContent = share.link.replace(/^https?:\/\//, ''); shorter.remove(); if (!pic.hidden) pic.src = `/api/shorts/${share.id}/qr`; else pic.removeAttribute('src');
+    copyText(share.link).then(() => toast('The short link is copied')).catch(() => {});
+  }) }, icon('link'), 'Shorter');
   const pic = h('img.qr', { alt: 'QR code', hidden: true });
-  await dialog(title, (close) => [h('p.dialog-text', text), h('div.copy', { style: { 'margin-top': '14px' } }, h('span', share.link.replace(/^https?:\/\//, '')), h('button.btn.primary', { autofocus: true, onclick: act(() => copyText(share.link)) }, 'Copy')), pic,
-    h('div.modal-actions', h('button.btn.ghost', { style: { 'margin-right': 'auto' }, onclick: () => { pic.src ||= `/api/shares/${share.id}/qr`; pic.hidden = !pic.hidden; } }, icon('qr'), 'QR code'),
+  await dialog(title, (close) => [h('p.dialog-text', text), h('div.copy', { style: { 'margin-top': '14px' } }, words, h('button.btn.primary', { autofocus: true, onclick: act(() => copyText(share.link)) }, 'Copy')), pic,
+    h('div.modal-actions', h('button.btn.ghost', { style: { 'margin-right': 'auto' }, onclick: () => { if (!pic.getAttribute('src')) pic.src = `/api/${kind}/${share.id}/qr`; pic.hidden = !pic.hidden; } }, icon('qr'), 'QR code'), shorter,
       navigator.share && h('button.btn.ghost', { onclick: () => navigator.share({ url: share.link }).catch(() => {}) }, icon('up'), 'Send'), h('button.btn.primary', { onclick: () => close() }, 'Done'))]);
 }
 
@@ -107,8 +113,38 @@ async function change(s) {
 }
 const same = (s, more) => put(`/api/shares/${s.id}`, { title: s.title, message: s.message, expires: s.expires, views: s.maxViews, notify: s.notify, off: s.off, ...(s.kind === 'request' && { maxFiles: s.maxFiles, maxBytes: s.maxBytes }), ...more });
 
+// ---- short links: a short address that leads to a long one
+
+const plain = (u) => u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+export async function shortDialog(s) {
+  const now = Math.floor(Date.now() / 1000), d = s?.expires ? new Date(s.expires * 1000) : null;
+  const url = h('input', { required: true, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', inputmode: 'url', maxlength: '8000', placeholder: 'https://', value: s?.url || '' });
+  const name = h('input', { autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: '60', placeholder: 'wifi' }), title = h('input', { autocomplete: 'off', maxlength: '120', value: s?.title || '' });
+  const ends = h('input.sw', { type: 'checkbox', checked: !!d }), day = h('input', { type: 'date', hidden: !d, 'aria-label': 'Until', min: new Date().toISOString().slice(0, 10), value: new Date((d || new Date(Date.now() + 30 * DAY * 1000)) - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10) });
+  ends.addEventListener('change', () => { day.hidden = !ends.checked; });
+  const said = () => { const until = ends.checked ? Math.floor(new Date(`${day.value}T23:59:59`) / 1000) : 0; if (ends.checked && !(until > now)) { day.focus(); throw new Error('Please choose a day that is still to come.'); } return { url: url.value, title: title.value, expires: until }; };
+  const done = await dialog(s ? `Change ${s.link.replace(/^https?:\/\//, '')}` : 'Short link', (close) => h('form', { onsubmit: (e) => { e.preventDefault(); act(async () => close(s ? (await put(`/api/shorts/${s.id}`, said()), true) : await post('/api/shorts', { ...said(), name: name.value })))({ currentTarget: e.submitter }); } },
+    h('p.dialog-text', s ? 'The short address stays the same, wherever it leads.' : 'A short address that leads to a long one. Short addresses can be guessed, so don’t use one for a secret.'),
+    h('label.field', h('span', 'Where it leads'), url), !s && h('label.field', h('span', 'A name of your own (else five random letters and digits)'), name), h('label.field', h('span', 'A note for you (if you like)'), title),
+    h('label.opt', h('div', h('b', 'Stops working'), h('small', 'At the end of a day you choose')), ends), day,
+    h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: () => close() }, 'Cancel'), h('button.btn.primary', s ? 'Save' : [icon('link'), 'Make it short']))), { picture: h('span.ic.k-code', icon('link')) });
+  if (!done) return;
+  if (s) toast('Saved'); else await made(done, 'Here is the short link', 'It is copied already.', 'shorts');
+  show().catch(oops);
+}
+
+function shortRow(s) {
+  const now = Date.now() / 1000, address = s.link.replace(/^https?:\/\//, ''), out = s.expires && s.expires <= now;
+  return h('div.share', { class: s.over ? 'over' : '' }, h('span.ic.k-code', icon('link')), h('div', h('b', { title: s.title || s.url }, address), h('small', { title: s.url }, `${s.title ? `${s.title} · ` : ''}${s.share ? 'a share of yours' : plain(s.url)}`),
+    h('div.badges', h('span.badge', icon('eye'), s.opens ? `Opened ${many(s.opens, 'time')}, last ${when(s.seen).toLowerCase()}` : 'Not opened yet'), s.off ? h('span.badge.warn', icon('x'), 'Paused') : s.expires > 0 && h('span.badge', { class: out ? 'warn' : '' }, icon('clock'), out ? 'Over' : `Until ${date(s.expires)}`))),
+  h('div.btns', !s.over && h('button.btn.ghost.small', { onclick: act(() => copyText(s.link)) }, icon('copy'), 'Copy link'), h('button.icon-btn', { 'aria-label': `What to do with ${address}`, onclick: (e) => menu(e.currentTarget, [
+    !s.over && ['copy', 'Copy the link', () => copyText(s.link)], !s.over && ['qr', 'QR code, send', () => made(s, address, 'The link is copied.', 'shorts')], ['eye', 'Open where it leads', () => { window.open(s.url, '_blank', 'noopener'); }],
+    null, ['edit', 'Change', () => shortDialog(s)], s.off ? ['play', 'Go on', async () => { await put(`/api/shorts/${s.id}`, { title: s.title, expires: s.expires, off: false }); await show(); }] : !out && ['clock', 'Pause', async () => { await put(`/api/shorts/${s.id}`, { title: s.title, expires: s.expires, off: true }); await show(); }],
+    ['trash', 'Delete', async () => { if (await sure('Delete this short link?', 'It stops working for everybody at once, also where it is printed. Where it leads stays as it is.', 'Delete it', { danger: true })) { await del(`/api/shorts/${s.id}`); await show(); } }, true]]) }, icon('more'))));
+}
+
 export async function page() {
-  const { items } = await get('/api/shares'), now = Date.now() / 1000;
+  const [{ items }, { items: shorts }] = await Promise.all([get('/api/shares'), status.demo ? { items: [] } : get('/api/shorts')]), now = Date.now() / 1000;
   const full = (s) => s.maxViews > 0 && s.views >= s.maxViews;
   const row = (s) => {
     const over = s.over || full(s), asks = s.kind === 'request', sealed = s.kind === 'sealed', key = sealed && remember(`sealed_${s.id}`), first = s.items?.[0], left = s.expires - now;
@@ -125,8 +161,8 @@ export async function page() {
       ['trash', 'End it', async () => { if (await sure('End this link?', 'It stops working for everybody at once. ' + (sealed ? 'The sealed files are deleted.' : 'The files stay where they are.'), 'End it', { danger: true })) { await del(`/api/shares/${s.id}`); await show(); } }, true]]) }, icon('more'))));
   };
   const live = items.filter((s) => !s.over && !full(s)), past = items.filter((s) => !live.includes(s));
-  return [h('div.head', h('div', h('h1', 'Shares'), h('p', live.length ? `${many(live.length, 'link')} working` : '')), h('button.btn.primary', { onclick: act(() => askDialog({ space: 'mine', path: '' })) }, icon('inbox'), 'Ask for files')),
-    !items.length && empty('link', 'Nothing is shared', 'Choose “Share” in the menu of a file or folder. Or ask somebody for files: they get a link and put them in.'),
-    live.length > 0 && h('div.panel', live.map(row)), past.length > 0 && h('section.section', { style: { 'margin-top': '28px' } }, h('div.row-head', h('h2', 'Not working any more')), h('div.panel', past.map(row)))].filter(Boolean);
+  return [h('div.head', h('div', h('h1', 'Shares'), h('p', live.length ? `${many(live.length, 'link')} working` : '')), h('div.btns', !status.demo && h('button.btn.ghost', { onclick: act(() => shortDialog()) }, icon('link'), 'Short link'), h('button.btn.primary', { onclick: act(() => askDialog({ space: 'mine', path: '' })) }, icon('inbox'), 'Ask for files'))),
+    !items.length && !shorts.length && empty('link', 'Nothing is shared', 'Choose “Share” in the menu of a file or folder. Or ask somebody for files: they get a link and put them in.'),
+    live.length > 0 && h('div.panel', live.map(row)), shorts.length > 0 && h('section.section', { style: live.length ? { 'margin-top': '28px' } : {} }, h('div.row-head', h('h2', 'Short links')), h('div.panel', shorts.map(shortRow))), past.length > 0 && h('section.section', { style: { 'margin-top': '28px' } }, h('div.row-head', h('h2', 'Not working any more')), h('div.panel', past.map(row)))].filter(Boolean);
 }
 addEventListener('attic:share', (e) => shareDialog(e.detail).catch(oops));

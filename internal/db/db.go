@@ -82,6 +82,12 @@ CREATE TRIGGER keys_gone AFTER DELETE ON sessions WHEN old.kind = 'key' BEGIN UP
 `, `
 ALTER TABLE sessions ADD COLUMN app INTEGER NOT NULL DEFAULT 0;
 CREATE TRIGGER app_gone AFTER DELETE ON sessions WHEN old.kind = 'app' BEGIN DELETE FROM sessions WHERE app = old.id; END;
+`, `
+CREATE TABLE shorts (
+  id INTEGER PRIMARY KEY, person INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, code TEXT NOT NULL UNIQUE, named INTEGER NOT NULL, url TEXT NOT NULL,
+  share INTEGER REFERENCES shares(id) ON DELETE CASCADE, title TEXT NOT NULL, expires INTEGER NOT NULL, off INTEGER NOT NULL DEFAULT 0, opens INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
+CREATE INDEX shorts_person ON shorts (person);
+CREATE INDEX shorts_share ON shorts (share);
 `}
 
 // Broken says whether the file itself is damaged.

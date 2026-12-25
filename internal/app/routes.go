@@ -106,6 +106,13 @@ var routes = []route{
 	{method: "DELETE", path: "/api/shares/{id}", who: person, key: mayShare, wide: true, do: (*call).shareDrop},
 	{method: "GET", path: "/api/shares/{id}/qr", who: person, key: mayShare, wide: true, do: (*call).shareQR},
 	{method: "POST", path: "/api/shares/{id}/sealed", who: person, do: (*call).sealNew},
+
+	// short links. Where they lead to is no address in here: page looks for them
+	{method: "GET", path: "/api/shorts", who: person, real: true, key: mayShare, wide: true, do: (*call).shortList},
+	{method: "POST", path: "/api/shorts", who: person, real: true, key: mayShare, wide: true, do: (*call).shortNew},
+	{method: "PUT", path: "/api/shorts/{id}", who: person, real: true, key: mayShare, wide: true, do: (*call).shortChange},
+	{method: "DELETE", path: "/api/shorts/{id}", who: person, real: true, key: mayShare, wide: true, do: (*call).shortDrop},
+	{method: "GET", path: "/api/shorts/{id}/qr", who: person, real: true, key: mayShare, wide: true, do: (*call).shortQR},
 	{method: "PUT", path: "/api/notify", who: person, real: true, do: (*call).notifyChange},
 
 	// and for whoever has one. These are the only ones the address for share links knows
