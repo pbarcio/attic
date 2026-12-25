@@ -76,7 +76,7 @@ enum TabName: String, Hashable { case home, files, docs, servers, more }
             me = m
         } catch { if Trouble.of(error).code == "signin" { oops(error) } }
     }
-    func back() { changes += 1; Task { await refreshMe(); await kept.refresh() } }
+    func back() { changes += 1; Task { await refreshMe(); await kept.refresh() }; if let account { Files.changed(account) } }
     func changed() { changes += 1; Task { await refreshMe() }; if let account { Files.changed(account) } }
 
     // MARK: saying something

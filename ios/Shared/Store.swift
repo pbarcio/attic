@@ -88,6 +88,15 @@ final class Store: @unchecked Sendable {
     func all(after: String, _ n: Int) throws -> [Row] { try ask("SELECT \(Self.columns) FROM items WHERE id > ? ORDER BY id LIMIT ?", [after, n]) }
     /// The folders Files has looked into, the last ones first
     func looked(_ n: Int) throws -> [Row] { try ask("SELECT id, '', '', '', '', 0, 0, 0 FROM looked ORDER BY at DESC LIMIT ?", [n]).compactMap { try row($0.id) } }
+    /// Known already, and not asked for in the last seconds
+    func due(_ id: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard (try? number("SELECT count(*) FROM looked WHERE id = ?", [id])) == 1, -(asked[id] ?? .distantPast).timeIntervalSinceNow > 3 else { return false }
+        asked[id] = .now
+        return true
+    }
+    private var asked: [String: Date] = [:]
     func looks(_ id: String) throws { try run("INSERT INTO looked VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET at = excluded.at", [id, Int64(Date.now.timeIntervalSince1970)]) }
 
     // MARK: what has changed

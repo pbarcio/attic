@@ -1,5 +1,9 @@
 import FileProvider
+import os
 import UniformTypeIdentifiers
+
+/// For looking at what Files asks for: log stream --predicate 'subsystem == "attic.files"'. No names, only the ids from the store.
+let journal = Logger(subsystem: "attic.files", category: "calls")
 
 /// Attic in Apple's Files app, and in every app that opens or saves files. One of these runs for each Attic somebody is signed in to.
 @objc(AtticFilesProvider) final class Provider: NSObject, NSFileProviderReplicatedExtension, NSFileProviderThumbnailing, @unchecked Sendable {
@@ -45,11 +49,20 @@ import UniformTypeIdentifiers
         return Progress()
     }
     func enumerator(for id: NSFileProviderItemIdentifier, request: NSFileProviderRequest) throws -> NSFileProviderEnumerator {
+        journal.debug("enumerator \(id.rawValue, privacy: .public)")
         guard let store else { throw NSFileProviderError(.cannotSynchronize) }
         guard let server = Server(account) else { throw NSFileProviderError(.notAuthenticated) }
         if id == .trashContainer { throw NSFileProviderError(.noSuchItem) } // Attic's trash is in the app
-        if id != .workingSet, id != .rootContainer { guard try store.row(id.rawValue)?.folder == true else { throw NSFileProviderError(.noSuchItem) } }
+        if id != .workingSet, id != .rootContainer, try store.row(id.rawValue) == nil { throw NSFileProviderError(.noSuchItem) }
+        if id != .workingSet, let r = try store.row(id.rawValue), r.folder, store.due(r.id) { look(r, server, store) }
         return Listing(id: id, domain: domain, server: server, store: store)
+    }
+    /// Files keeps what it knows of a folder, and nobody tells it when something changes on the server. So it is looked up whenever somebody opens the folder.
+    private func look(_ r: Store.Row, _ server: Server, _ store: Store) {
+        Task {
+            guard let was = try? store.last(), (try? await Listing.refresh(r, server, store)) != nil, let now = try? store.last(), now != was else { return }
+            NSFileProviderManager(for: domain)?.signalEnumerator(for: .workingSet) { _ in }
+        }
     }
     func fetchContents(for id: NSFileProviderItemIdentifier, version: NSFileProviderItemVersion?, request: NSFileProviderRequest, completionHandler done: @escaping (URL?, NSFileProviderItem?, Error?) -> Void) -> Progress {
         let p = Progress(totalUnitCount: 100), domain = domain
@@ -190,6 +203,7 @@ final class Listing: NSObject, NSFileProviderEnumerator, @unchecked Sendable {
         }
     }
     func enumerateItems(for o: NSFileProviderEnumerationObserver, startingAt page: NSFileProviderPage) {
+        journal.debug("items \(self.id.rawValue, privacy: .public)")
         tasks.append(Task {
             do {
                 switch id {
@@ -200,17 +214,19 @@ final class Listing: NSObject, NSFileProviderEnumerator, @unchecked Sendable {
                     o.finishEnumerating(upTo: nil)
                 default:
                     guard let r = try store.row(id.rawValue) else { throw NSFileProviderError(.noSuchItem) }
+                    if !r.folder { o.didEnumerate([Thing(r)]); return o.finishEnumerating(upTo: nil) } // an app has it open and wants to hear of it
                     try await Self.refresh(r, server, store)
                     try store.looks(r.id)
                     let all = try store.children(r.id)
                     for i in stride(from: 0, to: all.count, by: 200) { o.didEnumerate(all[i..<min(all.count, i + 200)].map(Thing.init)) }
                     o.finishEnumerating(upTo: nil)
                 }
-            } catch { o.finishEnumeratingWithError(Provider.said(error)) }
+            } catch { journal.debug("wrong: \(error, privacy: .public)"); o.finishEnumeratingWithError(Provider.said(error)) }
         })
     }
     func currentSyncAnchor(completionHandler done: @escaping (NSFileProviderSyncAnchor?) -> Void) { done((try? store.last()).map { .init(Data("\(store.mark) \($0)".utf8)) }) }
     func enumerateChanges(for o: NSFileProviderChangeObserver, from anchor: NSFileProviderSyncAnchor) {
+        journal.debug("changes \(self.id.rawValue, privacy: .public) from \(String(decoding: anchor.rawValue, as: UTF8.self), privacy: .public)")
         tasks.append(Task {
             do {
                 let a = String(decoding: anchor.rawValue, as: UTF8.self).split(separator: " ")
@@ -224,12 +240,15 @@ final class Listing: NSObject, NSFileProviderEnumerator, @unchecked Sendable {
                             try await g.waitForAll()
                         }
                     }
-                } else if let r = try store.row(id.rawValue) { try await Self.refresh(r, server, store); try store.looks(r.id) } else { throw NSFileProviderError(.noSuchItem) }
+                } else if let r = try store.row(id.rawValue) {
+                    if r.folder { try await Self.refresh(r, server, store); try store.looks(r.id) } else if let up = try store.row(r.parent) { try await Self.refresh(up, server, store) }
+                } else { throw NSFileProviderError(.noSuchItem) }
                 guard let c = try store.since(n, in: id == .workingSet ? nil : id.rawValue) else { throw NSFileProviderError(.syncAnchorExpired) }
+                journal.debug("changed \(c.now.count), gone \(c.gone.count)")
                 for i in stride(from: 0, to: c.now.count, by: 200) { o.didUpdate(c.now[i..<min(c.now.count, i + 200)].map(Thing.init)) }
                 if !c.gone.isEmpty { o.didDeleteItems(withIdentifiers: c.gone.map { .init($0) }) }
                 o.finishEnumeratingChanges(upTo: .init(Data("\(store.mark) \(c.last)".utf8)), moreComing: false)
-            } catch { o.finishEnumeratingWithError(Provider.said(error)) }
+            } catch { journal.debug("wrong: \(error, privacy: .public)"); o.finishEnumeratingWithError(Provider.said(error)) }
         })
     }
 }

@@ -27,3 +27,86 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(Pairing(URLComponents(string: "attic://pair?server=javascript%3Aalert&code=x")!))
     }
 }
+
+/// What the Files app is told: it must never lose sight of a thing, and never hear of one twice under two names.
+final class StoreTests: XCTestCase {
+    private var file = URL.temporaryDirectory.appending(path: "store.db"), store: Store!
+    override func setUpWithError() throws { file = URL.temporaryDirectory.appending(path: "store-\(UUID().uuidString).db"); store = try Store(file) }
+    private let mine = Store.roots[0], shared = Store.roots[1]
+    private func item(_ path: String, folder: Bool = false, size: Int64 = 1, time: Int64 = 1) -> Item { Item(space: "mine", path: path, name: (path as NSString).lastPathComponent, folder: folder, size: size, time: time) }
+    private func sync(_ r: Store.Row, _ i: [Item]) throws { XCTAssertTrue(try store.sync(r, i, asked: store.writes)) }
+
+    func testNothingNewIsNothingNew() throws {
+        let list = [item("a.txt"), item("Reports", folder: true, time: 5), item("ünï ‘x’ 😀.pdf")]
+        try sync(mine, list)
+        XCTAssertEqual(Set(try store.children("mine").map(\.name)), ["a.txt", "Reports", "ünï ‘x’ 😀.pdf"])
+        let n = try store.last()
+        try sync(mine, [item("a.txt"), item("Reports", folder: true, time: 9), item("ünï ‘x’ 😀.pdf")]) // a folder's time says nothing
+        XCTAssertEqual(try store.last(), n)
+        XCTAssertEqual(try store.since(n, in: nil)?.now.count, 0)
+    }
+    func testChangesHaveOneName() throws {
+        try sync(mine, [item("a.txt"), item("b.txt"), item("c.txt")])
+        let a = try XCTUnwrap(store.row(Place(space: "mine", path: "a.txt"))), b = try XCTUnwrap(store.row(Place(space: "mine", path: "b.txt"))), n = try store.last()
+        try sync(mine, [item("a.txt", size: 2, time: 3), item("c.txt"), item("d.txt")])
+        let c = try XCTUnwrap(store.since(n, in: "mine"))
+        XCTAssertEqual(Set(c.now.map(\.name)), ["a.txt", "d.txt"])
+        XCTAssertEqual(c.now.first { $0.name == "a.txt" }?.id, a.id)
+        XCTAssertEqual(c.gone, [b.id])
+        XCTAssertEqual(c.last, try store.last())
+    }
+    func testMovingAFolderKeepsWhatIsInIt() throws {
+        try sync(mine, [item("Reports", folder: true), item("Old", folder: true)])
+        let r = try XCTUnwrap(store.row(Place(space: "mine", path: "Reports"))), old = try XCTUnwrap(store.row(Place(space: "mine", path: "Old")))
+        try sync(r, [item("Reports/2026", folder: true), item("Reports/%_.txt")])
+        let year = try XCTUnwrap(store.row(Place(space: "mine", path: "Reports/2026")))
+        try sync(year, [item("Reports/2026/May.pdf")])
+        let may = try XCTUnwrap(store.row(Place(space: "mine", path: "Reports/2026/May.pdf"))), n = try store.last()
+        let now = try store.moved(r, to: old, path: "Old/Reports 2")
+        XCTAssertEqual([now.id, now.parent, now.name], [r.id, old.id, "Reports 2"])
+        XCTAssertEqual(try store.row(may.id)?.path, "Old/Reports 2/2026/May.pdf")
+        XCTAssertEqual(try store.row(may.id)?.parent, year.id)
+        let c = try XCTUnwrap(store.since(n, in: "mine"))
+        XCTAssertTrue(c.gone.isEmpty) // moved, not gone
+        XCTAssertEqual(c.now.first { $0.id == r.id }?.parent, old.id)
+        // and into the other half of Attic
+        _ = try store.moved(now, to: shared, path: "Reports")
+        XCTAssertEqual(try store.row(may.id)?.place, Place(space: "shared", path: "Reports/2026/May.pdf"))
+    }
+    func testAFolderGoesWithAllThatIsInIt() throws {
+        try sync(mine, [item("A", folder: true), item("AB", folder: true)])
+        let a = try XCTUnwrap(store.row(Place(space: "mine", path: "A"))), ab = try XCTUnwrap(store.row(Place(space: "mine", path: "AB")))
+        try sync(a, [item("A/x.txt")])
+        try sync(ab, [item("AB/y.txt")])
+        let n = try store.last()
+        try store.removed(a)
+        XCTAssertEqual(try store.since(n, in: nil)?.gone.count, 2)
+        XCTAssertNotNil(try store.row(Place(space: "mine", path: "AB/y.txt")))
+    }
+    func testAListFromBeforeIsNotBelieved() throws {
+        try sync(mine, [])
+        let asked = store.writes
+        let new = try store.added(.init(id: "n", parent: "mine", space: "mine", path: "new.txt", name: "new.txt", folder: false, size: 1, time: 1))
+        XCTAssertFalse(try store.sync(mine, [], asked: asked)) // the server was asked before the file was there
+        XCTAssertEqual(try store.row(new.id)?.name, "new.txt")
+        // sent once more, as a newer version: still the same thing
+        XCTAssertEqual(try store.added(.init(id: "other", parent: "mine", space: "mine", path: "new.txt", name: "new.txt", folder: false, size: 2, time: 2)).id, "n")
+    }
+    func testAFileInPlaceOfAFolder() throws {
+        try sync(mine, [item("x", folder: true)])
+        let was = try XCTUnwrap(store.row(Place(space: "mine", path: "x"))), n = try store.last()
+        try sync(mine, [item("x")])
+        XCTAssertEqual(try store.since(n, in: nil)?.gone, [was.id])
+        XCTAssertNotEqual(try store.row(Place(space: "mine", path: "x"))?.id, was.id)
+    }
+    func testItRemembers() throws {
+        try sync(mine, [item("a.txt")])
+        let id = try store.row(Place(space: "mine", path: "a.txt"))?.id, mark = store.mark, n = try store.last()
+        store = nil
+        store = try Store(file)
+        XCTAssertEqual(try store.row(Place(space: "mine", path: "a.txt"))?.id, id)
+        XCTAssertEqual(store.mark, mark)
+        XCTAssertEqual(try store.last(), n)
+        XCTAssertNil(try store.since(n + 5, in: nil)) // a number from another book
+    }
+}

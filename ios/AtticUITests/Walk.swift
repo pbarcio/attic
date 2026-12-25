@@ -24,7 +24,7 @@ import XCTest
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         wait(system.buttons["Continue"].firstMatch).tap()
         let web = app.webViews.firstMatch
-        wait(web.buttons["Open the demo"].firstMatch, 20).tap()
+        if web.buttons["Open the demo"].firstMatch.waitForExistence(timeout: 12) { web.buttons["Open the demo"].firstMatch.tap() } // else Safari is signed in from the last time
         wait(web.buttons["Connect"].firstMatch, 20)
         shot("s-web")
         web.buttons["Connect"].firstMatch.tap()
@@ -101,7 +101,8 @@ import XCTest
 
     func testPage() {
         start(["-tab", "docs"])
-        wait(text("House")).tap()
+        wait(text("House"))
+        if !text("Garden").waitForExistence(timeout: 2) { text("House").tap() } // the tree stays as it was
         wait(text("Garden")).tap()
         let web = app.webViews.firstMatch
         wait(web.staticTexts["This year"].firstMatch, 20).tap()
@@ -168,8 +169,73 @@ import XCTest
         wait(f.staticTexts["My files"].firstMatch, 15).tap()
         sleep(4)
         shot("a-mine")
-        print("FILESTREE"); print(f.debugDescription)
+        // something new from the website is there when the folder is opened
+        api("POST", "/api/folders", ["space": "mine", "path": "", "name": "From the web"])
+        f.buttons["Back"].firstMatch.tap()
+        wait(f.staticTexts["My files"].firstMatch, 15).tap()
+        XCTAssertTrue(f.cells["From the web, Folder"].firstMatch.waitForExistence(timeout: 25), "Files hears nothing of a new folder")
+        shot("a-web")
+        // a file comes when it is opened
+        f.cells["House, Folder"].firstMatch.tap()
+        sleep(3)
+        shot("a-house")
+        let lease = f.cells.matching(NSPredicate(format: "identifier BEGINSWITH 'Lease'")).firstMatch
+        wait(lease).tap()
+        sleep(6)
+        shot("a-open")
+        f.activate() // Preview has it now
+        sleep(2)
+        shot("a-back")
+        // a second one of it: Files sends a file
+        lease.press(forDuration: 1.2)
+        wait(f.buttons["Duplicate"].firstMatch).tap()
+        sleep(6)
+        shot("a-twice")
+        XCTAssertTrue(names("House").contains("Lease 2026 2.pdf"), "No second lease: \(names("House"))")
+        api("POST", "/api/trash", ["items": [["space": "mine", "path": "House/Lease 2026 2.pdf"]]])
+        // a new folder, another name, and away with it
+        f.buttons["More"].firstMatch.tap()
+        wait(f.buttons["New Folder"].firstMatch).tap()
+        sleep(1)
+        f.typeText("Made in Files\n")
+        sleep(5)
+        shot("a-made")
+        XCTAssertTrue(names("House").contains("Made in Files"), "The server has no “Made in Files”: \(names("House"))")
+        f.cells["Made in Files, Folder"].firstMatch.press(forDuration: 1.2)
+        wait(f.buttons["Rename"].firstMatch).tap()
+        sleep(1)
+        f.typeText(" 2\n")
+        sleep(5)
+        shot("a-named")
+        XCTAssertTrue(names("House").contains { $0.hasPrefix("Made in Files") && $0.hasSuffix("2") } || names("House").contains("2"), "No other name: \(names("House"))")
+        let made = f.cells.matching(NSPredicate(format: "identifier CONTAINS '2, Folder'")).firstMatch
+        wait(made).press(forDuration: 1.2)
+        shot("a-menu")
+        wait(f.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete'")).firstMatch).tap()
+        sleep(1)
+        shot("a-sure")
+        let sure = f.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete'")).firstMatch
+        if sure.exists { sure.tap() }
+        sleep(5)
+        shot("a-gone")
+        XCTAssertFalse(names("House").contains { $0.hasPrefix("Made in Files") }, "Still there: \(names("House"))")
+        api("POST", "/api/trash", ["items": [["space": "mine", "path": "From the web"]]])
     }
+    /// The same as somebody on the website
+    @discardableResult private func api(_ method: String, _ path: String, _ body: [String: Any]? = nil) -> [String: Any] {
+        var r = URLRequest(url: URL(string: (env["SERVER"] ?? "") + path)!)
+        r.httpMethod = method
+        r.setValue("Bearer \(env["KEY"] ?? "")", forHTTPHeaderField: "Authorization")
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = body.flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+        let e = expectation(description: path), box = Box()
+        URLSession.shared.dataTask(with: r) { d, _, _ in box.said = d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]; e.fulfill() }.resume()
+        wait(for: [e], timeout: 15)
+        return box.said
+    }
+    private final class Box: @unchecked Sendable { var said: [String: Any] = [:] }
+    private func names(_ folder: String) -> [String] { (api("GET", "/api/files?space=mine&path=\(folder)")["items"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String } }
+
     /// Photos -> Share -> Attic
     func testShare() {
         start(["-tab", "files"])
@@ -187,6 +253,17 @@ import XCTest
         wait(p.cells.matching(NSPredicate(format: "label == 'Attic'")).firstMatch).tap()
         sleep(4)
         shot("s-first")
-        print("PHOTOSTREE"); print(p.debugDescription)
+        if !p.buttons["Where to: Photos"].firstMatch.exists { // it remembers the last place
+            p.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Where to'")).firstMatch.tap()
+            wait(p.staticTexts["Photos"].firstMatch).tap()
+            sleep(1)
+            shot("s-where")
+            wait(p.buttons["Here"].firstMatch).tap()
+            sleep(1)
+        }
+        p.buttons["Put it there"].firstMatch.tap()
+        wait(p.staticTexts["It’s in your attic"].firstMatch, 30)
+        shot("s-done")
+        XCTAssertTrue(names("Photos").contains { $0.hasPrefix("IMG_") }, "Not on the server: \(names("Photos"))")
     }
 }

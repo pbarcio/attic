@@ -11,6 +11,15 @@ The app never sees your passkey or a password. Which phones are signed in is on 
 
 If the server can only be reached at home or over a VPN, the phone needs that too.
 
+## What it does
+
+- **Photos, files, paper.** The plus puts photos and files from the phone into Attic, takes pictures, and scans paper into a PDF. What is on its way stands at the bottom, also when the connection breaks and comes back.
+- **On the way.** “Keep on this device” in the menu of a file or folder: then it opens without a connection.
+- **From other apps.** “Attic” in the share menu takes photos, files, links and text. A link or a text becomes a page in your documents.
+- **In Apple’s Files.** Attic stands beside iCloud Drive there, so every app can open files from it and save into it. Files asks once whether you want to turn it on. What you delete there goes into Attic’s trash, although Files says it can’t be undone.
+- **Your other servers.** Under “Servers” the phone connects to a server over SFTP by itself, without Attic in between. It has a key of its own for each, which never leaves the phone; it only reads.
+- **Locked.** Under Settings the app can ask for Face ID, Touch ID or the code of the phone. The lock doesn’t count in Apple’s Files.
+
 ## Without the app
 
 The website works on every phone. In Safari, “Add to Home Screen” puts it beside your apps.

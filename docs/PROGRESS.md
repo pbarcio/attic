@@ -49,5 +49,14 @@ Read this first when going on. The plan is in PLAN.md; every step there ends up 
 - [ ] The first public release: making the repository public, and a tag
 - [ ] A public demo server, which Apple needs for the review of the app
 
-## Then
-Step 6 of PLAN.md: the app.
+## Step 6: the app for iPhone and iPad (`ios/`)
+SwiftUI, iOS 17 and later. `xcodegen generate` makes the Xcode project. The bundle id in `project.yml` is a placeholder; nothing has been sent to Apple.
+- [x] Sign-in (`phone.go`, `web/phone.js`): the website asks "Connect this iPhone?", the app gets a key with PKCE; or a QR code from the website. Each phone is a device that can be signed out
+- [x] Files, favorites, search, uploads in pieces with their progress, versions, trash, share links and requests
+- [x] Documents with the website's editor in a web view that has a session of its own, tied to the app's
+- [x] What is kept on the device, the scanner, the lock
+- [x] SFTP straight from the phone (`Core/SFTP.swift`, on Apple's swift-nio-ssh): only reading, a key for each server
+- [x] In the share menu of other apps (`AtticShare`) and in Apple's Files (`AtticFiles`; what Files knows is in `Shared/Store.swift`)
+- [x] Unit tests (`AtticTests`) and walks through the whole app in a simulator (`AtticUITests`), against a demo server
+- [ ] A real iPhone: camera, scanner, Face ID, the key in the Secure Enclave, uploads on a mobile network
+- [ ] TestFlight and the App Store: needs a bundle id, and a public demo server for the review
