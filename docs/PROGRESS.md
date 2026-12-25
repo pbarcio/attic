@@ -73,3 +73,6 @@ SwiftUI, iOS 17 and later. `xcodegen generate` makes the Xcode project. Who buil
 - [x] Bundle ids registered, a signed build made (`scripts/release.sh`, with the account Xcode is signed in with: App Groups can't be had with an API key)
 - [x] TestFlight: builds 1 and 2 (1.0) on 2026-12-25, for the owner's own devices
 - [ ] The App Store: needs a public demo server for the review
+
+## The list for the next build of the app
+- [ ] Trash: "Empty the trash" and "Delete for good" for one file. Today only the website can, because `DELETE /api/trash` wants a fresh passkey (`fresh` in `routes.go`) and a key of the app doesn't count as one. Needs a way for the app to prove who is there (Face ID or the code, checked by the server), without letting other keys delete for good
