@@ -263,6 +263,7 @@ func TestEveryAddressIsGuarded(t *testing.T) {
 	// a new address for everybody has to be added here on purpose
 	for _, k := range []string{"GET /api/health", "GET /api/status", "POST /api/demo", "POST /api/setup", "POST /api/invited", "POST /api/join/start", "POST /api/join/finish", "POST /api/auth/passkey/start",
 		"POST /api/auth/passkey/finish", "POST /api/auth/provider", "GET /api/auth/provider/back", "POST /api/auth/recovery",
+		"POST /api/app/key", // TestApp
 		// share links; TestShareDoor tries each of them
 		"POST /api/s/{token}", "GET /api/s/{token}/files", "GET /api/s/{token}/raw", "GET /api/s/{token}/thumb", "GET /api/s/{token}/zip", "GET /api/s/{token}/sealed",
 		"POST /api/s/{token}/uploads", "GET /api/s/{token}/uploads/{id}", "PUT /api/s/{token}/uploads/{id}", "POST /api/s/{token}/uploads/{id}/done", "DELETE /api/s/{token}/uploads/{id}"} {

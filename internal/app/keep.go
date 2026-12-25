@@ -308,7 +308,7 @@ func (a *App) tidy() {
 	for _, q := range []struct {
 		q   string
 		arg int64
-	}{{"DELETE FROM sessions WHERE kind = 'web' AND seen < ?", old(sessionFor)}, {"DELETE FROM invites WHERE expires < ?", now.Unix()}, {"DELETE FROM activity WHERE at < ?", old(365 * 24 * time.Hour)}} {
+	}{{"DELETE FROM sessions WHERE kind = 'web' AND seen < ?", old(sessionFor)}, {"DELETE FROM sessions WHERE kind = 'app' AND seen < ?", old(appFor)}, {"DELETE FROM sessions WHERE app <> 0 AND expires < ?", now.Unix()}, {"DELETE FROM invites WHERE expires < ?", now.Unix()}, {"DELETE FROM activity WHERE at < ?", old(365 * 24 * time.Hour)}} {
 		if _, err := a.db.Exec(q.q, q.arg); err != nil {
 			a.log.Printf("tidying: %v", err)
 		}

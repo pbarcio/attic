@@ -17,6 +17,12 @@ var routes = []route{
 	{method: "GET", path: "/api/auth/provider/back", who: anyone, real: true, do: (*call).providerBack},
 	{method: "POST", path: "/api/auth/recovery", who: anyone, real: true, do: (*call).recover},
 
+	// the app on a phone
+	{method: "POST", path: "/api/app/allow", who: person, fresh: true, do: (*call).appAllow},
+	{method: "POST", path: "/api/app/pair", who: person, fresh: true, do: (*call).appPair},
+	{method: "POST", path: "/api/app/key", who: anyone, do: (*call).appKey},
+	{method: "GET", path: "/api/app/page", who: person, do: (*call).appPage},
+
 	// somebody's own account
 	{method: "GET", path: "/api/me", who: person, key: mayLook, wide: true, do: (*call).me},
 	{method: "PUT", path: "/api/me", who: person, do: (*call).rename},

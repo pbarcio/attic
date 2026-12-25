@@ -10,6 +10,7 @@ Attic keeps your files, pages and share links on a server you or somebody you kn
 - [Moving in](moving.md): from Google Drive, Dropbox, iCloud Drive, Outline, Notion or Obsidian
 - [Keys for apps](keys.md): Claude, the Finder, scripts
 - [Signing in](signin.md): passkeys, the recovery code, a lost phone
+- [Phone and tablet](phone.md): the app, and how it gets in
 
 ## For whoever runs the server
 

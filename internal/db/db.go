@@ -78,6 +78,9 @@ ALTER TABLE sessions ADD COLUMN home INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE sessions ADD COLUMN expires INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE activity ADD COLUMN via TEXT NOT NULL DEFAULT '';
 CREATE TRIGGER keys_gone AFTER DELETE ON sessions WHEN old.kind = 'key' BEGIN UPDATE pages SET by = 0 WHERE by = -old.id; END;
+`, `
+ALTER TABLE sessions ADD COLUMN app INTEGER NOT NULL DEFAULT 0;
+CREATE TRIGGER app_gone AFTER DELETE ON sessions WHEN old.kind = 'app' BEGIN DELETE FROM sessions WHERE app = old.id; END;
 `}
 
 // Open opens the file, and makes it if need be.

@@ -9,6 +9,7 @@ import { chooseFiles, watch } from './upload.js';
 import { moveIn } from './drive.js';
 import * as servers from './servers.js';
 import { system } from './system.js';
+import { connect, waiting, keepWaiting } from './phone.js';
 
 let docs = null, help = null; // with the editor it is large, so it comes when it is needed
 const later = (what) => async (...a) => { docs ??= await import('./docs.js'); return docs[what](...a); };
@@ -76,7 +77,9 @@ export async function show() {
   const [name = '', ...rest] = path.split('/').map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
   const q = Object.fromEntries(new URLSearchParams(params));
   if (name === 'confirmed') { new BroadcastChannel('attic').postMessage('confirmed'); window.close(); }
+  if (name === 'app') keepWaiting();
   if (!status.signedIn || name === 'join' || name === 'confirmed') { frame = null; return door(status, name, rest, q); }
+  if (name === 'app') { frame = null; return connect(rest); }
   if (name === 'signin') { history.replaceState(null, '', '#/account'); if (q.error) toast(new Trouble(q.error).message, { bad: true }); return show(); }
   if (!frame) { build(); await refreshMe(); add(frame.nav, menuLinks()); watch(true); }
   const page = PAGES[name] || ['Nothing here', 'x', () => empty('search', 'There is nothing here', 'This address leads nowhere.')], mine = ++turn;

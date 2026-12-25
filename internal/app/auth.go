@@ -20,7 +20,7 @@ func (c *call) status() error {
 	c.a.setupMu.Lock()
 	first := c.a.setup != ""
 	c.a.setupMu.Unlock()
-	out := map[string]any{"setup": first, "signedIn": c.p != nil, "passkeys": !c.a.cfg.NoPasskeys, "version": Version}
+	out := map[string]any{"setup": first, "signedIn": c.p != nil, "passkeys": !c.a.cfg.NoPasskeys, "version": Version, "app": appSpeaks}
 	if c.a.cfg.Demo {
 		out["demo"], out["passkeys"] = int(demoFor.Hours()), false
 	}

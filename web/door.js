@@ -2,9 +2,10 @@
 import { h, icon, post, copyText, act, Trouble } from './lib.js';
 import { makeKey, useKey, hasKeys, viaProvider } from './passkey.js';
 import { start } from './app.js';
+import { waiting } from './phone.js';
 
 const card = (...inside) => document.body.replaceChildren(h('main.door', h('div.door-card', h('img', { src: '/logo.svg', alt: '' }), ...inside)));
-const inside = async () => { if (location.hash !== '#/') history.replaceState(null, '', '#/'); await start(); };
+const inside = async () => { const to = waiting() || '#/'; if (location.hash !== to) history.replaceState(null, '', to); await start(); };
 
 /** The code for the day all passkeys are lost. Shown once. */
 export const codeBox = (code) => h('div.copy', h('span.code-text', code), h('button.btn.ghost', { onclick: act(() => copyText(code)) }, icon('copy'), 'Copy'));

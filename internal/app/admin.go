@@ -44,7 +44,7 @@ func (c *call) signOut() error {
 }
 
 func (c *call) devices() error {
-	rows, err := c.a.db.Query("SELECT id, kind, name, ip, created, seen FROM sessions WHERE person = ? AND kind <> 'key' ORDER BY seen DESC", c.p.ID)
+	rows, err := c.a.db.Query("SELECT id, kind, name, ip, created, seen FROM sessions WHERE person = ? AND kind <> 'key' AND app = 0 ORDER BY seen DESC", c.p.ID)
 	if err != nil {
 		return err
 	}

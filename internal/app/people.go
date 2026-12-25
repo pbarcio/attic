@@ -130,7 +130,7 @@ func (c *call) whoAsks(dav bool) error {
 		return err
 	}
 	now := c.a.now()
-	if p.Disabled || (s.Kind == "web" && now.Sub(time.Unix(s.Seen, 0)) > sessionFor) || (s.Expires > 0 && now.Unix() >= s.Expires) {
+	if p.Disabled || (s.Kind == "web" && now.Sub(time.Unix(s.Seen, 0)) > sessionFor) || (s.Kind == "app" && now.Sub(time.Unix(s.Seen, 0)) > appFor) || (s.Expires > 0 && now.Unix() >= s.Expires) {
 		return nil
 	}
 	if s.Home && !c.a.cfg.home(c.r) {
