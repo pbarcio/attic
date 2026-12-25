@@ -119,6 +119,29 @@ import XCTest
         shot("d-new")
     }
 
+    /// A page as a PDF and as a Word file. Look at both afterwards: they are in the app's tmp/up-…
+    func testPaper() {
+        let rows = (1...30).map { "| Bolt \($0) | \($0 * 3) mm |" }.joined(separator: "\n"), more = (1...6).map { "## Part \($0)\n\n" + String(repeating: "What there is to say about it, in so many words that it goes over the end of the line. ", count: 14) }.joined(separator: "\n\n")
+        let made = api("POST", "/api/pages", ["space": "mine", "dir": "Documents/House", "title": "Workshop", "text": "# First\n\nSee [part 4](#part-4) and <https://example.com/bolts>.\n\n| What | Size |\n| --- | --- |\n\(rows)\n\n\(more)\n"])
+        guard let path = made["path"] as? String else { return XCTFail("no page: \(made)") }
+        start(["-go", "page/mine/\(path)"])
+        let web = app.webViews.firstMatch
+        for (kind, press, name) in [("PDF or paper", "Go on", "x-pdf"), ("Word", "Save as Word", "x-word")] {
+            wait(web.buttons["More"].firstMatch, 20).tap()
+            wait(web.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Save as PDF'")).firstMatch).tap()
+            wait(web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", kind)).firstMatch).tap()
+            shot(name + "-ask")
+            web.buttons[press].firstMatch.tap()
+            let sheet = app.otherElements["ActivityListView"].firstMatch
+            wait(sheet, 25)
+            sleep(2)
+            shot(name)
+            if app.buttons["header.closeButton"].firstMatch.exists { app.buttons["header.closeButton"].firstMatch.tap() } else { app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.08)).tap() }
+            sleep(1)
+            shot(name + "-after")
+        }
+    }
+
     /// The key for a server opens with Face ID or the passcode; a simulator takes any passcode
     func passcode() {
         let home = XCUIApplication(bundleIdentifier: "com.apple.springboard"), field = home.secureTextFields.firstMatch

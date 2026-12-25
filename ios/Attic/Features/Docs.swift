@@ -114,7 +114,7 @@ struct WebPage: View {
     @State private var now = ""
     var body: some View {
         ZStack {
-            if let s = model.server, wrong == nil { Web(server: s, to: to, loading: $loading, wrong: $wrong, title: $now) { model.leave($0) }.ignoresSafeArea(.container, edges: .bottom).id(s) }
+            if let s = model.server, wrong == nil { Web(server: s, to: to, loading: $loading, wrong: $wrong, title: $now) { model.leave($0) } failed: { model.oops(Trouble(code: "trouble")) }.ignoresSafeArea(.container, edges: .bottom).id(s) }
             if let wrong { EmptyNote(symbol: "wifi.exclamationmark", title: wrong, text: Away.hint, again: { self.wrong = nil; loading = true }) } else if loading { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.canvas) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.canvas.ignoresSafeArea())
@@ -149,13 +149,14 @@ struct Web: UIViewRepresentable {
     @Binding var loading: Bool
     @Binding var wrong: String?
     @Binding var title: String
-    let leave: @MainActor (String) -> Void
+    let leave: @MainActor (String) -> Void, failed: @MainActor () -> Void
 
     func makeCoordinator() -> Hears { Hears(self) }
     func makeUIView(context: Context) -> WKWebView {
         let c = WKWebViewConfiguration()
         c.websiteDataStore = .nonPersistent() // its session is gone with it
         c.allowsInlineMediaPlayback = true
+        c.userContentController.add(context.coordinator, name: "paper") // with this the website offers a PDF
         let v = Quiet(frame: .zero, configuration: c)
         v.isOpaque = false
         v.backgroundColor = UIColor(named: "Canvas")
@@ -173,9 +174,9 @@ struct Web: UIViewRepresentable {
         return v
     }
     func updateUIView(_: WKWebView, context: Context) {}
-    static func dismantleUIView(_ v: WKWebView, coordinator: Hears) { coordinator.stop(); v.stopLoading() }
+    static func dismantleUIView(_ v: WKWebView, coordinator: Hears) { coordinator.stop(); v.stopLoading(); v.configuration.userContentController.removeAllScriptMessageHandlers() }
 
-    @MainActor final class Hears: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+    @MainActor final class Hears: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler {
         let web: Web
         private var seen: [NSKeyValueObservation] = [], file: URL?
         init(_ w: Web) { web = w }
@@ -217,12 +218,46 @@ struct Web: UIViewRepresentable {
         func webView(_: WKWebView, navigationAction _: WKNavigationAction, didBecome d: WKDownload) { d.delegate = self }
         func webView(_: WKWebView, navigationResponse _: WKNavigationResponse, didBecome d: WKDownload) { d.delegate = self }
         func download(_: WKDownload, decideDestinationUsing _: URLResponse, suggestedFilename n: String) async -> URL? { file = try? Scratch.room(n); return file }
-        func downloadDidFinish(_: WKDownload) {
-            guard let file, let top = Front.window?.rootViewController else { return }
+        func downloadDidFinish(_: WKDownload) { if let file { give(file) } }
+        /// The website has laid a page out for paper: it becomes a PDF here.
+        func userContentController(_: WKUserContentController, didReceive m: WKScriptMessage) {
+            guard m.name == "paper", m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.host == web.server.account.address.host(), let v = m.webView, let o = m.body as? [String: Any] else { return }
+            let title = String((o["title"] as? String ?? "").prefix(120))
+            guard let f = try? Scratch.room((title.isEmpty ? "Page" : title) + ".pdf"), let d = Paper(v, letter: o["paper"] as? String == "letter").pdf(title), (try? d.write(to: f)) != nil else { return web.failed() }
+            give(f)
+        }
+        private func give(_ file: URL) {
+            guard let top = Front.window?.rootViewController else { return }
             let s = UIActivityViewController(activityItems: [file], applicationActivities: nil)
             s.popoverPresentationController?.sourceView = top.view
             s.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: 80, width: 1, height: 1)
             (top.presentedViewController ?? top).present(s, animated: true)
         }
+    }
+}
+
+/// What a web view shows, on sheets of paper with their numbers below.
+private final class Paper: UIPrintPageRenderer {
+    private let sheet: CGRect
+    init(_ v: WKWebView, letter: Bool) {
+        sheet = CGRect(x: 0, y: 0, width: letter ? 612 : 595.28, height: letter ? 792 : 841.89)
+        super.init()
+        footerHeight = 24
+        addPrintFormatter(v.viewPrintFormatter(), startingAtPageAt: 0)
+    }
+    override var paperRect: CGRect { sheet }
+    override var printableRect: CGRect { sheet.inset(by: UIEdgeInsets(top: 56, left: 54, bottom: 32, right: 54)) }
+    override func drawFooterForPage(at i: Int, in r: CGRect) {
+        let s = NSAttributedString(string: "\(i + 1) / \(numberOfPages)", attributes: [.font: UIFont(name: "PlusJakartaSans-Medium", size: 9) ?? .systemFont(ofSize: 9), .foregroundColor: UIColor(red: 0.47, green: 0.51, blue: 0.6, alpha: 1)]), n = s.size()
+        s.draw(at: CGPoint(x: r.midX - n.width / 2, y: r.maxY - n.height))
+    }
+    /// Nothing if there is nothing to draw.
+    func pdf(_ title: String) -> Data? {
+        let n = numberOfPages
+        guard n > 0 else { return nil }
+        let f = UIGraphicsPDFRendererFormat()
+        f.documentInfo = [kCGPDFContextTitle as String: title]
+        prepare(forDrawingPages: NSRange(location: 0, length: n))
+        return UIGraphicsPDFRenderer(bounds: sheet, format: f).pdfData { c in for i in 0..<n { c.beginPage(); drawPage(at: i, in: sheet) } }
     }
 }
