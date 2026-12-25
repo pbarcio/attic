@@ -1,7 +1,7 @@
 // The smaller pages: home, favorites, recent, search, trash, activity.
-import { h, icon, get, post, del, size, when, exact, many, tile, titled, empty, act, sure, toast, menu, kind, brief, remember, wholeRows } from './lib.js';
+import { h, icon, get, post, del, size, when, exact, many, tile, titled, empty, act, sure, toast, menu, quick, kind, brief, remember, wholeRows } from './lib.js';
 import { me, to, show, refreshMe } from './app.js';
-import { listing, open, placeName, placeLink } from './files.js';
+import { listing, open, itemMenu, placeName, placeLink } from './files.js';
 import { chooseFiles } from './upload.js';
 
 const VERB = { image: 'Look at it', video: 'Watch', audio: 'Listen', pdf: 'Read on', text: 'Read on' };
@@ -11,10 +11,10 @@ export async function home() {
   if (!recent.length && !opened.length) {
     return h('div.hero', h('div.hero-top', h('div', h('div.eyebrow', `Hello ${me.name.split(' ')[0]}`), h('h1', 'Your attic is empty'), h('p', 'What you put in here is on your own server and nowhere else.'), h('button.btn.primary.pill', { onclick: () => chooseFiles({ space: 'mine', path: '' }) }, icon('up'), 'Upload files'))));
   }
-  const [top, ...rest] = opened.length ? opened : recent, mini = (i) => h('button.mini', { onclick: act(() => open(i)) }, tile(i), h('div', h('b', titled(i)), h('small', `${placeName(i)} · ${when(i.at || i.time)}`)));
-  const section = (title, page, list) => list.length > 0 && h('section.section', h('div.row-head', h('h2', title), h('a', { href: to(page) }, 'All')), wholeRows(h('div.grid', list.slice(0, 30).map((i) => h('button.cell', { title: i.name, onclick: act(() => open(i, list)) }, tile(i, true), h('div.t', titled(i)), h('div.d', i.folder ? placeName(i) : `${size(i.size)} · ${when(page === 'recent' ? i.at : i.time)}`))))));
+  const [top, ...rest] = opened.length ? opened : recent, dots = (i, list = [i]) => quick(i.name, (at) => itemMenu(at, i, list)), mini = (i) => h('div.mini', h('button', { title: i.name, onclick: act(() => open(i)) }, tile(i), h('div', h('b', titled(i)), h('small', `${placeName(i)} · ${when(i.at || i.time)}`))), dots(i));
+  const section = (title, page, list) => list.length > 0 && h('section.section', h('div.row-head', h('h2', title), h('a', { href: to(page) }, 'All')), wholeRows(h('div.grid', list.slice(0, 30).map((i) => h('div.cell', h('button', { style: { width: '100%' }, title: i.name, onclick: act(() => open(i, list)) }, tile(i, true), h('div.t', titled(i)), h('div.d', i.folder ? placeName(i) : `${size(i.size)} · ${when(page === 'recent' ? i.at : i.time)}`)), dots(i, list))))));
   return [h('section.hero', h('div.hero-top', h('button', { 'aria-label': top.name, onclick: act(() => open(top)) }, tile(top, true)), h('div', h('div.eyebrow', opened.length ? 'Go on where you were' : 'Just arrived'), h('h1', titled(top)), h('p', `${placeName(top)} · ${opened.length ? 'opened' : 'added'} ${when(top.at).toLowerCase()}`),
-    h('div.btns', h('button.btn.primary.pill', { onclick: act(() => open(top)) }, icon(kind(top)[0] === 'video' || kind(top)[0] === 'audio' ? 'play' : 'eye'), VERB[kind(top)[0]] || 'Open'), h('a.btn.ghost.pill', { href: placeLink(top) }, icon('folder'), 'Its folder')))),
+    h('div.btns', h('button.btn.primary.pill', { onclick: act(() => open(top)) }, icon(kind(top)[0] === 'video' || kind(top)[0] === 'audio' ? 'play' : 'eye'), VERB[kind(top)[0]] || 'Open'), h('a.btn.ghost.pill', { href: placeLink(top) }, icon('folder'), 'Its folder'), dots(top)))),
   rest.length > 0 && h('div.hero-row', rest.slice(0, 6).map(mini))), section('Favorites', 'favorites', stars), section('New here', 'recent', recent)].filter(Boolean);
 }
 
@@ -44,7 +44,7 @@ export async function trash() {
   };
   return [h('div.head', h('div', h('h1', 'Trash'), h('p', items.length ? `${size(items.reduce((n, i) => n + i.size, 0))}. Everything is deleted for good after 30 days.` : '')), items.length > 0 && h('button.btn.ghost', { onclick: act(() => drop(items, true)) }, icon('trash'), 'Empty the trash')),
     items.length ? h('div.panel', items.map((i) => h('div.r.gone', h('div.n', tile(i), h('div', h('span.name', { title: i.name }, i.name), h('small', `${placeName(i)} · ${size(i.size)}`))), h('span', { title: placeName(i) }, `${placeName(i)}${i.space === 'shared' && i.by ? ` · ${i.by}` : ''}`), h('span', size(i.size)), h('span', { title: `Thrown away ${exact(i.at)}` }, `${many(Math.max(0, Math.ceil((i.until - now) / 86400)), 'day')} left`),
-      h('button.icon-btn', { 'aria-label': `What to do with ${i.name}`, onclick: (e) => menu(e.currentTarget, [['back', 'Bring it back', () => back([i])], ['trash', 'Delete for good', () => drop([i]), true]]) }, icon('more')))))
+      quick(i.name, (at) => menu(at, [['back', 'Bring it back', () => back([i])], ['trash', 'Delete for good', () => drop([i]), true]])))))
       : empty('trash', 'The trash is empty', 'What you delete stays here for 30 days.')].filter(Boolean);
 }
 

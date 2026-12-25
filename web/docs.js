@@ -1,5 +1,5 @@
 // The documents: the tree of pages, one page with its editor, saving, history.
-import { h, icon, get, post, put, size, when, exact, many, menu, popup, ask, sure, dialog, toast, act, oops, empty, spinner, brief, touch, save as download, rawUrl, thumbUrl, hasPicture, remember, wholeRows, where, Trouble } from './lib.js';
+import { h, icon, get, post, put, size, when, exact, many, menu, quick, popup, ask, sure, dialog, toast, act, oops, empty, spinner, brief, touch, save as download, rawUrl, thumbUrl, hasPicture, remember, wholeRows, where, Trouble } from './lib.js';
 import { me, to, go, show } from './app.js';
 import { SPACES, open as openFile } from './files.js';
 import { shareDialog } from './shares.js';
@@ -43,7 +43,7 @@ let dragged = null;
 function row(n, depth) {
   const has = n.kids.length > 0, on = opened.has(n.id), el = h('div.leaf', { class: n.id === here ? 'on' : '', style: { '--in': depth }, draggable: !touch },
     has ? h('button.fold', { 'aria-label': on ? 'Fold' : 'Unfold', 'aria-expanded': String(on), class: on ? 'open' : '', onclick: () => { flip(n.id, !on); drawTree(); } }, icon('chev')) : h('i'), h('a', { href: link(n), draggable: false, title: n.title }, picture(n), h('span', n.title)),
-    h('button.icon-btn', { 'aria-label': `New page below ${n.title}`, title: 'New page', onclick: act(() => create(n.space, n.key)) }, icon('plus')), h('button.icon-btn', { 'aria-label': `What to do with ${n.title}`, onclick: (e) => nodeMenu(e.currentTarget, n) }, icon('more')));
+    h('button.icon-btn', { 'aria-label': `New page below ${n.title}`, title: 'New page', onclick: act(() => create(n.space, n.key)) }, icon('plus')), quick(n.title, (at) => nodeMenu(at, n)));
   if (!touch) drag(el, n);
   return [el, on && n.kids.map((k) => row(k, depth + 1))];
 }
@@ -87,7 +87,7 @@ function drawTree() {
   for (const root of roots()) {
     const shared = root.space === 'shared', loose = root.kids.filter((k) => k.page), groups = root.kids.filter((k) => !k.page);
     if (loose.length) parts.push(shared && h('div.group', h('span', icon('users'), 'Shared')), loose.map((k) => row(k, 0)));
-    for (const g of groups) parts.push(h('div.group', { class: g.id === here ? 'on' : '' }, h('a', { href: link(g) }, shared && icon('users'), g.title), h('button.icon-btn', { 'aria-label': `New page in ${g.title}`, title: 'New page', onclick: act(() => create(g.space, g.key)) }, icon('plus')), h('button.icon-btn', { 'aria-label': `What to do with ${g.title}`, onclick: (e) => nodeMenu(e.currentTarget, g) }, icon('more'))), g.kids.length ? g.kids.map((k) => row(k, 0)) : h('small.none', 'Nothing in it yet'));
+    for (const g of groups) parts.push(h('div.group', { class: g.id === here ? 'on' : '' }, h('a', { href: link(g) }, shared && icon('users'), g.title), h('button.icon-btn', { 'aria-label': `New page in ${g.title}`, title: 'New page', onclick: act(() => create(g.space, g.key)) }, icon('plus')), quick(g.title, (at) => nodeMenu(at, g))), g.kids.length ? g.kids.map((k) => row(k, 0)) : h('small.none', 'Nothing in it yet'));
   }
   const at = box.scrollTop;
   box.replaceChildren(...parts.flat(9).filter(Boolean), h('button.new', { onclick: (e) => newMenu(e.currentTarget) }, icon('plus'), 'New'));
@@ -97,7 +97,7 @@ function drawTree() {
 }
 function nodeMenu(at, n) {
   menu(at, [
-    ['plus', 'New page below', () => create(n.space, n.key)], null,
+    ['wide', 'Open in a new tab', () => { window.open(link(n), '_blank', 'noopener'); }], ['plus', 'New page below', () => create(n.space, n.key)], null,
     ['edit', 'Rename', () => rename(n)], ['move', 'Move', () => moveTo(n)], n.page && ['copy', 'Duplicate', () => duplicate(n)],
     ['link', 'Share', () => share(n)], ['down', 'Download', () => take(n)], ['folder', 'Show in Files', () => go('files', n.space, n.kids.length && !n.page ? n.key : up(n.key))], null,
     ['trash', 'Move to trash', () => trash(n), true]]);
@@ -196,8 +196,8 @@ export async function overview([space, ...rest]) {
     return h('div.hero', h('div.hero-top', h('div', h('div.eyebrow', 'Documents'), h('h1', 'Write it down'), h('p', 'Recipes, plans, how things are set up: pages with headings, tables, pictures and checklists. Each one is a plain text file in your own files.'),
       h('div.btns', h('button.btn.primary.pill', { onclick: act(() => create('mine', TOP)) }, icon('edit'), 'Write the first page'), h('button.btn.ghost.pill', { onclick: act(async () => (await import('./import.js')).dialog()) }, icon('inbox'), 'Import')))));
   }
-  const sheets = (el) => (n ? el : wholeRows(el)), cards = parts.length ? sheets(h('div.sheets', parts.map((x) => h('a.sheet', { href: link(x) }, h('span.sheet-pic', picture(x)), h('b', x.title), h('small', x.page ? [!n && placeOf(x), when(x.time)].filter(Boolean).join(' · ') : many(count(x), 'page')))))) : empty('page', 'Nothing in it yet', '', h('button.btn.primary.pill', { onclick: act(() => create(space, key)) }, icon('edit'), 'Write a page'));
-  return framed(h('div.head', h('div', h('h1', n ? n.title : 'Documents'), h('p', n ? many(count(n), 'page') : `${many(all.length, 'page')}. The latest ones:`)), h('div.btns', n && h('button.icon-btn', { 'aria-label': 'What to do with this collection', onclick: (e) => nodeMenu(e.currentTarget, n) }, icon('more')), h('button.btn.primary', { onclick: (e) => (n ? act(() => create(space, key))(e) : newMenu(e.currentTarget)) }, icon('plus'), 'New page'))), cards);
+  const sheets = (el) => (n ? el : wholeRows(el)), cards = parts.length ? sheets(h('div.sheets', parts.map((x) => h('div.card-of', h('a.sheet', { href: link(x) }, h('span.sheet-pic', picture(x)), h('b', x.title), h('small', x.page ? [!n && placeOf(x), when(x.time)].filter(Boolean).join(' · ') : many(count(x), 'page'))), quick(x.title, (at) => nodeMenu(at, x)))))) : empty('page', 'Nothing in it yet', '', h('button.btn.primary.pill', { onclick: act(() => create(space, key)) }, icon('edit'), 'Write a page'));
+  return framed(h('div.head', h('div', h('h1', n ? n.title : 'Documents'), h('p', n ? many(count(n), 'page') : `${many(all.length, 'page')}. The latest ones:`)), h('div.btns', n && quick('this collection', (at) => nodeMenu(at, n)), h('button.btn.primary', { onclick: (e) => (n ? act(() => create(space, key))(e) : newMenu(e.currentTarget)) }, icon('plus'), 'New page'))), cards);
 }
 const placeOf = (n) => [n.space === 'shared' && 'Shared', ...up(n.key).split('/').slice(1)].filter(Boolean).join(' › ');
 

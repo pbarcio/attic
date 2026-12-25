@@ -1,8 +1,8 @@
 // What somebody sees who has a link: the files, or a place to put some.
-import { h, icon, get, post, size, many, when, tile, act, oops, toast, kind, hasPicture, save, rawUrl, empty, spinner, Trouble } from './lib.js';
+import { h, icon, get, post, size, many, when, brief, tile, act, oops, toast, kind, hasPicture, save, rawUrl, empty, spinner, Trouble } from './lib.js';
 import { view } from './view.js';
 import { opener } from './seal.js';
-import { chooseFiles, dropped, send } from './upload.js';
+import { chooseFiles, dropped, send, put } from './upload.js';
 import { resolve } from './links.js';
 
 const token = location.pathname.split('/')[2], DAY = 86400;
@@ -128,11 +128,45 @@ async function sealed(s) {
 
 // ---- a request for files
 
+/** What was sent from here before the page was loaded again. It is forgotten with the tab. */
+const KEPT = `sent_${token}`;
+function sentBefore() { try { return JSON.parse(sessionStorage.getItem(KEPT)) || []; } catch { return []; } }
+
 function request(s) {
-  const name = h('input', { autocomplete: 'name', maxlength: '60', placeholder: 'If you like' }), to = { share: token, path: '', from: () => name.value.trim() };
-  if (s.maxFiles < 1 || s.maxBytes < 1) return page(hero(s, `${s.by} asks you for files`), empty('inbox', 'There is no more room', `${s.by} has what they asked for.`));
-  const drop = h('div.drop', h('div.empty-icon', icon('up')), h('b', 'Put your files here'), h('p', `Up to ${size(s.maxBytes)}. Only ${s.by} will see them.`), h('button.btn.primary.pill', { onclick: () => chooseFiles(to) }, icon('plus'), 'Choose files'));
-  page(hero(s, `${s.by} asks you for files`), h('section.panel.card', h('label.field', { style: { 'margin-top': '0' } }, h('span', 'Your name'), name)), drop, h('p.foot-note', `They go straight to ${s.by}’s own server with Attic.`));
+  const line = `${s.by} asks you for files`, before = sentBefore();
+  const name = h('input', { autocomplete: 'name', maxlength: '60', placeholder: 'If you like' }), named = h('section.panel.card', h('label.field', { style: { 'margin-top': '0' } }, h('span', 'Your name'), name));
+  const sign = h('span.sent-sign'), title = h('h2'), text = h('p'), far = h('i'), bar = h('div.bar', far), list = h('div'), sent = h('section.panel.sent', { hidden: true }, h('div.sent-head', sign, h('div', h('div', { role: 'status' }, title), text)), bar, list);
+  const more = h('b', 'Put your files here'), room = h('p'), pick = h('button.btn.primary.pill', { onclick: () => chooseFiles(to) }, icon('plus'), 'Choose files'), drop = h('div.drop', h('div.empty-icon', icon('up')), more, room, pick);
+  const old = before.map((x) => h('div.up', tile({ name: x.name, until: 1 }), h('div', h('b', { title: x.name }, x.name), h('small', `${size(x.size)} · Arrived ${when(x.at).toLowerCase()}`)), icon('check')));
+  const say = (state, head, body) => { sent.className = `panel sent ${state}`; if (sign.dataset.is !== state) { sign.dataset.is = state; sign.replaceChildren(...(state === 'going' ? [] : [icon(state === 'ok' ? 'check' : 'warn')])); } if (title.textContent !== head) title.textContent = head; text.textContent = body; };
+  let count = 0;
+  /** Everything about the uploads is said here, in the middle of the page, and it stays. */
+  function paint({ live, open, bad, all, at, left, getting, lines }) {
+    const done = live.filter((u) => u.state === 'done'), has = live.length > 0, files = s.maxFiles - done.length, bytes = s.maxBytes - done.reduce((n, u) => n + u.file.size, 0), full = files < 1 || bytes < 1;
+    if (done.length !== count) { count = done.length; try { sessionStorage.setItem(KEPT, JSON.stringify([...before, ...done.map((u) => ({ name: u.file.name, size: u.file.size, at: u.when ??= Date.now() / 1000 }))].slice(-200))); } catch { /* then it isn't kept */ } }
+    const was = sent.hidden;
+    sent.hidden = !has && !getting && !old.length;
+    named.hidden = has;
+    drop.hidden = full && !open.length;
+    drop.classList.toggle('again', has);
+    more.textContent = has ? 'Is there more?' : 'Put your files here';
+    pick.lastChild.textContent = has ? 'Send more files' : 'Choose files';
+    room.textContent = `Up to ${size(Math.max(0, bytes))}${has ? ' more' : ''}. Only ${s.by} will see them.`;
+    bar.hidden = !open.length;
+    far.style.width = `${all ? (at / all) * 100 : 0}%`;
+    if (open.length) say('going', `Sending ${open.length > 1 || live.length > 1 ? many(open.length, 'file') : `“${brief(live[0].file.name)}”`}…`, `${size(at)} of ${size(all)}${left}. Keep this page open until everything has arrived.`);
+    else if (getting && !has) say('going', 'Getting your files ready…', 'Large photos and videos take a moment.');
+    else if (bad.length) say('bad', `${many(bad.length, 'file')} didn’t arrive`, `${done.length ? `${done.length === 1 ? 'The other one has' : `The other ${done.length} have`} arrived. ` : ''}Press the arrow to try again.`);
+    else if (has) say('ok', live.length === 1 ? 'Your file has arrived' : `All ${live.length.toLocaleString()} files have arrived`, `${s.by} has ${live.length === 1 ? 'it' : 'them'} now${all ? ` (${size(all).replace(' ', '\u00a0')})` : ''}. ${full ? 'That is all there is room for. ' : ''}You can close this page.`);
+    else if (old.length) say('ok', `${old.length === 1 ? 'Your file has' : `Your ${old.length} files have`} arrived`, `${s.by} has ${old.length === 1 ? 'it' : 'them'}. You can still send more.`);
+    put(list, [...lines, ...old]);
+    document.title = open.length ? `${all ? Math.floor((at / all) * 100) : 0} % · ${s.title}` : has && !bad.length ? `✓ ${s.title}` : s.title;
+    if (was && !sent.hidden && (has || getting)) sent.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  const to = { share: token, path: '', from: () => name.value.trim(), paint };
+  if (s.maxFiles < 1 || s.maxBytes < 1) { page(hero(s, line), old.length ? sent : empty('inbox', 'There is no more room', `${s.by} has what they asked for.`)); if (old.length) paint({ live: [], open: [], bad: [], all: 0, at: 0, lines: [] }); return undefined; }
+  page(hero(s, line), sent, named, drop, h('p.foot-note', `They go straight to ${s.by}’s own server with Attic.`));
+  paint({ live: [], open: [], bad: [], all: 0, at: 0, lines: [] });
   addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('dropping'); });
   addEventListener('dragleave', (e) => { if (!e.relatedTarget) drop.classList.remove('dropping'); });
   addEventListener('drop', act(async (e) => { e.preventDefault(); drop.classList.remove('dropping'); send(await dropped(e.dataTransfer), to); }));

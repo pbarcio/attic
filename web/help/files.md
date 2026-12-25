@@ -10,6 +10,12 @@ You can go on using Attic meanwhile. If the connection breaks, the upload goes o
 
 If there is a file of that name already, Attic asks: replace it, keep both, or skip.
 
+## Doing something with a file
+
+The three dots on a file or folder open a menu: download, share, rename, move, copy, throw away. A click with the right mouse button opens the same menu, on the first page and in “Documents” too. In a folder, a right-click beside the files offers what goes for the whole folder.
+
+To do something with several at once, select them: with the small box, or with <kbd>Shift</kbd>, <kbd>Ctrl</kbd> or <kbd>⌘</kbd> and a click.
+
 ## Finding something
 
 Press <kbd>/</kbd> or use the field at the top. A part of the name is enough. In your pages it also searches what is written.

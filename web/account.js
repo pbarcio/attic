@@ -1,5 +1,5 @@
 // Somebody's own account, and for owners the people who live here.
-import { h, icon, get, post, put, del, size, when, exact, dialog, sure, act, toast, menu, copyText, remember } from './lib.js';
+import { h, icon, get, post, put, del, size, when, exact, dialog, sure, act, toast, menu, quick, copyText, remember } from './lib.js';
 import { me, show, refreshMe, start } from './app.js';
 import { makeKey, hasKeys, viaProvider } from './passkey.js';
 import { codeBox } from './door.js';
@@ -56,6 +56,6 @@ export async function people() {
   const all = await get('/api/people');
   return [h('div.head', h('div', h('h1', 'People'), h('p', `${size(all.free)} free of ${size(all.total)} · ${size(all.shared)} in Shared`)), h('button.btn.primary', { onclick: act(invite) }, icon('plus'), 'Invite')),
     h('section.panel.card.pairs', all.people.map((p) => h('div.opt', h('span.ava', [...p.name][0].toUpperCase()), h('div', h('b', p.name, p.you && ' (you)'), h('small', `${size(p.used)}${p.quota ? ` of ${size(p.quota)}` : ''} · folder “${p.folder}” · ${p.seen ? `here ${when(p.seen).toLowerCase()}` : 'not signed in'}`)), p.disabled ? h('span.badge.warn', 'Off') : p.role === 'owner' && h('span.badge', 'Owner'),
-      h('button.icon-btn', { 'aria-label': `What to do with ${p.name}`, onclick: (e) => menu(e.currentTarget, [['edit', 'Change', () => change(p)], !p.you && ['trash', 'Remove', async () => { if (await sure(`Remove ${p.name}?`, `${p.name} can’t come in any more. The folder “${p.folder}” stays on the disk; only you, on the server itself, can delete it.`, 'Remove', { danger: true })) { await del(`/api/people/${p.id}`); await show(); } }, true]]) }, icon('more'))))),
+      quick(p.name, (at) => menu(at, [['edit', 'Change', () => change(p)], !p.you && ['trash', 'Remove', async () => { if (await sure(`Remove ${p.name}?`, `${p.name} can’t come in any more. The folder “${p.folder}” stays on the disk; only you, on the server itself, can delete it.`, 'Remove', { danger: true })) { await del(`/api/people/${p.id}`); await show(); } }, true]]))))),
     all.invites.length > 0 && h('section.panel.card.pairs', h('h2', 'Invitations'), all.invites.map((i) => h('div.opt', icon('link'), h('div', h('b', i.name), h('small', `Works until ${exact(i.expires)}`)), h('button.btn.ghost.small', { onclick: act(async () => { await del(`/api/invites/${i.id}`); await show(); }) }, 'Withdraw'))))].filter(Boolean);
 }

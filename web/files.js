@@ -1,5 +1,5 @@
 // Folders: showing them, choosing things in them, and everything one can do with a file.
-import { h, icon, add, get, post, size, when, exact, many, toast, act, dialog, ask, menu, empty, spinner, tile, where, oops, brief, touch, rawUrl, save, remember, titled } from './lib.js';
+import { h, icon, add, get, post, size, when, exact, many, toast, act, dialog, ask, menu, quick, empty, spinner, tile, where, oops, brief, touch, rawUrl, save, remember, titled } from './lib.js';
 import { to, go, show, refreshMe } from './app.js';
 import { chooseFiles, dropped, send } from './upload.js';
 import { view } from './view.js';
@@ -26,7 +26,7 @@ export function open(i, list = [i]) {
   if (i.folder) return go('files', i.space, i.path);
   if (/.\.md$/i.test(i.name) && i.size < 3e6) return go('page', i.space, i.path);
   post('/api/opened', { space: i.space, path: i.path }).catch(() => {});
-  return view(i, list.filter((x) => !x.folder), { rename, star, trash, placeName, share: (x) => shareDialog([x]), changed: () => show().catch(oops) });
+  return view(i, list.filter((x) => !x.folder), { rename, star, trash, bring, placeName, folder: placeLink, share: (x) => shareDialog([x]), changed: () => show().catch(oops) });
 }
 export function download(items) {
   if (items.length === 1 && !items[0].folder) return save(rawUrl(items[0], 'download=1'));
@@ -48,6 +48,7 @@ export async function trash(items) {
     for (const t of all) if (gone.delete(`${t.space}/${t.path}`)) ids.push(t.id);
     await post('/api/trash/restore', { ids });
     await changed();
+    toast(items.length === 1 ? `“${brief(items[0].name)}” is back` : 'They’re back');
   }) });
 }
 export async function rename(i) {
@@ -68,19 +69,35 @@ export async function newFolder(at) {
   const { path } = await post('/api/folders', { ...at, name });
   go('files', at.space, path);
 }
+/** Moves things, and says where they are now. Undo brings each one back to where it was. */
+async function carry(items, at, said) {
+  const was = items.map(({ space, path }) => ({ space, path })), { paths } = await post('/api/move', { items: was, to: at });
+  await changed();
+  toast(said, { undo: act(async () => {
+    for (const [n, path] of paths.entries()) {
+      await post('/api/move', { items: [{ space: at.space, path }], to: { space: was[n].space, path: up(was[n].path) }, name: was[n].path.split('/').pop() });
+      Object.assign(items[n], was[n]);
+    }
+    await changed();
+    toast(items.length === 1 ? `“${brief(was[0].path.split('/').pop())}” is back` : 'They’re back');
+  }) });
+  return paths.map((path) => ({ space: at.space, path }));
+}
+/** Moves or copies things into a folder that is asked for. */
 async function bring(items, copy) {
   const at = await pick(copy ? 'Copy to' : 'Move to', copy ? 'Copy here' : 'Move here', copy ? [] : items);
-  if (!at) return;
-  await post(copy ? '/api/copy' : '/api/move', { items: items.map(({ space, path }) => ({ space, path })), to: at });
+  if (!at) return null;
+  const into = brief(at.path.split('/').pop()) || SPACES[at.space];
+  if (!copy) return carry(items, at, `Moved to ${into}`);
+  const { paths } = await post('/api/copy', { items: items.map(({ space, path }) => ({ space, path })), to: at });
   await changed();
-  toast(`${copy ? 'Copied' : 'Moved'} to ${brief(at.path.split('/').pop()) || SPACES[at.space]}`);
+  toast(`Copied to ${into}`);
+  return paths.map((path) => ({ space: at.space, path }));
 }
 const moveInto = async (items, at) => {
   const some = items.filter((i) => !(i.space === at.space && (i.path === at.path || up(i.path) === at.path)));
   if (!some.length) return;
-  await post('/api/move', { items: some.map(({ space, path }) => ({ space, path })), to: at });
-  await changed();
-  toast(`${some.length === 1 ? `“${brief(some[0].name)}”` : many(some.length, 'thing')} moved`);
+  await carry(some, at, `${some.length === 1 ? `“${brief(some[0].name)}”` : many(some.length, 'thing')} moved`);
 };
 
 export function itemMenu(at, i, list, pickIt) {
@@ -170,13 +187,12 @@ export function listing(items, { grid, place, resort, sorted, own } = {}) {
   const press = (i) => (e) => { if (sel.size || e.shiftKey || e.metaKey || e.ctrlKey) { e.preventDefault(); toggle(i, e.shiftKey); } else act(() => (own?.open || open)(i, items))(); };
   const one = (i) => {
     const check = h('button.box', { role: 'checkbox', 'aria-checked': 'false', 'aria-label': `Select ${i.name}`, onclick: (e) => { e.stopPropagation(); toggle(i, e.shiftKey); } }, icon('check'));
-    const dots = h('button.icon-btn', { 'aria-label': `What to do with ${i.name}`, onclick: (e) => { e.stopPropagation(); if (own) own.menu(e.currentTarget, i, items, () => toggle(i)); else itemMenu(e.currentTarget, i, place && items, () => toggle(i)); } }, icon('more'));
+    const dots = quick(i.name, (at) => (own ? own.menu(at, i, items, () => toggle(i)) : itemMenu(at, i, place && items, () => toggle(i))));
     const sign = (pic) => { const s = icon(pic); s.classList.add(pic === 'star' ? 'star' : 'linked'); return s; }, stared = [i.star && sign('star'), i.links && sign('link')];
     const el = grid
       ? h('div.cell', check, h('button', { style: { width: '100%' }, title: i.name, onclick: press(i) }, tile(i, true), h('div.t', place ? titled(i) : i.name, stared), h('div.d', place ? placeName(i) : i.folder ? when(i.time) : `${size(i.size)} · ${when(i.time)}`)), dots)
       : h('div.r', { class: place ? 'with-place' : '' }, check, h('button.n', { title: i.name, onclick: press(i) }, tile(i), h('div', h('span.name', place ? titled(i) : i.name), stared, h('small', place ? placeName(i) : i.folder ? when(i.time) : `${size(i.size)} · ${when(i.time)}`))),
         place && h('a.at', { href: placeLink(i), title: placeName(i) }, placeName(i)), h('span', i.folder ? '' : size(i.size)), h('span', { title: exact(i.time) }, when(i.time)), dots);
-    el.addEventListener('contextmenu', (e) => { if (e.target.closest('a')) return; e.preventDefault(); const at = { x: e.clientX, y: e.clientY }; if (own) own.menu(at, i, items, () => toggle(i)); else itemMenu(at, i, place && items, () => toggle(i)); });
     els.set(i, el);
     if (own?.still) return el;
     el.draggable = true;
@@ -239,7 +255,7 @@ export async function page([space = 'mine', ...rest]) {
     h('div.head', h('div', h('h1', path ? path.split('/').pop() : 'Files'), sum && h('p', sum)),
       h('div.btns', !path && h('div.seg', Object.entries(SPACES).map(([k, name]) => h('a', { href: to('files', k), class: k === space ? 'on' : '' }, name))),
         h('div.seg', h('button', { 'aria-label': 'As a list', class: grid ? '' : 'on', onclick: () => change('view', 'list') }, icon('list')), h('button', { 'aria-label': 'As pictures', class: grid ? 'on' : '', onclick: () => change('view', 'grid') }, icon('grid'))),
-        h('button.icon-btn', { 'aria-label': 'More', onclick: (e) => menu(e.currentTarget, [['up', 'Upload files', () => chooseFiles(at)], ['plus', 'New folder', () => newFolder(at)], path && ['link', 'Share this folder', () => shareDialog([{ space, path, name: path.split('/').pop(), folder: true }])], ['inbox', 'Ask for files', () => askDialog(at)], items.length > 0 && ['down', 'Download everything', () => download([{ space, path, name: path.split('/').pop() || 'Attic', folder: true }])], null,
+        h('button.icon-btn.quick-here', { 'aria-label': 'More', onclick: (e) => menu(e.currentTarget, [['up', 'Upload files', () => chooseFiles(at)], ['plus', 'New folder', () => newFolder(at)], path && ['link', 'Share this folder', () => shareDialog([{ space, path, name: path.split('/').pop(), folder: true }])], ['inbox', 'Ask for files', () => askDialog(at)], items.length > 0 && ['down', 'Download everything', () => download([{ space, path, name: path.split('/').pop() || 'Attic', folder: true }])], null,
           ...Object.entries(SORTS).map(([k, [name]]) => [k === sorted ? 'check' : 'list', `Sort by ${name.toLowerCase()}`, () => change('sort', k)])]) }, icon('more')))),
     items.length ? listing(items, { grid, sorted, resort: (k) => change('sort', k) })
       : empty('folder', path ? 'This folder is empty' : space === 'shared' ? 'Nothing is shared yet' : 'Your attic is empty', space === 'shared' && !path ? 'Everybody who lives here sees what is in this folder.' : touch ? 'Photos, videos, documents: put in what you like.' : 'Drag files here, or choose some.', h('button.btn.primary.pill', { onclick: () => chooseFiles(at) }, icon('up'), 'Upload files')),

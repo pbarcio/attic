@@ -129,11 +129,16 @@ export const many = (n, one, more = `${one}s`) => `${n.toLocaleString()} ${n ===
 export const brief = (name, max = 34) => { const c = [...name]; return c.length <= max ? name : `${c.slice(0, max - 13).join('')}…${c.slice(-12).join('')}`; };
 export const touch = matchMedia('(pointer: coarse)').matches;
 
+/** Where small things belong that lie over the page: into the window that is open, if one is. Nothing outside of it can be pressed. */
+const front = () => [...document.querySelectorAll('dialog[open]')].at(-1) || document.body;
+
 let toastEnd;
 export function toast(text, { undo, bad } = {}) {
   document.querySelector('.toast')?.remove();
   const el = h('div.toast', { role: 'status', class: bad ? 'bad' : '' }, h('span', text), undo && h('button', { onclick: () => { el.remove(); undo(); } }, 'Undo'));
-  document.body.append(el);
+  const at = front();
+  at.append(el);
+  if (at !== document.body) at.addEventListener('close', () => { if (el.parentNode === at) document.body.append(el); }, { once: true }); // it outlives the window
   clearTimeout(toastEnd);
   toastEnd = setTimeout(() => el.remove(), undo || bad ? 7000 : 3500);
 }
@@ -175,19 +180,49 @@ export function ask(title, { label, value = '', yes = 'Save', select } = {}) {
 /** A small menu at a button (or where the mouse is). items: [picture, text, what to do, danger] or null for a line. */
 export function menu(at, items) {
   const el = h('div.menu', { role: 'menu', popover: 'auto' }, items.filter((i) => i !== false).map((i) => (i ? h('button', { role: 'menuitem', class: i[3] ? 'danger' : '', onclick: () => { el.hidePopover(); act(i[2])(); } }, icon(i[0]), i[1]) : h('hr'))));
+  el.addEventListener('keydown', (e) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key], all = [...el.querySelectorAll('button')];
+    if (e.key.startsWith('Arrow')) e.stopPropagation(); // the pictures behind it stay where they are
+    if (step) { e.preventDefault(); all.at((all.indexOf(document.activeElement) + step) % all.length).focus(); }
+  });
   popup(at, el);
 }
 /** Puts a small window at a button, or where the mouse is. It goes away with the next press beside it. */
 export function popup(at, el) {
-  document.querySelector('.menu')?.remove();
+  const before = document.querySelector('.menu');
+  if (before) { before.hidePopover(); before.remove(); }
+  if (mouse) at = mouse;
   el.addEventListener('toggle', (e) => { if (e.newState === 'closed') el.remove(); });
-  document.body.append(el);
+  if (!(at instanceof Element)) stays(el);
+  front().append(el);
   el.showPopover();
   const r = at instanceof Element ? at.getBoundingClientRect() : { left: at.x, right: at.x, top: at.y, bottom: at.y }, w = el.offsetWidth, t = el.offsetHeight;
   el.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, at instanceof Element ? r.right - w : r.left))}px`;
   el.style.top = `${r.bottom + t + 8 > innerHeight ? Math.max(8, r.top - t - 4) : r.bottom + 4}px`;
   el.querySelector('button')?.focus({ preventScroll: true });
 }
+
+/** With the right button of the mouse the browser would close a menu again as soon as the button is let go. So this says itself when it closes. */
+function stays(el) {
+  const end = new AbortController(), on = (what, f) => addEventListener(what, f, { capture: true, signal: end.signal });
+  el.popover = 'manual';
+  el.addEventListener('toggle', (e) => { if (e.newState === 'closed') end.abort(); });
+  on('pointerdown', (e) => { if (!el.contains(e.target)) el.hidePopover(); });
+  on('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); el.hidePopover(); } });
+  on('wheel', (e) => { if (!el.contains(e.target)) el.hidePopover(); });
+}
+/** The button with what one can do with a thing. The right button of the mouse opens the same menu, anywhere on the thing. f gets the place for the menu. */
+export const quick = (name, f) => h('button.icon-btn.quick', { type: 'button', 'aria-label': `What to do with ${name}`, onclick: (e) => { e.stopPropagation(); f(e.currentTarget); } }, icon('more'));
+const THINGS = '.r, .cell, .mini, .hero-top, .leaf, .group, .card-of, .share, .opt';
+let mouse = null; // where it is, while it opens a menu
+addEventListener('contextmenu', (e) => {
+  if (e.target.closest('input, textarea, [contenteditable], dialog, .menu')) return;
+  const thing = e.target.closest(THINGS), b = thing ? [...thing.querySelectorAll('.quick')].find((x) => x.closest(THINGS) === thing) : !e.target.closest('a, button, .head') && e.target.closest('.main')?.querySelector('.quick-here');
+  if (!b) return;
+  e.preventDefault();
+  mouse = { x: e.clientX, y: e.clientY };
+  try { b.click(); } finally { mouse = null; }
+});
 
 /** Shows as many whole rows of a grid as make sense, at least about twelve things: half a row looks as if something was missing. */
 export function wholeRows(grid) {

@@ -1,5 +1,5 @@
 // Share links: making one, asking for files, and the page with all of them.
-import { h, icon, get, post, put, del, size, when, many, tile, empty, act, sure, toast, menu, dialog, copyText, brief, oops, remember } from './lib.js';
+import { h, icon, get, post, put, del, size, when, many, tile, empty, act, sure, toast, menu, quick, dialog, copyText, brief, oops, remember } from './lib.js';
 import { me, show, status, to } from './app.js';
 import { SPACES } from './files.js';
 import { send, arrived } from './upload.js';
@@ -137,10 +137,10 @@ function shortRow(s) {
   const now = Date.now() / 1000, address = s.link.replace(/^https?:\/\//, ''), out = s.expires && s.expires <= now;
   return h('div.share', { class: s.over ? 'over' : '' }, h('span.ic.k-code', icon('link')), h('div', h('b', { title: s.title || s.url }, address), h('small', { title: s.url }, `${s.title ? `${s.title} · ` : ''}${s.share ? 'a share of yours' : plain(s.url)}`),
     h('div.badges', h('span.badge', icon('eye'), s.opens ? `Opened ${many(s.opens, 'time')}, last ${when(s.seen).toLowerCase()}` : 'Not opened yet'), s.off ? h('span.badge.warn', icon('x'), 'Paused') : s.expires > 0 && h('span.badge', { class: out ? 'warn' : '' }, icon('clock'), out ? 'Over' : `Until ${date(s.expires)}`))),
-  h('div.btns', !s.over && h('button.btn.ghost.small', { onclick: act(() => copyText(s.link)) }, icon('copy'), 'Copy link'), h('button.icon-btn', { 'aria-label': `What to do with ${address}`, onclick: (e) => menu(e.currentTarget, [
+  h('div.btns', !s.over && h('button.btn.ghost.small', { onclick: act(() => copyText(s.link)) }, icon('copy'), 'Copy link'), quick(address, (at) => menu(at, [
     !s.over && ['copy', 'Copy the link', () => copyText(s.link)], !s.over && ['qr', 'QR code, send', () => made(s, address, 'The link is copied.', 'shorts')], ['eye', 'Open where it leads', () => { window.open(s.url, '_blank', 'noopener'); }],
     null, ['edit', 'Change', () => shortDialog(s)], s.off ? ['play', 'Go on', async () => { await put(`/api/shorts/${s.id}`, { title: s.title, expires: s.expires, off: false }); await show(); }] : !out && ['clock', 'Pause', async () => { await put(`/api/shorts/${s.id}`, { title: s.title, expires: s.expires, off: true }); await show(); }],
-    ['trash', 'Delete', async () => { if (await sure('Delete this short link?', 'It stops working for everybody at once, also where it is printed. Where it leads stays as it is.', 'Delete it', { danger: true })) { await del(`/api/shorts/${s.id}`); await show(); } }, true]]) }, icon('more'))));
+    ['trash', 'Delete', async () => { if (await sure('Delete this short link?', 'It stops working for everybody at once, also where it is printed. Where it leads stays as it is.', 'Delete it', { danger: true })) { await del(`/api/shorts/${s.id}`); await show(); } }, true]]))));
 }
 
 export async function page() {
@@ -154,11 +154,11 @@ export async function page() {
     return h('div.share', { class: over ? 'over' : '' }, sealed ? h('span.ic.k-code', icon('lock')) : asks ? h('span.ic.k-folder', icon('inbox')) : tile({ ...(first || { name: s.title }), until: 1 }), h('div', h('b', { title: s.title }, s.title), h('small', what),
       h('div.badges', s.off ? badge('x', 'Paused', 'warn') : s.expires && left <= 0 ? badge('clock', 'Over', 'warn') : full(s) ? badge('eye', 'All views used', 'warn') : s.expires ? badge('clock', left < DAY ? 'Less than a day left' : `${many(Math.ceil(left / DAY), 'day')} left`, left < 2 * DAY ? 'warn' : '') : badge('clock', 'Without an end'),
         sealed && badge('lock', key ? 'Encrypted' : 'Encrypted, link only on the device it was made on'), s.password && badge('key', 'Password'), s.maxViews > 0 && !full(s) && badge('eye', `${s.views} of ${s.maxViews} views`), s.notify && badge('bell', 'Tells you'), s.items?.some((i) => i.gone) && badge('warn', s.items.every((i) => i.gone) ? 'The files are gone' : 'Some files are gone', 'warn'))),
-    h('div.btns', link && h('button.btn.ghost.small', { onclick: act(() => copyText(s.link)) }, icon('copy'), 'Copy link'), h('button.icon-btn', { 'aria-label': `What to do with ${s.title}`, onclick: (e) => menu(e.currentTarget, [
+    h('div.btns', link && h('button.btn.ghost.small', { onclick: act(() => copyText(s.link)) }, icon('copy'), 'Copy link'), quick(s.title, (at) => menu(at, [
       link && ['copy', 'Copy the link', () => copyText(s.link)], link && !sealed && ['qr', 'QR code, send', () => made(s, s.title, 'The link is copied.')], link && ['eye', 'See what others see', () => { window.open(s.link, '_blank', 'noopener'); }],
       asks ? ['folder', 'Open the folder', () => { location.hash = to('files', s.to.space, s.to.path); }] : !!first && !first.gone && ['folder', 'Show in its folder', () => { location.hash = to('files', first.space, first.path.split('/').slice(0, -1).join('/')); }],
       null, ['edit', 'Change', () => change(s)], s.off ? ['play', 'Go on', async () => { await same(s, { off: false }); await show(); }] : !over && ['clock', 'Pause', async () => { await same(s, { off: true }); await show(); }],
-      ['trash', 'End it', async () => { if (await sure('End this link?', 'It stops working for everybody at once. ' + (sealed ? 'The sealed files are deleted.' : 'The files stay where they are.'), 'End it', { danger: true })) { await del(`/api/shares/${s.id}`); await show(); } }, true]]) }, icon('more'))));
+      ['trash', 'End it', async () => { if (await sure('End this link?', 'It stops working for everybody at once. ' + (sealed ? 'The sealed files are deleted.' : 'The files stay where they are.'), 'End it', { danger: true })) { await del(`/api/shares/${s.id}`); await show(); } }, true]]))));
   };
   const live = items.filter((s) => !s.over && !full(s)), past = items.filter((s) => !live.includes(s));
   return [h('div.head', h('div', h('h1', 'Shares'), h('p', live.length ? `${many(live.length, 'link')} working` : '')), h('div.btns', !status.demo && h('button.btn.ghost', { onclick: act(() => shortDialog()) }, icon('link'), 'Short link'), h('button.btn.primary', { onclick: act(() => askDialog({ space: 'mine', path: '' })) }, icon('inbox'), 'Ask for files'))),

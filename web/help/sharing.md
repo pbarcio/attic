@@ -14,7 +14,7 @@ The link goes along when you move or rename what is in it. Under “Shares” yo
 
 ## Asking for files
 
-“Ask for files” makes a page on which others can put files for you, up to as many as you say. They see nothing of what is there, not even what others have sent. The files arrive in the folder you chose, in one for each sender.
+“Ask for files” makes a page on which others can put files for you, up to as many as you say. They see nothing of what is there, not even what others have sent. The files arrive in the folder you chose, in one for each sender. Whoever sends them sees on the page how far it is and when everything has arrived.
 
 ## Something sealed
 

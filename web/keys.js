@@ -1,5 +1,5 @@
 // Keys for apps: what a script, Claude or a computer that opens Attic like a disk shows instead of a passkey.
-import { h, icon, get, post, del, when, exact, sure, act, toast, copyText, dialog, menu } from './lib.js';
+import { h, icon, get, post, del, when, exact, sure, act, toast, copyText, dialog, menu, quick } from './lib.js';
 import { show } from './app.js';
 import { pick, placeName } from './files.js';
 
@@ -45,6 +45,6 @@ export async function keysCard() {
   const drop = async (k) => { if (await sure(`Remove the key “${k.name}”?`, 'What uses it can’t get in any more, from this moment on.', 'Remove', { danger: true })) { await del(`/api/keys/${k.id}`); toast('The key doesn’t work any more'); await show(); } };
   return h('section.panel.card', h('h2', 'Keys for apps'), h('p', 'So that Claude, a script or the Finder can get at your files without your passkey. You say what each key may do, and take it back whenever you like. “Sign out all others” leaves them alone.'),
     items.map((k) => h('div.opt', icon('key'), h('div', h('b', k.name), h('small', about(k)), h('small', k.seen ? `Used ${when(k.seen).toLowerCase()} · ${k.ip}` : 'Not used yet')), k.expires > 0 && k.expires <= now && h('span.badge.warn', 'Ended'),
-      h('button.icon-btn', { 'aria-label': `What to do with ${k.name}`, onclick: (e) => menu(e.currentTarget, [['link', 'How to connect', () => howTo()], ['trash', 'Remove', () => drop(k), true]]) }, icon('more')))),
+      quick(k.name, (at) => menu(at, [['link', 'How to connect', () => howTo()], ['trash', 'Remove', () => drop(k), true]])))),
     h('div.modal-actions', items.length > 0 && h('button.btn.ghost', { onclick: () => howTo() }, 'How to connect'), h('button.btn.primary', { onclick: act(make) }, icon('plus'), 'Make a key')));
 }

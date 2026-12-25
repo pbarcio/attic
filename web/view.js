@@ -18,8 +18,11 @@ export function view(first, list, own) {
       own && !version && button('link', 'Share', () => own.share(i)),
       own && button('eye', 'Details and versions', () => { info.hidden = !info.hidden; remember('info', info.hidden ? '0' : '1'); draw(); }, info.hidden ? '' : 'on'),
       own && !version && button('more', 'More', (e) => menu(e.currentTarget ?? bar.lastChild, [
-        ['edit', 'Rename', async () => { const path = await own.rename(i); if (path) { i.path = path; i.name = path.split('/').pop(); draw(); } }],
-        ['trash', 'Move to trash', async () => { const gone = i, next = near(1) || near(-1); list.splice(list.indexOf(gone), 1); await own.trash([gone]); if (next) { i = next; draw(); } else el.close(); }, true]])));
+        ['edit', 'Rename', async () => { const it = i, path = await own.rename(it); if (path) { it.path = path; it.name = path.split('/').pop(); draw(); } }],
+        ['move', 'Move', async () => { const it = i, [at] = await own.bring([it]) || []; if (at) { Object.assign(it, at); draw(); } }],
+        ['copy', 'Copy', () => own.bring([i], true)],
+        ['folder', 'Show in its folder', () => { const at = own.folder(i); if (location.hash === at) el.close(); else location.hash = at; }], null,
+        ['trash', 'Move to trash', async () => { const gone = i; await own.trash([gone]); const next = near(1) || near(-1); list.splice(list.indexOf(gone), 1); if (next) { i = next; version = null; draw(); } else el.close(); }, true]])));
     bar.querySelectorAll('button').forEach((b) => b.setAttribute('type', 'button'));
     for (const k of [...bar.childNodes]) if (k.nodeType === 3) k.remove(); // what wasn't there ("false")
     el.classList.toggle('with-info', !info.hidden);

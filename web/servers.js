@@ -1,5 +1,5 @@
 // Servers: looking at files on another server, over SFTP or in its shared folders (SMB), downloading them and copying them into Attic.
-import { h, icon, get, post, put, del, size, when, many, toast, act, dialog, sure, menu, empty, copyText, save, rawUrl, kind } from './lib.js';
+import { h, icon, get, post, put, del, size, when, many, toast, act, dialog, sure, menu, quick, empty, copyText, save, rawUrl, kind } from './lib.js';
 import { to, go, show } from './app.js';
 import { listing, pick, sorting } from './files.js';
 import { view } from './view.js';
@@ -124,7 +124,7 @@ export async function page([id, ...rest]) {
   if (!id) {
     if (!items.length) return [h('div.head', h('h1', 'Servers')), empty('server', 'Grab a file from your server', 'Attic can look into the shared folders of a server, a NAS or a computer, or connect over SFTP. You can download from there and copy into Attic. It only reads.', h('button.btn.primary.pill', { onclick: newOne }, icon('plus'), 'Connect to a server'))];
     return [h('div.head', h('div', h('h1', 'Servers'), h('p', 'Shared folders and SFTP. Nothing on them can be changed from here.')), addOne),
-      h('div.panel', items.map((s) => h('div.r.server', h('a.n', { href: to('servers', String(s.id)) }, h('span.ic.k-server', icon('server')), h('div', h('span.name', s.name), h('small', place(s)))), h('span', s.open ? h('span.badge.ok', icon('check'), 'Open') : !s.used && h('span.badge.warn', 'Not connected yet')), h('span', s.used ? when(s.used) : ''), h('button.icon-btn', { 'aria-label': `What to do with ${s.name}`, onclick: (e) => menu(e.currentTarget, actions(s)) }, icon('more')))))];
+      h('div.panel', items.map((s) => h('div.r.server', h('a.n', { href: to('servers', String(s.id)) }, h('span.ic.k-server', icon('server')), h('div', h('span.name', s.name), h('small', place(s)))), h('span', s.open ? h('span.badge.ok', icon('check'), 'Open') : !s.used && h('span.badge.warn', 'Not connected yet')), h('span', s.used ? when(s.used) : ''), quick(s.name, (at) => menu(at, actions(s))))))];
   }
   const s = items.find((x) => String(x.id) === id);
   if (!s) return empty('server', 'This server isn’t here any more', '', h('a.btn.ghost', { href: to('servers') }, 'Servers'));
