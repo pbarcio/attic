@@ -148,7 +148,7 @@ func TestKeyForOneFolder(t *testing.T) {
 	}
 	for _, rt := range routes {
 		name := rt.method + " " + rt.path
-		if rt.key == "" || rt.wide || rt.dav {
+		if rt.key == "" || rt.wide || rt.dav || rt.path == "/mcp" { // that one is tried in mcp_test.go, tool by tool
 			continue
 		}
 		if tries[name] == nil {

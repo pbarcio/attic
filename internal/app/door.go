@@ -163,7 +163,7 @@ func (a *App) headers(next http.Handler) http.Handler {
 		if a.cfg.Public.Scheme == "https" {
 			h.Set("Strict-Transport-Security", "max-age=31536000")
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/") {
+		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/mcp" {
 			h.Set("Cache-Control", "no-store")
 		}
 		next.ServeHTTP(w, r)
@@ -185,6 +185,9 @@ func (a *App) guard(rt route) http.Handler {
 			if rt.who != anyone && c.p == nil {
 				if rt.dav {
 					w.Header().Set("WWW-Authenticate", `Basic realm="Attic", charset="UTF-8"`)
+				}
+				if rt.path == "/mcp" {
+					w.Header().Set("WWW-Authenticate", "Bearer")
 				}
 				return no(401, "signin")
 			}

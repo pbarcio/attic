@@ -42,6 +42,22 @@ func (c *call) loose(key, p string) error {
 	return nil
 }
 
+// via is the name of the key something was done with; "" if it was the person.
+func (c *call) via() string {
+	if c.s != nil && c.s.Kind == "key" {
+		return c.s.Name
+	}
+	return ""
+}
+
+// author is who writes a page. A program counts as somebody else: what it writes over is a version, also right after its person wrote.
+func (c *call) author() int64 {
+	if c.s != nil && c.s.Kind == "key" {
+		return -c.s.ID
+	}
+	return c.p.ID
+}
+
 func (c *call) keyList() error {
 	rows, err := c.a.db.Query("SELECT id, name, scope, space, dir, home, expires, created, seen, ip FROM sessions WHERE person = ? AND kind = 'key' ORDER BY id DESC", c.p.ID)
 	if err != nil {

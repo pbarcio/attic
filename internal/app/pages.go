@@ -400,7 +400,7 @@ func (c *call) pageSaved(s *disk.Space, p, text string, begins bool) error {
 		return err
 	}
 	now := c.a.now().Unix()
-	_, err := c.a.db.Exec("UPDATE pages SET by = ?, saved = ?, began = iif(?, ?, began) WHERE space = ? AND path = ?", c.p.ID, now, begins, now, s.Key, p)
+	_, err := c.a.db.Exec("UPDATE pages SET by = ?, saved = ?, began = iif(?, ?, began) WHERE space = ? AND path = ?", c.author(), now, begins, now, s.Key, p)
 	return err
 }
 
@@ -432,17 +432,17 @@ func (c *call) pageSave() error {
 	}
 	var by, began, saved int64
 	var who string
-	if err := c.a.db.QueryRow("SELECT p.by, p.began, p.saved, coalesce(h.name, '') FROM pages p LEFT JOIN people h ON h.id = p.by WHERE p.space = ? AND p.path = ?", s.Key, p).Scan(&by, &began, &saved, &who); err != nil && err != sql.ErrNoRows {
+	if err := c.a.db.QueryRow("SELECT p.by, p.began, p.saved, coalesce(h.name, (SELECT k.name FROM sessions k WHERE k.id = -p.by), '') FROM pages p LEFT JOIN people h ON h.id = p.by WHERE p.space = ? AND p.path = ?", s.Key, p).Scan(&by, &began, &saved, &who); err != nil && err != sql.ErrNoRows {
 		return err
 	}
 	if rev(was) != q.Base {
-		return fail{Status: 409, Code: "changed", Params: map[string]any{"by": who, "me": by == c.p.ID, "time": e.Time.Unix()}}
+		return fail{Status: 409, Code: "changed", Params: map[string]any{"by": who, "me": by == c.author(), "time": e.Time.Unix()}}
 	}
 	if err := c.a.room(c.p, s, int64(len(q.Text))); err != nil {
 		return err
 	}
 	now := c.a.now()
-	begins := by != c.p.ID || now.Sub(time.Unix(saved, 0)) > pagePause || now.Sub(time.Unix(began, 0)) > pageRun
+	begins := by != c.author() || now.Sub(time.Unix(saved, 0)) > pagePause || now.Sub(time.Unix(began, 0)) > pageRun
 	how := disk.Quietly
 	if begins || q.Keep {
 		how = disk.Replace

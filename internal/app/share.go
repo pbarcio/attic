@@ -199,7 +199,7 @@ func (c *call) shareNew() error {
 }
 
 func (c *call) note3(tx *sql.Tx, what, detail string) {
-	tx.Exec("INSERT INTO activity (at, person, who, what, space, path, detail, ip) VALUES (?, ?, ?, ?, '', '', ?, ?)", c.a.now().Unix(), c.p.ID, c.p.Name, what, detail, c.ip)
+	tx.Exec("INSERT INTO activity (at, person, who, what, space, path, detail, ip, via) VALUES (?, ?, ?, ?, '', '', ?, ?, ?)", c.a.now().Unix(), c.p.ID, c.p.Name, what, detail, c.ip, c.via())
 }
 
 func (c *call) shareList() error {

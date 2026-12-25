@@ -121,6 +121,9 @@ var routes = []route{
 	{method: "POST", path: "/api/invites", who: owner, fresh: true, do: (*call).invite},
 	{method: "DELETE", path: "/api/invites/{id}", who: owner, do: (*call).inviteDrop},
 
+	// for Claude and other assistants
+	{method: "POST", path: "/mcp", who: person, key: mayLook, body: 8 << 20, do: (*call).mcp},
+
 	// for programs that open Attic like a disk
 	{method: "GET", path: davAt + "/{path...}", who: person, dav: true, key: mayLook, do: (*call).dav},
 	{method: "OPTIONS", path: davAt + "/{path...}", who: person, dav: true, key: mayLook, do: (*call).dav},

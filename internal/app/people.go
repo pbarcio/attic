@@ -204,12 +204,9 @@ func (c *call) signIn(p *Person) error {
 // note writes something into the activity log.
 func (c *call) note(what, space, path, detail string) {
 	var id int64
-	name, via := "", ""
+	name, via := "", c.via()
 	if c.p != nil {
 		id, name = c.p.ID, c.p.Name
-	}
-	if c.s != nil && c.s.Kind == "key" {
-		via = c.s.Name
 	}
 	if _, err := c.a.db.Exec("INSERT INTO activity (at, person, who, what, space, path, detail, ip, via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", c.a.now().Unix(), id, name, what, space, path, detail, c.ip, via); err != nil {
 		c.a.log.Printf("activity: %v", err)

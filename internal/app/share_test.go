@@ -92,7 +92,7 @@ func TestShareDoor(t *testing.T) {
 			r := httptest.NewRequest(rt.method, "https://share.example.com"+strings.NewReplacer("{id}", "1", "{token}", "x").Replace(rt.path), nil)
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, r)
-			if rt.dav && (w.Code == 404 || w.Code == 405) && strings.HasPrefix(w.Body.String(), "There is nothing here") {
+			if !strings.HasPrefix(rt.path, "/api/") && (w.Code == 404 || w.Code == 405) && strings.HasPrefix(w.Body.String(), "There is nothing here") {
 				continue
 			}
 			if !rt.share && (w.Code != 404 || !strings.Contains(w.Body.String(), `"gone"`)) {
