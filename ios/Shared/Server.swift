@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 
 /// An Attic somebody is signed in to. The key is not in here: it lies in the keychain, under the id.
 struct Account: Codable, Hashable, Identifiable, Sendable {
@@ -51,8 +52,18 @@ enum Keychain {
         let s = SecItemAdd(q as CFDictionary, nil)
         if s != errSecSuccess { throw Refused(status: s) }
     }
-    static func data(_ name: String) -> Data? {
+    /// For what only comes out again after Face ID, Touch ID or the code of the device, if it has any of them.
+    static func lock(_ value: Data, for name: String) throws {
+        remove(name)
+        var q = query(name)
+        q[kSecValueData] = value
+        if LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) { q[kSecAttrAccessControl] = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, .userPresence, nil) } else { q[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly }
+        let s = SecItemAdd(q as CFDictionary, nil)
+        if s != errSecSuccess { throw Refused(status: s) }
+    }
+    static func data(_ name: String, _ by: LAContext? = nil) -> Data? {
         var q = query(name), out: CFTypeRef?
+        if let by { q[kSecUseAuthenticationContext] = by }
         q[kSecReturnData] = true
         return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
     }

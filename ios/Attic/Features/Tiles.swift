@@ -79,7 +79,7 @@ struct ItemRow: View {
                     if item.star { Image(systemName: "star.fill").foregroundStyle(.yellow).accessibilityLabel("Favorite") }
                     if item.links > 0 { Image(systemName: "link").accessibilityLabel("Has a link") }
                     if !far, kept.has(item) { Image(systemName: "arrow.down.circle.fill").foregroundStyle(Color.good).accessibilityLabel("On this device") }
-                    Text(said ?? facts).lineLimit(1).truncationMode(.middle)
+                    if !(said ?? facts).isEmpty { Text(said ?? facts).lineLimit(1).truncationMode(.middle) }
                 }
                 .font(.jakarta(12.5)).foregroundStyle(Color.muted).imageScale(.small)
             }

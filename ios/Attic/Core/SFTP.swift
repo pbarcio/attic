@@ -5,29 +5,14 @@ import NIOSSH
 import NIOTransportServices
 
 /// Looking into a server over SFTP, straight from the phone. It only reads: there is no word for writing in here.
-final class SFTP: @unchecked Sendable {
-    struct Entry: Hashable, Sendable { var name: String, folder: Bool, size: Int64, time: Int64 }
-    enum Wrong: LocalizedError, Equatable {
-        case noServer, noLogin, noSFTP, stranger(String), closed, notAllowed, gone, other(String)
-        var errorDescription: String? {
-            switch self {
-            case .noServer: "The server doesn’t answer. If it is only there at home or over a VPN, connect to that first."
-            case .noLogin: "The server doesn’t take the key."
-            case .noSFTP: "The server has SSH, but no SFTP."
-            case .stranger: "The server shows another fingerprint than before."
-            case .closed: "The connection has ended."
-            case .notAllowed: "The login on that server may not look in there."
-            case .gone: "It isn’t there any more."
-            case .other(let s): s.isEmpty ? "The server said no." : "The server said: \(s)"
-            }
-        }
-    }
+final class SFTP: FarSide, @unchecked Sendable {
+    enum Way: Sendable { case key(NIOSSHPrivateKey), password(String) }
     private static let group = NIOTSEventLoopGroup(loopCount: 1, defaultQoS: .userInitiated)
     private let connection: Channel, channel: Channel, talk: Talk
 
     /// known: the fingerprint of before; "": this is the first time, and stranger(…) says what it is.
-    static func open(host: String, port: Int, user: String, key: NIOSSHPrivateKey, known: String) async throws -> SFTP {
-        let auth = Auth(user: user, key: key), door = HostKey(known: known), talk = Talk()
+    static func open(host: String, port: Int, user: String, by: Way, known: String) async throws -> SFTP {
+        let auth = Auth(user: user, by: by), door = HostKey(known: known), talk = Talk()
         let ssh = NIOLoopBoundBox<NIOSSHHandler?>.makeEmptyBox(valueType: NIOSSHHandler.self, eventLoop: group.any())
         let connection: Channel
         do {
@@ -38,10 +23,10 @@ final class SFTP: @unchecked Sendable {
                     try c.pipeline.syncOperations.addHandlers(h, Closer())
                 }
             }.connect(host: host, port: port).get()
-        } catch { throw Wrong.noServer }
+        } catch { throw Far.Wrong.noServer }
         do {
             let made = connection.eventLoop.makePromise(of: Channel.self)
-            connection.closeFuture.whenComplete { _ in made.fail(Wrong.closed) } // a door that stays shut only shows by that
+            connection.closeFuture.whenComplete { _ in made.fail(Far.Wrong.closed) } // a door that stays shut only shows by that
             connection.eventLoop.execute {
                 ssh.value!.createChannel(made, channelType: .session) { child, _ in child.eventLoop.makeCompletedFuture { try child.pipeline.syncOperations.addHandler(talk) } }
             }
@@ -54,9 +39,9 @@ final class SFTP: @unchecked Sendable {
             return s
         } catch {
             connection.close(promise: nil)
-            if let mark = door.stranger { throw Wrong.stranger(mark) }
-            if auth.refused { throw Wrong.noLogin }
-            throw error as? Wrong ?? .noServer
+            if let mark = door.stranger { throw Far.Wrong.stranger(mark) }
+            if auth.refused { if case .password = by { throw Far.Wrong.badLogin }; throw Far.Wrong.noLogin }
+            throw error as? Far.Wrong ?? .noServer
         }
     }
     private init(_ c: Channel, _ s: Channel, _ t: Talk) { (connection, channel, talk) = (c, s, t) }
@@ -80,31 +65,30 @@ final class SFTP: @unchecked Sendable {
         guard a.type == 104, a.body.readInteger(as: UInt32.self) ?? 0 > 0, let s = a.body.readSSH() else { throw a.wrong }
         return String(buffer: s)
     }
-    func list(_ path: String) async throws -> [Entry] {
+    func list(_ path: String) async throws -> [Far.Entry] {
         let h = try await handle(11, path)
         defer { close(h) }
-        var out: [Entry] = [], links: [Int] = []
+        var out: [Far.Entry] = [], links: [Int] = []
         while true {
             var a = try await ask(12) { $0.write(ssh: h) }.get()
             if a.type == 101, a.code == 1 { break } // the end
             guard a.type == 104, let n = a.body.readInteger(as: UInt32.self) else { throw a.wrong }
             for _ in 0..<n {
-                guard let name = a.body.readSSH(), a.body.readSSH() != nil, let f = Facts(&a.body) else { throw Wrong.other("") }
+                guard let name = a.body.readSSH(), a.body.readSSH() != nil, let f = Facts(&a.body) else { throw Far.Wrong.other("") }
                 let s = String(buffer: name)
                 if s == "." || s == ".." { continue }
                 if f.link { links.append(out.count) } else if !f.folder && !f.file { continue } // sockets and the like
-                out.append(Entry(name: s, folder: f.folder, size: f.size, time: f.time))
+                out.append(Far.Entry(name: s, folder: f.folder, size: f.size, time: f.time))
             }
         }
         var lost: Set<Int> = []
         for i in links.prefix(500) { // what a link leads to
-            let link = SFTP.join(path, out[i].name)
+            let link = Far.join(path, out[i].name)
             var a = try await ask(17) { $0.write(ssh: link) }.get()
-            if a.type == 105, let f = Facts(&a.body), f.folder || f.file { out[i] = Entry(name: out[i].name, folder: f.folder, size: f.size, time: f.time) } else { lost.insert(i) }
+            if a.type == 105, let f = Facts(&a.body), f.folder || f.file { out[i] = Far.Entry(name: out[i].name, folder: f.folder, size: f.size, time: f.time) } else { lost.insert(i) }
         }
-        return out.enumerated().filter { !lost.contains($0.offset) }.map(\.element).sorted { $0.folder != $1.folder ? $0.folder : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return Far.sorted(out.enumerated().filter { !lost.contains($0.offset) }.map(\.element))
     }
-    static func join(_ a: String, _ b: String) -> String { a.hasSuffix("/") ? a + b : a + "/" + b }
 
     /// Fetches a file. Many parts are asked for at once, or a long way to the server would make it slow.
     func fetch(_ path: String, to: URL, at report: @escaping @Sendable (Int64) -> Void) async throws {
@@ -126,7 +110,7 @@ final class SFTP: @unchecked Sendable {
                 var a = try await answer.get()
                 if a.type == 101, a.code == 1 { end = true; break }
                 guard a.type == 103, var d = a.body.readSSH(), d.readableBytes > 0 else { throw a.wrong }
-                if end { throw Wrong.other("") } // something after the end: it was changed while it came
+                if end { throw Far.Wrong.other("") } // something after the end: it was changed while it came
                 at += UInt64(d.readableBytes)
                 try out.write(contentsOf: d.readData(length: d.readableBytes)!)
                 if at < last { answer = read(at, Int(last - at)) }
@@ -140,7 +124,7 @@ struct Answer: Sendable {
     var type: UInt8, body: ByteBuffer
     /// of an answer that says how it went
     var code: UInt32? { type == 101 ? body.getInteger(at: body.readerIndex) : nil }
-    var wrong: SFTP.Wrong {
+    var wrong: Far.Wrong {
         var b = body
         guard type == 101, let c = b.readInteger(as: UInt32.self) else { return .other("") }
         return switch c { case 2: .gone; case 3: .notAllowed; case 6, 7: .closed; default: .other(b.readSSH().map { String(buffer: $0) } ?? "") }
@@ -169,7 +153,7 @@ private final class Talk: ChannelDuplexHandler, @unchecked Sendable {
     typealias OutboundIn = ByteBuffer
     typealias OutboundOut = SSHChannelData
     private var got = ByteBuffer(), waiting: [UInt32: EventLoopPromise<Answer>] = [:], number: UInt32 = 0
-    private var started: EventLoopPromise<Void>?, over: SFTP.Wrong?
+    private var started: EventLoopPromise<Void>?, over: Far.Wrong?
 
     func ready(_ c: Channel) -> EventLoopFuture<Void> {
         c.eventLoop.flatSubmit { if let o = self.over { return c.eventLoop.makeFailedFuture(o) }; let p = self.started ?? c.eventLoop.makePromise(); self.started = p; return p.futureResult }
@@ -217,7 +201,7 @@ private final class Talk: ChannelDuplexHandler, @unchecked Sendable {
     }
     func channelInactive(context c: ChannelHandlerContext) { end(.closed); c.fireChannelInactive() }
     func errorCaught(context c: ChannelHandlerContext, error: Error) { end(.closed); c.close(promise: nil) }
-    private func end(_ w: SFTP.Wrong) {
+    private func end(_ w: Far.Wrong) {
         if over == nil { over = w }
         started?.fail(w)
         for p in waiting.values { p.fail(w) }
@@ -229,14 +213,20 @@ private final class Closer: ChannelInboundHandler, Sendable {
     func errorCaught(context: ChannelHandlerContext, error: Error) { context.close(promise: nil) }
 }
 private final class Auth: NIOSSHClientUserAuthenticationDelegate, @unchecked Sendable {
-    let user: String, key: NIOSSHPrivateKey
+    let user: String, by: SFTP.Way
     private var tried = false
     private(set) var refused = false
-    init(user: String, key: NIOSSHPrivateKey) { (self.user, self.key) = (user, key) }
+    init(user: String, by: SFTP.Way) { (self.user, self.by) = (user, by) }
     func nextAuthenticationType(availableMethods m: NIOSSHAvailableUserAuthenticationMethods, nextChallengePromise p: EventLoopPromise<NIOSSHUserAuthenticationOffer?>) {
-        if tried || !m.contains(.publicKey) { refused = true; return p.succeed(nil) }
+        let offer: NIOSSHUserAuthenticationOffer.Offer
+        switch by { // the password only goes out once the fingerprint was the right one: HostKey comes before this
+        case .key(let k) where m.contains(.publicKey): offer = .privateKey(.init(privateKey: k))
+        case .password(let s) where m.contains(.password): offer = .password(.init(password: s))
+        default: refused = true; return p.succeed(nil)
+        }
+        if tried { refused = true; return p.succeed(nil) }
         tried = true
-        p.succeed(.init(username: user, serviceName: "", offer: .privateKey(.init(privateKey: key))))
+        p.succeed(.init(username: user, serviceName: "", offer: offer))
     }
 }
 private final class HostKey: NIOSSHClientServerAuthenticationDelegate, @unchecked Sendable {
@@ -245,7 +235,7 @@ private final class HostKey: NIOSSHClientServerAuthenticationDelegate, @unchecke
     init(known: String) { self.known = known }
     func validateHostKey(hostKey k: NIOSSHPublicKey, validationCompletePromise p: EventLoopPromise<Void>) {
         let mark = SFTP.mark(k)
-        if mark == known { p.succeed() } else { stranger = mark; p.fail(SFTP.Wrong.stranger(mark)) }
+        if mark == known { p.succeed() } else { stranger = mark; p.fail(Far.Wrong.stranger(mark)) }
     }
 }
 extension SFTP {

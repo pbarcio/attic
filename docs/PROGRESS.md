@@ -64,7 +64,8 @@ SwiftUI, iOS 17 and later. `xcodegen generate` makes the Xcode project. Who buil
 - [x] What is kept on the device, the scanner, the lock
 - [x] Uploads go on after iOS closed the app, and from iOS 26 on also while another app is open (that part needs a real iPhone to be sure)
 - [x] Each upload belongs to one account: signing out takes its unfinished ones along, being signed out from elsewhere parks them until the next sign-in
-- [x] SFTP straight from the phone (`Core/SFTP.swift`, on Apple's swift-nio-ssh): only reading, a key for each server
+- [x] SFTP straight from the phone (`Core/SFTP.swift`, on Apple's swift-nio-ssh): only reading, with a password or a key for each server
+- [x] Shared folders straight from the phone (`Core/SMB.swift`, our own: SMB 2.0.2 to 3.1.1, signatures checked, encrypted with 3.x). Tried with a real Samba in all five dialects (`AtticTests/FarTests.swift`); an answer that was changed on the way is refused; not yet with Windows or a Mac
 - [x] In the share menu of other apps (`AtticShare`) and in Apple's Files (`AtticFiles`; what Files knows is in `Shared/Store.swift`)
 - [x] Unit tests (`AtticTests`) and walks through the whole app in a simulator (`AtticUITests`), against a demo server
 - [ ] A real iPhone: camera, scanner, Face ID, the key in the Secure Enclave, uploads on a mobile network

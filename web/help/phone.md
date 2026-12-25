@@ -17,7 +17,7 @@ If the server can only be reached at home or over a VPN, the phone needs that to
 - **On the way.** “Keep on this device” in the menu of a file or folder: then it opens without a connection. Lists and pages you have looked at are there, too, as they were the last time; pages can only be read then.
 - **From other apps.** “Attic” in the share menu takes photos, files, links and text. A link or a text becomes a page in your documents.
 - **In Apple’s Files.** Attic stands beside iCloud Drive there, so every app can open files from it and save into it. Files asks once whether you want to turn it on. What you delete there goes into Attic’s trash, although Files says it can’t be undone.
-- **Your other servers.** Under “Servers” the phone connects to a server over SFTP by itself, without Attic in between. It has a key of its own for each, which never leaves the phone; it only reads.
+- **Your other servers.** Under “Servers” the phone connects to a NAS, a computer or a server by itself, without Attic in between, as in Apple’s Files: an address, then a name and a password, or as a guest. It opens shared folders (SMB) and SFTP, for that also with a key of its own. Passwords and keys never leave the phone, and it asks for Face ID or the code before it uses them. It only reads. Shared folders are for the network at home or a VPN, not for the open internet.
 - **Locked.** Under Settings the app can ask for Face ID, Touch ID or the code of the phone. The lock doesn’t count in Apple’s Files.
 
 ## Without the app

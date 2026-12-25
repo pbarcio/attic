@@ -10,7 +10,7 @@ import XCTest
         app.launch()
     }
     private func shot(_ name: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a); if let d = env["SHOTS"] { try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(filePath: "\(d)/\(name).png")) } }
-    @discardableResult private func wait(_ e: XCUIElement, _ s: Double = 10, line: UInt = #line) -> XCUIElement { XCTAssertTrue(e.waitForExistence(timeout: s), "\(e) isn’t there", line: line); return e }
+    @discardableResult private func wait(_ e: XCUIElement, _ s: Double = 10, line: UInt = #line) -> XCUIElement { let there = e.waitForExistence(timeout: s); if !there { shot("failed") }; XCTAssertTrue(there, "\(e) isn’t there", line: line); return e }
     private func button(_ s: String) -> XCUIElement { app.buttons[s].firstMatch }
     private func text(_ s: String) -> XCUIElement { app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch }
 
@@ -151,6 +151,81 @@ import XCTest
         wait(button("Copy it here")).tap()
         wait(text("is in your attic"), 60)
         shot("r-up")
+    }
+
+    /// Shared folders and SFTP with a password, as somebody types them in: tools/samba on localhost:4450 and an SSH server on localhost:2222
+    /// iOS may offer to keep a password. Its window lies over the app.
+    func notNow() {
+        for a in [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")] where a.buttons["Not Now"].waitForExistence(timeout: 2) { a.buttons["Not Now"].tap(); print("iOS asked to save the password") }
+    }
+    func testConnect() {
+        start(["-tab", "servers", "-noremotes", "YES"])
+        wait(button("Connect to a server")).tap()
+        let address = app.textFields["Address"], name = app.textFields["Name"], password = app.secureTextFields.firstMatch
+        wait(address).tap()
+        address.typeText("smb://localhost:4450")
+        shot("c-form")
+        name.tap(); name.typeText("sam smith")
+        password.tap(); password.typeText("wrong")
+        button("Connect").tap()
+        wait(text("doesn’t take that name"), 20)
+        shot("c-wrong")
+        password.tap(); password.typeText("correct horse ü")
+        button("Connect").tap()
+        wait(text("Media"), 20)
+        notNow()
+        shot("c-shares")
+        text("Media").tap()
+        sleep(3)
+        shot("c-media")
+        wait(text("Füße & Hände")).tap()
+        wait(text("two words.txt")).tap()
+        wait(button("Close"))
+        sleep(2)
+        shot("c-look")
+        button("Close").tap()
+        wait(button("What to do with two words.txt")).tap()
+        wait(button("Copy into Attic")).tap()
+        wait(button("Copy it here")).tap()
+        for _ in 0..<40 where !text("is in your attic").exists { // it may ask, if it is there from the last time
+            if button("Keep both").exists { button("Keep both").tap() }
+            usleep(300_000)
+        }
+        wait(text("is in your attic"), 20)
+        // opened again: Face ID or the code first
+        app.terminate()
+        start(["-tab", "servers"])
+        shot("c-list")
+        wait(text("localhost")).tap()
+        passcode()
+        wait(text("Media"), 20)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        // as a guest
+        wait(button("Connect to a server")).tap()
+        wait(address).tap()
+        address.typeText("localhost:4450")
+        button("Guest").tap()
+        shot("c-guest")
+        button("Connect").tap()
+        wait(text("Private"), 20).tap()
+        wait(text("Guests can’t look in there"), 20)
+        shot("c-guest-no")
+        XCTAssertTrue(button("Sign in there").exists)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        wait(text("Media"))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        // SFTP
+        wait(button("Connect to a server")).tap()
+        wait(address).tap()
+        address.typeText("sftp://sam@localhost:2222")
+        password.tap(); password.typeText("correct horse")
+        shot("c-sftp")
+        button("Connect").tap()
+        wait(text("Is this your server?"), 20)
+        shot("c-mark")
+        button("Yes, that’s my server").tap()
+        wait(text("manuals"), 20)
+        shot("c-sftp-in")
     }
 
     func testLock() {
