@@ -136,9 +136,10 @@ import XCTest
             wait(sheet, 25)
             sleep(2)
             shot(name)
-            if app.buttons["header.closeButton"].firstMatch.exists { app.buttons["header.closeButton"].firstMatch.tap() } else { app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.08)).tap() }
+            if app.buttons["header.closeButton"].firstMatch.exists { app.buttons["header.closeButton"].firstMatch.tap() } else { app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: app.frame.width > 600 ? 0.9 : 0.08)).tap() } // beside it
             sleep(1)
             shot(name + "-after")
+            XCTAssertFalse(sheet.exists)
         }
     }
 
