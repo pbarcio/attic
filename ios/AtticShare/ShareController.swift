@@ -29,6 +29,9 @@ import UniformTypeIdentifiers
     private(set) var stage = Stage.choosing
     /// Everything is text or a link: that becomes a page in Documents.
     private(set) var pages = false
+    /// The address, if it is a link that came. It can become a page, or a short link.
+    private(set) var address: URL?
+    private(set) var short: String?
     var account = Accounts.current { didSet { place = remembered() } }
     var place = Place.mine
     @ObservationIgnored private var running: Task<Void, Never>?
@@ -47,6 +50,7 @@ import UniformTypeIdentifiers
             for (p, title) in all {
                 do {
                     if Self.isText(p) { // Safari gives the address and the title apart, some apps the address once more as text
+                        if address == nil, all.count <= 2, p.hasItemConformingToTypeIdentifier(UTType.url.identifier), let u = try? await p.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL, u.scheme?.hasPrefix("http") == true { address = u }
                         if let t = try await Self.page(p, title, after: linked) { things.append(t); linked = true }
                     } else { things += try await Self.files(p) }
                 } catch { missed += 1 }
@@ -130,6 +134,19 @@ import UniformTypeIdentifiers
             } catch { if !Task.isCancelled { stage = .bad(Trouble.of(error).code == "signin" ? "You were signed out. Open Attic and sign in again." : Trouble.of(error).localizedDescription) } }
         }
     }
+    /// A short link to the address, copied right away.
+    func shorten() {
+        guard let account, let server = Server(account), let address else { return }
+        stage = .running
+        running = Task {
+            do {
+                let m: ShortMade = try await server.send("POST", "/api/shorts", ShortSaid(url: address.absoluteString, title: things.first.map { String($0.name.dropLast(3)) } ?? ""))
+                UIPasteboard.general.string = m.link
+                short = m.link.replacing(/^https?:\/\//, with: "")
+                stage = .done
+            } catch { if !Task.isCancelled { stage = .bad(Trouble.of(error).localizedDescription) } }
+        }
+    }
     private func set(_ id: UUID, _ f: (inout Thing) -> Void) { if let i = things.firstIndex(where: { $0.id == id }) { f(&things[i]) } }
     func stop() { running?.cancel(); for t in things { try? FileManager.default.removeItem(at: t.file) } }
 }
@@ -185,16 +202,20 @@ struct ShareSheet: View {
         .canvas()
         .safeAreaInset(edge: .bottom) { foot.frame(maxWidth: .infinity).padding(16).background(.bar) }
         .sheet(isPresented: $choosing) { PickFolder(title: "Where to?", yes: "Here", from: box.place) { box.place = $0 }.environment(\.server, Server(box.account)).tint(Color.accentText) }
-        .onChange(of: box.stage) { if box.stage == .done { Task { try? await Task.sleep(for: .seconds(1.1)); end() } } }
+        .onChange(of: box.stage) { if box.stage == .done { Task { try? await Task.sleep(for: .seconds(box.short == nil ? 1.1 : 2.2)); end() } } }
     }
     @ViewBuilder private var foot: some View {
         switch box.stage {
-        case .choosing: Button { box.go() } label: { Text("Put \(box.things.count == 1 ? "it" : "them") there").frame(maxWidth: .infinity) }.buttonStyle(PrimaryPill()).disabled(box.things.isEmpty || box.preparing > 0).opacity(box.things.isEmpty || box.preparing > 0 ? 0.5 : 1)
+        case .choosing: VStack(spacing: 10) {
+            Button { box.go() } label: { Text("Put \(box.things.count == 1 ? "it" : "them") there").frame(maxWidth: .infinity) }.buttonStyle(PrimaryPill()).disabled(box.things.isEmpty || box.preparing > 0).opacity(box.things.isEmpty || box.preparing > 0 ? 0.5 : 1)
+            if box.address != nil { Button { box.shorten() } label: { Label("Make a short link", systemImage: "link").frame(maxWidth: .infinity) }.buttonStyle(GlassPill()) }
+        }
         case .running:
             VStack(alignment: .leading, spacing: 8) {
                 HStack { Text(box.things.count == 1 ? "On its way" : "\(min(box.things.count, box.things.filter(\.done).count + 1)) of \(box.things.count) on its way").font(.jakarta(14, .bold)).foregroundStyle(Color.strong); Spacer(); Text("\(Int(box.part * 100)) %").font(.jakarta(13, .semibold)).monospacedDigit().foregroundStyle(Color.muted) }
                 GradientBar(value: box.part)
             }
+        case .done where box.short != nil: VStack(spacing: 4) { Label("The short link is copied", systemImage: "checkmark.circle.fill").font(.jakarta(16, .bold)).foregroundStyle(Color.good); Text(box.short ?? "").font(.jakarta(14, .semibold)).foregroundStyle(Color.strong) }.frame(minHeight: 48)
         case .done: Label(box.things.count == 1 ? "It’s in your attic" : "They are in your attic", systemImage: "checkmark.circle.fill").font(.jakarta(16, .bold)).foregroundStyle(Color.good).frame(minHeight: 48)
         case .bad(let w): VStack(spacing: 10) { Text(w).foregroundStyle(Color.bad).multilineTextAlignment(.center); Button { box.go() } label: { Text("Try again").frame(maxWidth: .infinity) }.buttonStyle(PrimaryPill()) }
         }

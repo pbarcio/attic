@@ -39,6 +39,7 @@ struct ShareView: View {
     @State private var busy = false
     @State private var link: String?
     @State private var id: Int64 = 0
+    @State private var short = false
     @State private var wrong: String?
     private var asks: Bool { draft.request != nil }
     var body: some View {
@@ -79,12 +80,28 @@ struct ShareView: View {
     private func made(_ link: String) -> some View {
         ScrollView {
             VStack(spacing: 18) {
-                QR(id: id)
+                QR(id: id, of: short ? "shorts" : "shares")
                 Text(link).font(.jakarta(14, .semibold)).foregroundStyle(Color.accentText).multilineTextAlignment(.center).textSelection(.enabled)
                 if locked { Text("The password isn’t in the link. Send it some other way.").font(.jakarta(13.5)).foregroundStyle(Color.muted).multilineTextAlignment(.center) }
                 ShareLink(item: URL(string: link)!) { Label("Send it", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }.buttonStyle(PrimaryPill())
                 Button { UIPasteboard.general.string = link; model.toast("Copied") } label: { Label("Copy", systemImage: "doc.on.doc").frame(maxWidth: .infinity) }.buttonStyle(GlassPill())
+                if !short { Button { shorten(link) } label: { Label("Make it shorter", systemImage: "scissors").frame(maxWidth: .infinity) }.buttonStyle(GlassPill()).disabled(busy) }
             }.padding(26).frame(maxWidth: 460).frame(maxWidth: .infinity)
+        }
+    }
+    private func shorten(_ long: String) {
+        guard let s = model.server else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let m: ShortMade = try await s.send("POST", "/api/shorts", ShortSaid(url: long, title: ""))
+                (id, short) = (m.id, true)
+                withAnimation { link = m.link }
+                UIPasteboard.general.string = m.link
+                model.toast("The short link is copied")
+                model.changed()
+            } catch { model.oops(error) }
         }
     }
     private func make() {
@@ -108,11 +125,12 @@ struct ShareView: View {
 private struct QR: View {
     @Environment(AppModel.self) private var model
     let id: Int64
+    var of = "shares"
     @State private var picture: UIImage?
     var body: some View {
         ZStack { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.white); if let picture { Image(uiImage: picture).interpolation(.none).resizable().scaledToFit().padding(10) } }
             .frame(width: 220, height: 220).overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.line)).accessibilityLabel("The link as a picture to scan")
-            .task { if let s = model.server, let (d, _) = try? await Server.session.data(for: s.request("GET", "/api/shares/\(id)/qr")) { picture = UIImage(data: d) } }
+            .task(id: "\(of) \(id)") { if let s = model.server, let (d, _) = try? await Server.session.data(for: s.request("GET", "/api/\(of)/\(id)/qr")) { picture = UIImage(data: d) } }
     }
 }
 
@@ -122,6 +140,10 @@ struct SharesView: View {
     @State private var wrong: String?
     @State private var asked: Link?
     @State private var shown: Link?
+    @State private var shorts: [Short] = []
+    @State private var change: ShortDraft?
+    @State private var drop: Short?
+    @State private var scan: Short?
     var body: some View {
         List {
             if let list, !list.isEmpty {
@@ -135,10 +157,19 @@ struct SharesView: View {
                     .listRowBackground(Color.panel).listRowSeparatorTint(Color.line).contextMenu { menu(l) }
                     .swipeActions { Button("Delete", systemImage: "trash", role: .destructive) { asked = l } }
                 }
-            } else if list != nil { EmptyNote(symbol: "link", title: "No links yet", text: "“Share a link” in the menu of a file or folder makes one.").listRowBackground(Color.clear) } else if let wrong { EmptyNote(symbol: "wifi.exclamationmark", title: wrong, again: { Task { await load() } }).listRowBackground(Color.clear) } else { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
+            } else if list != nil { if shorts.isEmpty { EmptyNote(symbol: "link", title: "No links yet", text: "“Share a link” in the menu of a file or folder makes one.").listRowBackground(Color.clear) } } else if let wrong { EmptyNote(symbol: "wifi.exclamationmark", title: wrong, again: { Task { await load() } }).listRowBackground(Color.clear) } else { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
+            if !shorts.isEmpty { Section { ForEach(shorts) { row($0) } } header: { Text("Short links").font(.jakarta(13, .bold)).foregroundStyle(Color.muted).textCase(nil) } }
         }
         .canvas().navigationTitle("Shares").navigationBarTitleDisplayMode(.inline).refreshable { await load() }.task(id: model.changes) { await load() }
-        .toolbar { ToolbarItem(placement: .primaryAction) { Button("Ask for files", systemImage: "tray.and.arrow.down") { model.sharing = ShareDraft(request: .mine) } } }
+        .toolbar { ToolbarItem(placement: .primaryAction) { Menu("New link", systemImage: "plus") {
+            Button("Short link", systemImage: "link") { change = ShortDraft() }
+            Button("Ask for files", systemImage: "tray.and.arrow.down") { model.sharing = ShareDraft(request: .mine) }
+        } } }
+        .sheet(item: $change) { ShortView(draft: $0) }
+        .sheet(item: $scan) { x in VStack(spacing: 16) { QR(id: x.id, of: "shorts"); Text(x.address).font(.jakarta(17, .heavy)).foregroundStyle(Color.strong).textSelection(.enabled) }.padding(28).presentationDetents([.medium]) }
+        .confirmationDialog("Delete this short link?", isPresented: Binding { drop != nil } set: { if !$0 { drop = nil } }, titleVisibility: .visible, presenting: drop) { x in
+            Button("Delete it", role: .destructive) { model.act { try await model.server!.tell("DELETE", "/api/shorts/\(x.id)"); await load() } }
+        } message: { _ in Text("It stops working at once, also where it is printed. Where it leads stays as it is.") }
         .confirmationDialog("Delete this link?", isPresented: Binding { asked != nil } set: { if !$0 { asked = nil } }, titleVisibility: .visible, presenting: asked) { l in
             Button("Delete it", role: .destructive) { model.act { try await model.server!.tell("DELETE", "/api/shares/\(l.id)"); await load() } }
         } message: { _ in Text("It stops working at once. The files stay.") }
@@ -157,8 +188,118 @@ struct SharesView: View {
         Divider()
         Button("Delete it", systemImage: "trash", role: .destructive) { asked = l }
     }
+    private func row(_ x: Short) -> some View {
+        HStack(spacing: 13) {
+            Image(systemName: "link").font(.system(size: 16, weight: .semibold)).foregroundStyle(x.over ? Color.dim : Color.accentText).frame(width: 40, height: 40).background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill((x.over ? Color.dim : .accent).opacity(0.12)))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(x.address).font(.jakarta(15, .semibold)).foregroundStyle(Color.strong).lineLimit(1).truncationMode(.head)
+                Text(x.title.isEmpty ? x.leads : x.title).font(.jakarta(12.5)).foregroundStyle(Color.muted).lineLimit(1)
+                Text(x.facts).font(.jakarta(12.5)).foregroundStyle(x.over ? Color.warn : Color.muted).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Menu { menu(x) } label: { Image(systemName: "ellipsis").foregroundStyle(Color.muted).frame(width: 36, height: 40).contentShape(Rectangle()) }.accessibilityLabel("What to do with \(x.address)")
+        }
+        .listRowBackground(Color.panel).listRowSeparatorTint(Color.line).contextMenu { menu(x) }
+        .swipeActions { Button("Delete", systemImage: "trash", role: .destructive) { drop = x } }
+    }
+    @ViewBuilder private func menu(_ x: Short) -> some View {
+        if !x.over {
+            if let u = URL(string: x.link) { ShareLink(item: u) { Label("Send it", systemImage: "square.and.arrow.up") } }
+            Button("Copy the link", systemImage: "doc.on.doc") { UIPasteboard.general.string = x.link; model.toast("Copied") }
+            Button("Picture to scan", systemImage: "qrcode") { scan = x }
+        }
+        Button("Change", systemImage: "pencil") { change = ShortDraft(old: x) }
+        Button(x.off ? "Turn it on again" : "Pause it", systemImage: x.off ? "play" : "pause") { model.act { try await model.server!.tell("PUT", "/api/shorts/\(x.id)", ShortSaid(url: x.url, title: x.title, expires: x.expires, off: !x.off)); await load() } }
+        Divider()
+        Button("Delete it", systemImage: "trash", role: .destructive) { drop = x }
+    }
     private func load() async {
         guard let s = model.server else { return }
+        if let x: Items<Short> = try? await s.get("/api/shorts") { shorts = x.items } // an older server, or the demo, has none
         do { list = try await (s.get("/api/shares") as Items<Link>).items } catch { let t = Trouble.of(error); if t.code == "signin" { model.oops(error) } else if t.code != "cancelled" { wrong = t.localizedDescription } }
+    }
+}
+
+/// A short address that leads to a long one.
+struct Short: Decodable, Identifiable, Sendable, Hashable {
+    var id: Int64, url: String, title: String, expires: Int64, off: Bool, opens: Int, seen: Int64, link: String, over: Bool
+    var address: String { link.replacing(/^https?:\/\//, with: "") }
+    var leads: String { url.replacing(/^https?:\/\/(www\.)?/, with: "") }
+    var facts: String {
+        var f = [opens == 0 ? "not opened yet" : "opened \(Say.many(opens, "time"))"]
+        if off { f.insert("Paused", at: 0) } else if over { f.insert("Ended", at: 0) } else if expires > 0 { f.append("until \(Say.exact(expires))") }
+        return f.joined(separator: " · ")
+    }
+}
+struct ShortDraft: Identifiable { let id = UUID(); var old: Short? }
+
+struct ShortView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let draft: ShortDraft
+    @State private var url = ""
+    @State private var name = ""
+    @State private var title = ""
+    @State private var ends = false
+    @State private var day = Date.now.addingTimeInterval(30 * 86400)
+    @State private var busy = false
+    @State private var wrong: String?
+    @State private var made: ShortMade?
+    var body: some View {
+        NavigationStack {
+            Group { if let made { done(made) } else { form } }
+                .canvas().navigationTitle(made != nil ? "The short link" : draft.old?.address ?? "Short link").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(made == nil ? "Cancel" : "Done") { dismiss() } } }
+        }
+        .presentationDetents([.large])
+        .onAppear { if let x = draft.old { (url, title, ends) = (x.url, x.title, x.expires > 0); if ends { day = Date(timeIntervalSince1970: Double(x.expires)) } } }
+    }
+    private var form: some View {
+        Form {
+            Section {
+                TextField("Where it leads", text: $url, prompt: Text("https://…"), axis: .vertical).lineLimit(1...4).keyboardType(.URL).textContentType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never).accessibilityLabel("Where it leads")
+                if draft.old == nil, url.isEmpty { PasteButton(payloadType: URL.self) { u in Task { @MainActor in url = u.first?.absoluteString ?? url } }.labelStyle(.titleAndIcon).buttonBorderShape(.capsule) }
+            } footer: { Text(draft.old == nil ? "A short address that leads there. Short addresses can be guessed, so don’t use one for a secret." : "The short address stays the same, wherever it leads.").font(.jakarta(12.5)) }.listRowBackground(Color.panel)
+            Section {
+                if draft.old == nil { TextField("A name of your own (else random)", text: $name).autocorrectionDisabled().textInputAutocapitalization(.never) }
+                TextField("A note for you", text: $title)
+                Toggle("Stops working", isOn: $ends.animation())
+                if ends { DatePicker("After", selection: $day, in: Date.now..., displayedComponents: .date) }
+            }.listRowBackground(Color.panel)
+            if let wrong { Text(wrong).foregroundStyle(Color.bad).listRowBackground(Color.panel) }
+            Button { save() } label: { Label(busy ? "One moment …" : draft.old == nil ? "Make it short" : "Save", systemImage: draft.old == nil ? "link" : "checkmark").frame(maxWidth: .infinity) }.buttonStyle(PrimaryPill()).disabled(busy || url.isEmpty).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+        }
+        .font(.jakarta(15)).tint(Color.accent)
+    }
+    private func done(_ m: ShortMade) -> some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                QR(id: m.id, of: "shorts")
+                Text(m.link.replacing(/^https?:\/\//, with: "")).font(.jakarta(20, .heavy)).foregroundStyle(Color.accentText).multilineTextAlignment(.center).textSelection(.enabled)
+                if let u = URL(string: m.link) { ShareLink(item: u) { Label("Send it", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }.buttonStyle(PrimaryPill()) }
+                Button { UIPasteboard.general.string = m.link; model.toast("Copied") } label: { Label("Copy", systemImage: "doc.on.doc").frame(maxWidth: .infinity) }.buttonStyle(GlassPill())
+            }.padding(26).frame(maxWidth: 460).frame(maxWidth: .infinity)
+        }
+    }
+    private func save() {
+        guard let s = model.server else { return }
+        busy = true
+        wrong = nil
+        let until = ends ? Int64((Calendar.current.date(bySettingHour: 23, minute: 59, second: 59, of: day) ?? day).timeIntervalSince1970) : 0
+        Task {
+            defer { busy = false }
+            do {
+                if let x = draft.old {
+                    try await s.tell("PUT", "/api/shorts/\(x.id)", ShortSaid(url: url, title: title, expires: until))
+                    model.toast("Saved")
+                    dismiss()
+                } else {
+                    let m: ShortMade = try await s.send("POST", "/api/shorts", ShortSaid(url: url, title: title, name: name.isEmpty ? nil : name, expires: until))
+                    withAnimation { made = m }
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                }
+                model.changed()
+            } catch { let t = Trouble.of(error); if t.code == "signin" { dismiss(); model.oops(error) } else { wrong = t.localizedDescription } }
+        }
     }
 }

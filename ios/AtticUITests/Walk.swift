@@ -396,6 +396,67 @@ import XCTest
         XCTAssertTrue(names("Documents").contains("Example Domain.md"), "No page: \(names("Documents"))")
         api("POST", "/api/trash", ["items": [["space": "mine", "path": "Documents/Example Domain.md"]]])
     }
+    /// Short links. A demo has none, so this needs a server that isn't one.
+    func testShort() throws {
+        try XCTSkipIf((api("GET", "/api/shorts")["items"] as? [Any]) == nil, "a demo")
+        start(["-tab", "more"])
+        wait(text("Shares")).tap()
+        wait(button("New link")).tap()
+        wait(button("Short link")).tap()
+        let to = wait(app.textFields["Where it leads"].firstMatch)
+        to.tap()
+        to.typeText("https://www.example.org/a/very/long/address?with=much&behind=it")
+        app.textFields["A name of your own (else random)"].firstMatch.tap()
+        app.textFields["A name of your own (else random)"].firstMatch.typeText("soup")
+        shot("k-new")
+        button("Make it short").tap()
+        wait(text("/soup"))
+        sleep(1)
+        shot("k-made")
+        button("Done").tap()
+        let more = button("What to do with localhost:8497/soup")
+        wait(more).tap()
+        wait(button("Change")).tap()
+        let old = wait(app.textFields["Where it leads"].firstMatch)
+        XCTAssertEqual(old.value as? String, "https://www.example.org/a/very/long/address?with=much&behind=it")
+        app.textFields["A note for you"].firstMatch.tap()
+        app.textFields["A note for you"].firstMatch.typeText("Winter soup")
+        button("Save").tap()
+        wait(text("Winter soup"))
+        wait(more).tap()
+        wait(button("Pause it")).tap()
+        wait(text("Paused"))
+        shot("k-list")
+        wait(more).tap()
+        wait(button("Delete it")).tap()
+        wait(app.buttons["Delete it"].firstMatch).tap()
+        XCTAssertTrue(more.waitForNonExistence(timeout: 8))
+        // a share made shorter
+        start(["-share", "mine/House/Lease 2026.pdf"])
+        wait(button("Create link")).tap()
+        wait(button("Make it shorter")).tap()
+        XCTAssertTrue(button("Make it shorter").waitForNonExistence(timeout: 8))
+        sleep(1)
+        shot("k-share")
+        // and out of Safari
+        let s = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        s.open(URL(string: "https://example.com")!)
+        sleep(4)
+        let share = s.buttons["ShareButton"].firstMatch
+        if !share.waitForExistence(timeout: 3) { s.buttons["MoreMenuButton"].firstMatch.tap(); sleep(1) }
+        if share.exists { share.tap() } else { wait(s.buttons["Share"].firstMatch).tap() }
+        sleep(2)
+        wait(s.cells.matching(NSPredicate(format: "label == 'Attic'")).firstMatch).tap()
+        sleep(4)
+        shot("k-safari")
+        s.buttons["Make a short link"].firstMatch.tap()
+        sleep(1)
+        shot("k-copied")
+        sleep(3)
+        let all = api("GET", "/api/shorts")["items"] as? [[String: Any]] ?? []
+        XCTAssertTrue(all.contains { ($0["url"] as? String)?.hasPrefix("https://example.com") == true && $0["title"] as? String == "Example Domain" }, "\(all)")
+    }
+
     /// Another app changes a file: the new one arrives, and the one before stays as an older version.
     func testMarkup() {
         start(["-tab", "files"])

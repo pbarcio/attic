@@ -98,3 +98,7 @@ enum Say {
     /// A long name, shortened in the middle: the beginning and the ending say the most.
     static func brief(_ name: String, _ max: Int = 34) -> String { name.count <= max ? name : "\(name.prefix(max - 13))…\(name.suffix(12))" }
 }
+
+/// What the server is told about a short link, and what it says when there is one.
+struct ShortSaid: Encodable { var url: String, title: String, name: String? = nil, expires: Int64 = 0, off = false }
+struct ShortMade: Decodable { var id: Int64, link: String }

@@ -121,6 +121,7 @@ func TestShareFiles(t *testing.T) {
 
 	sam.refused(400, "all", "POST", "/api/shares", obj{"kind": "files", "items": one("mine", "")})
 	sam.refused(404, "gone", "POST", "/api/shares", obj{"kind": "files", "items": one("mine", "nothing")})
+	sam.refused(404, "gone", "GET", "/api/files?space=mine&path=secret.txt", nil)
 	alex.refused(404, "gone", "POST", "/api/shares", obj{"kind": "files", "items": one("mine", "secret.txt")})
 	sam.refused(400, "namepassword", "POST", "/api/shares", obj{"kind": "files", "items": one("mine", "Lake"), "name": "lake"})
 	sam.refused(400, "linkname", "POST", "/api/shares", obj{"kind": "files", "items": one("mine", "Lake"), "name": "../x", "password": "x"})

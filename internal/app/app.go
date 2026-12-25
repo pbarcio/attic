@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/go-webauthn/webauthn/webauthn"
@@ -186,7 +187,7 @@ func (a *App) asFail(r *http.Request, err error) fail {
 		return fail{Status: 409, Code: "exists"}
 	case errors.Is(err, disk.ErrInside):
 		return fail{Status: 409, Code: "inside"}
-	case errors.Is(err, fs.ErrNotExist), errors.Is(err, sql.ErrNoRows):
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, sql.ErrNoRows), errors.Is(err, syscall.ENOTDIR): // the last: a file that was asked for what is in it
 		return fail{Status: 404, Code: "gone"}
 	case errors.As(err, &big):
 		return fail{Status: 413, Code: "big"}
