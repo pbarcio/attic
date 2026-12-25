@@ -1,0 +1,403 @@
+// The documents: the tree of pages, one page with its editor, saving, history.
+import { h, icon, get, post, put, size, when, exact, many, menu, ask, sure, dialog, toast, act, oops, empty, spinner, brief, touch, save as download, rawUrl, thumbUrl, hasPicture, remember, where, Trouble } from './lib.js';
+import { me, to, go, show } from './app.js';
+import { SPACES, open as openFile } from './files.js';
+import { shareDialog } from './shares.js';
+import { upload } from './upload.js';
+import { read, write, headValue, headSet } from './markdown.js';
+import { edit, headings, jump } from './editor.js';
+import { resolve, address } from './links.js';
+import { difference } from './diff.js';
+
+const TOP = 'Documents', up = (p) => p.split('/').slice(0, -1).join('/'), last = (p) => p.split('/').pop(), stem = (p) => p.replace(/\.md$/i, ''), isPage = (p) => /.\.md$/i.test(p);
+const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+const link = (n) => (n.page ? to('page', n.space, n.path) : to('docs', n.space, n.key));
+const TEMPLATES = `${TOP}/Templates`;
+
+// ---- the tree
+
+let nodes = null, box = null, here = '';
+const opened = new Set((remember('tree') || '').split('\n').filter(Boolean));
+const flip = (id, on) => { if (on) opened.add(id); else opened.delete(id); remember('tree', [...opened].slice(-300).join('\n')); };
+
+/** Every page and collection by "space/path without the ending", each with the ones below it. */
+async function load() {
+  const { items } = await get('/api/pages'), all = new Map();
+  const at = (space, key) => {
+    const id = `${space}/${key}`;
+    if (!all.has(id)) all.set(id, { id, space, key, title: last(key), kids: [], pos: 0 });
+    return all.get(id);
+  };
+  for (const space of Object.keys(SPACES)) at(space, TOP);
+  for (const i of items) { const n = at(i.space, i.folder ? i.path : stem(i.path)); if (i.pos) n.pos = i.pos; if (!i.folder) Object.assign(n, { page: true, path: i.path, icon: i.icon, time: i.time, folder: i.beside }); else n.folder = true; }
+  for (const n of [...all.values()]) if (n.key !== TOP) { let k = n; for (let p = up(k.key); ; p = up(p)) { const parent = at(k.space, p); if (!parent.kids.includes(k)) parent.kids.push(k); if (p === TOP || !p) break; k = parent; } }
+  for (const n of all.values()) n.kids.sort((a, b) => (a.pos || 1e9) - (b.pos || 1e9) || natural(a.title, b.title));
+  nodes = all;
+  return all;
+}
+const roots = () => Object.keys(SPACES).map((s) => nodes.get(`${s}/${TOP}`)).filter(Boolean);
+const count = (n) => n.kids.reduce((s, k) => s + (k.page ? 1 : 0) + count(k), 0);
+const picture = (n) => (n.icon ? h('span.emo', n.icon) : icon(n.page ? 'page' : 'folder'));
+
+let dragged = null;
+function row(n, depth) {
+  const has = n.kids.length > 0, on = opened.has(n.id), el = h('div.leaf', { class: n.id === here ? 'on' : '', style: { '--in': depth }, draggable: !touch },
+    has ? h('button.fold', { 'aria-label': on ? 'Fold' : 'Unfold', 'aria-expanded': String(on), class: on ? 'open' : '', onclick: () => { flip(n.id, !on); drawTree(); } }, icon('chev')) : h('i'), h('a', { href: link(n), draggable: false }, picture(n), h('span', n.title)),
+    h('button.icon-btn', { 'aria-label': `New page below ${n.title}`, title: 'New page', onclick: act(() => create(n.space, n.key)) }, icon('plus')), h('button.icon-btn', { 'aria-label': `What to do with ${n.title}`, onclick: (e) => nodeMenu(e.currentTarget, n) }, icon('more')));
+  if (!touch) drag(el, n);
+  return [el, on && n.kids.map((k) => row(k, depth + 1))];
+}
+/** Pages can be dragged: onto another one, or between two. */
+function drag(el, n) {
+  const zone = (e) => { const r = el.getBoundingClientRect(), y = (e.clientY - r.top) / r.height; return y < 0.28 ? 'before' : y > 0.72 && !(opened.has(n.id) && n.kids.length) ? 'after' : 'into'; }, clear = () => el.classList.remove('before', 'after', 'into');
+  el.addEventListener('dragstart', (e) => { dragged = n; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', n.title); e.stopPropagation(); });
+  el.addEventListener('dragend', () => { dragged = null; });
+  el.addEventListener('dragover', (e) => { if (!dragged || dragged === n || n.id.startsWith(`${dragged.id}/`)) return; e.preventDefault(); clear(); el.classList.add(zone(e)); });
+  el.addEventListener('dragleave', clear);
+  el.addEventListener('drop', act(async (e) => {
+    e.preventDefault();
+    const how = zone(e), x = dragged;
+    clear();
+    if (!x || x === n) return;
+    if (how === 'into') { flip(n.id, true); await bring(x, n); } else await bring(x, nodes.get(`${n.space}/${up(n.key)}`), n, how === 'after');
+  }));
+}
+/** Puts a page below another one, and between the ones that are there. */
+async function bring(x, parent, beside, after) {
+  let key = x.key;
+  if (x.space !== parent.space || up(x.key) !== parent.key) {
+    await flush();
+    const { path } = await post('/api/pages/move', { space: x.space, path: x.path || x.key, to: { space: parent.space, path: parent.key } });
+    key = stem(path);
+    if (x.id === here) { history.replaceState(null, '', to('page', parent.space, path)); }
+  }
+  if (beside) {
+    const names = parent.kids.filter((k) => k !== x).map((k) => last(k.key));
+    names.splice(names.indexOf(last(beside.key)) + (after ? 1 : 0), 0, last(key));
+    await put('/api/pages/order', { space: parent.space, dir: parent.key, names });
+  }
+  await again();
+}
+/** After something in the tree has changed: the page may be somewhere else now, or have other links. */
+async function again() { await load(); await show(); }
+
+function drawTree() {
+  if (!box || !nodes) return;
+  const parts = [];
+  for (const root of roots()) {
+    const shared = root.space === 'shared', loose = root.kids.filter((k) => k.page), groups = root.kids.filter((k) => !k.page);
+    if (loose.length) parts.push(shared && h('div.group', h('span', icon('users'), 'Shared')), loose.map((k) => row(k, 0)));
+    for (const g of groups) parts.push(h('div.group', { class: g.id === here ? 'on' : '' }, h('a', { href: link(g) }, shared && icon('users'), g.title), h('button.icon-btn', { 'aria-label': `New page in ${g.title}`, title: 'New page', onclick: act(() => create(g.space, g.key)) }, icon('plus')), h('button.icon-btn', { 'aria-label': `What to do with ${g.title}`, onclick: (e) => nodeMenu(e.currentTarget, g) }, icon('more'))), g.kids.length ? g.kids.map((k) => row(k, 0)) : h('small.none', 'Nothing in it yet'));
+  }
+  const at = box.scrollTop;
+  box.replaceChildren(...parts.flat(9).filter(Boolean), h('button.new', { onclick: (e) => newMenu(e.currentTarget) }, icon('plus'), 'New'));
+  box.scrollTop = at;
+  const groupsEls = box.querySelectorAll('.group');
+  for (const g of groupsEls) { const n = [...nodes.values()].find((x) => !x.page && g.querySelector('a')?.getAttribute('href') === link(x)); if (n && !touch) { g.addEventListener('dragover', (e) => { if (dragged && dragged !== n && !n.id.startsWith(`${dragged.id}/`)) { e.preventDefault(); g.classList.add('into'); } }); g.addEventListener('dragleave', () => g.classList.remove('into')); g.addEventListener('drop', act(async (e) => { e.preventDefault(); g.classList.remove('into'); if (dragged) await bring(dragged, n); })); } }
+}
+function nodeMenu(at, n) {
+  menu(at, [
+    ['plus', 'New page below', () => create(n.space, n.key)], null,
+    ['edit', 'Rename', () => rename(n)], ['move', 'Move', () => moveTo(n)], n.page && ['copy', 'Duplicate', () => duplicate(n)],
+    ['link', 'Share', () => share(n)], ['down', 'Download', () => take(n)], ['folder', 'Show in Files', () => go('files', n.space, n.kids.length && !n.page ? n.key : up(n.key))], null,
+    ['trash', 'Move to trash', () => trash(n), true]]);
+}
+function newMenu(at) {
+  const templates = roots().flatMap((r) => nodes.get(`${r.space}/${TEMPLATES}`)?.kids.filter((k) => k.page) || []), near = nodes.get(here), dir = near ? { space: near.space, key: near.page ? up(near.key) : near.key } : { space: 'mine', key: (roots()[0].kids.find((k) => !k.page && k.key !== TEMPLATES) || roots()[0]).key };
+  menu(at, [['page', 'Page', () => create(dir.space, dir.key)], ...templates.map((t) => ['copy', t.title, async () => { const p = await get(`/api/page?${where(t)}`); await create(dir.space, dir.key, { text: p.text, title: t.title }); }]), null, ['folder', 'Collection', newCollection], ['inbox', 'Import', () => import('./import.js').then((m) => m.dialog())]]);
+}
+async function newCollection() {
+  const name = await ask('New collection', { label: 'Name', yes: 'Create' });
+  if (!name) return;
+  await post('/api/folders', { space: 'mine', path: '', name: TOP }).catch((e) => { if (e.code !== 'exists') throw e; });
+  const { path } = await post('/api/folders', { space: 'mine', path: TOP, name });
+  nodes = null;
+  go('docs', 'mine', path);
+}
+async function create(space, dir, { text = '', title = '' } = {}) {
+  await flush();
+  const { path } = await post('/api/pages', { space, dir, title, text });
+  flip(`${space}/${dir}`, true);
+  nodes = null;
+  fresh = path;
+  go('page', space, path);
+}
+let fresh = '';
+/** For the button at the top: a new page where one is. */
+export async function write1() { if (!nodes) await load(); const near = nodes.get(here); return near ? create(near.space, near.page ? up(near.key) : near.key) : create('mine', (roots()[0].kids.find((k) => !k.page && k.key !== TEMPLATES) || roots()[0]).key); }
+async function rename(n) {
+  const title = await ask(n.page ? 'Rename the page' : 'Rename the collection', { label: 'Name', value: n.title, yes: 'Rename', select: n.title.length });
+  if (!title || title === n.title) return;
+  await flush();
+  const { path } = await post('/api/pages/move', { space: n.space, path: n.path || n.key, title });
+  if (n.id === here) history.replaceState(null, '', n.page ? to('page', n.space, path) : to('docs', n.space, path));
+  await again();
+}
+async function moveTo(n) {
+  const list = [];
+  const walk = (x, depth) => { if (x === n || x.id === n.id) return; list.push([x, depth]); x.kids.forEach((k) => walk(k, depth + 1)); };
+  roots().forEach((r) => walk(r, 0));
+  const parent = await dialog(`Move “${brief(n.title)}”`, (close) => h('div.pick-tree', list.map(([x, d]) => h('button', { style: { '--in': d }, disabled: x.space === n.space && x.key === up(n.key), onclick: () => close(x) }, x.key === TOP ? icon(x.space === 'shared' ? 'users' : 'user') : picture(x), x.key === TOP ? (x.space === 'shared' ? 'Shared' : 'My documents') : x.title))));
+  if (parent) { flip(parent.id, true); await bring(n, parent); toast(`Moved to ${parent.key === TOP ? SPACES[parent.space] : `“${brief(parent.title)}”`}`); }
+}
+async function duplicate(n) {
+  const p = await get(`/api/page?${where(n)}`);
+  await create(n.space, up(n.key), { title: `${n.title} (copy)`, text: p.text });
+}
+async function trash(n) {
+  const below = count(n);
+  if (below && !await sure(`Throw away “${brief(n.title)}”?`, `${many(below, 'page')} below it ${below === 1 ? 'goes' : 'go'} into the trash too.`, 'Move to trash', { danger: true })) return;
+  await flush();
+  const { ids } = await post('/api/pages/trash', { space: n.space, path: n.path || n.key });
+  nodes = null;
+  const gone = here === n.id || here.startsWith(`${n.id}/`);
+  if (gone) { leave(true); go('docs'); } else await again();
+  toast(`“${brief(n.title)}” is in the trash`, { undo: act(async () => { await post('/api/trash/restore', { ids }); nodes = null; if (gone && n.page) go('page', n.space, n.path); else await again(); }) });
+}
+function share(n) {
+  const below = count(n), folder = { space: n.space, path: n.key, name: n.title, folder: true };
+  if (!n.page) return shareDialog([folder]);
+  return shareDialog([{ space: n.space, path: n.path, name: n.title, icon: n.icon }], below > 0 && { text: `With the ${many(below, 'page')} below it`, item: folder });
+}
+function take(n) {
+  if (n.page && !n.kids.length && !n.folder) return download(rawUrl(n, 'download=1'));
+  return download(`/api/zip?space=${n.space}${n.page ? `&path=${encodeURIComponent(n.path)}` : ''}${n.folder || n.kids.length ? `&path=${encodeURIComponent(n.key)}` : ''}`);
+}
+
+/** The frame with the tree beside it. */
+function framed(...content) {
+  box = h('nav.leaves', { 'aria-label': 'Pages' });
+  drawTree();
+  return h('div.docs', box, h('div.docs-main', content));
+}
+/** The overview, or one collection. */
+export async function overview([space, ...rest]) {
+  leave();
+  const key = rest.join('/');
+  here = key ? `${space}/${key}` : '';
+  await load();
+  const n = nodes.get(here), all = [...nodes.values()].filter((x) => x.page), parts = (n ? n.kids : all.sort((a, b) => b.time - a.time).slice(0, 12));
+  if (key && !n) return framed(empty('page', 'It isn’t there any more', '', h('a.btn.ghost', { href: to('docs') }, 'All documents')));
+  if (!all.length && !n && !roots().some((r) => r.kids.length)) {
+    return h('div.hero', h('div.hero-top', h('div', h('div.eyebrow', 'Documents'), h('h1', 'Write it down'), h('p', 'Recipes, plans, how things are set up: pages with headings, tables, pictures and checklists. Each one is a plain text file in your own files.'),
+      h('div.btns', h('button.btn.primary.pill', { onclick: act(() => create('mine', TOP)) }, icon('edit'), 'Write the first page'), h('button.btn.ghost.pill', { onclick: act(async () => (await import('./import.js')).dialog()) }, icon('inbox'), 'Import')))));
+  }
+  const cards = parts.length ? h('div.sheets', parts.map((x) => h('a.sheet', { href: link(x) }, h('span.sheet-pic', picture(x)), h('b', x.title), h('small', x.page ? [!n && placeOf(x), when(x.time)].filter(Boolean).join(' · ') : many(count(x), 'page'))))) : empty('page', 'Nothing in it yet', '', h('button.btn.primary.pill', { onclick: act(() => create(space, key)) }, icon('edit'), 'Write a page'));
+  return framed(h('div.head', h('div', h('h1', n ? n.title : 'Documents'), h('p', n ? many(count(n), 'page') : `${many(all.length, 'page')}. The latest ones:`)), h('div.btns', n && h('button.icon-btn', { 'aria-label': 'What to do with this collection', onclick: (e) => nodeMenu(e.currentTarget, n) }, icon('more')), h('button.btn.primary', { onclick: (e) => (n ? act(() => create(space, key))(e) : newMenu(e.currentTarget)) }, icon('plus'), 'New page'))), cards);
+}
+const placeOf = (n) => [n.space === 'shared' && 'Shared', ...up(n.key).split('/').slice(1)].filter(Boolean).join(' › ');
+
+/** Pages for a link: the ones whose title has the words in it, as seen from the folder dir. */
+async function find(q, space, dir, not) {
+  if (!nodes) await load();
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  return [...nodes.values()].filter((n) => n.page && n.space === space && n.path !== not && words.every((w) => n.title.toLowerCase().includes(w)))
+    .sort((a, b) => (words.length ? a.title.toLowerCase().indexOf(words[0]) - b.title.toLowerCase().indexOf(words[0]) : 0) || b.time - a.time).map((n) => ({ title: n.title, icon: n.icon, where: placeOf(n), href: address(dir, n.path) }));
+}
+
+// ---- one page
+
+let now = null; // the page that is open: { space, path, rev, page, editor, dirty … }
+const draftKey = (p) => `draft_${p.space}/${p.path}`;
+const forget = (p) => { try { localStorage.removeItem(`attic_${draftKey(p)}`); } catch { /* a private window */ } };
+const draft = (p) => { try { return JSON.parse(remember(draftKey(p)) || 'null'); } catch { return null; } };
+
+/** Goes away from the page that is open. What isn't saved yet is saved. */
+export function leave(gone) {
+  const p = now;
+  now = null;
+  box = null;
+  if (!p) return;
+  clearTimeout(p.timer);
+  if (!gone && p.dirty) store(p).catch(oops);
+  p.stop();
+  p.editor.destroy();
+}
+async function flush() { if (now?.dirty || now?.saving) await store(now); }
+function text(p) { return write(p.editor.doc(), p.page); }
+function status(p, what) {
+  p.badge.className = `badge ${{ saved: 'ok', saving: '', waiting: 'warn', quarrel: 'warn' }[what]}`;
+  p.badge.replaceChildren(icon({ saved: 'check', saving: 'up', waiting: 'warn', quarrel: 'warn' }[what]), { saved: 'Saved', saving: 'Saving', waiting: 'Kept on this device', quarrel: 'Not saved' }[what]);
+}
+async function store(p, more = {}) {
+  clearTimeout(p.timer);
+  if (p.saving) { await p.saving.catch(() => {}); if (!p.dirty) return undefined; }
+  p.saving = (async () => {
+    const t = text(p);
+    p.dirty = false;
+    if (t === p.saved) { status(p, 'saved'); return; }
+    status(p, 'saving');
+    try {
+      const res = await put('/api/page', { space: p.space, path: p.path, text: t, base: p.rev, ...more });
+      Object.assign(p, { rev: res.rev, saved: t, time: res.time, tries: 0 });
+      forget(p);
+      if (!p.dirty) status(p, 'saved');
+    } catch (e) {
+      p.dirty = true;
+      remember(draftKey(p), JSON.stringify({ text: t, base: p.rev, at: Date.now() }));
+      if (e.code === 'changed') { status(p, 'quarrel'); quarrel(p, e.params); return; }
+      status(p, 'waiting');
+      if (!(e instanceof Trouble) || !(e.code === 'offline' || e.status >= 500)) throw e;
+      if (p === now) p.timer = setTimeout(() => store(p).catch(oops), Math.min(60000, 2000 * 2 ** (p.tries = (p.tries || 0) + 1)));
+    }
+  })();
+  try { await p.saving; } finally { p.saving = null; }
+  return undefined;
+}
+/** Somebody else wrote on the same page at the same time. Whatever is chosen, nothing gets lost. */
+function quarrel(p, { by, me: self, time }) {
+  if (p.note.firstChild) return;
+  const mine = act(async () => { const other = await get(`/api/page?${where(p)}`); p.rev = other.rev; p.note.replaceChildren(); await store(p, { keep: true }); toast('Saved. The other version is in the history.'); });
+  const theirs = act(async () => {
+    const t = text(p);
+    await post('/api/pages', { space: p.space, dir: up(p.path), title: `${stem(last(p.path))} (my version)`, text: t });
+    forget(p); p.dirty = false; nodes = null; leave(true); await show();
+    toast('What you wrote is a page of its own now.');
+  });
+  p.note.replaceChildren(h('div.notice', icon('users'), h('div', h('b', self ? 'You changed this page on another device' : `${by || 'Somebody'} has changed this page`), h('small', `${when(time)}, while you were writing here.`)), h('button.btn.primary.small', { onclick: mine }, 'Keep mine'), h('button.btn.ghost.small', { onclick: theirs }, 'Take the other one')));
+}
+
+const EMOJI = '📄 📝 📌 ⭐ ✅ 💡 🔥 ❤️ 🏠 🔧 🛠️ 🔑 🔒 🖥️ 📱 ⚡ 🌐 📦 📷 🎬 🎵 📚 🎮 🎨 ✈️ 🚗 🗺️ 🏖️ ⛰️ 🏕️ 🍞 🍕 🥗 🍰 ☕ 🍷 🛒 💰 📈 📅 ⏰ 🎁 🎄 🎂 🐈 🐕 🌱 🌻 👶 👨‍👩‍👧 🩺 💊 🏃 ⚽ 🧹 🧺 🎓 💼 ⚙️ 🚀'.split(' ');
+function chooseIcon(at, p) {
+  const input = h('input', { placeholder: 'Or any other', 'aria-label': 'Emoji', maxlength: '12', autocomplete: 'off' }), el = h('div.menu.emojis', { popover: 'auto' }, h('div', EMOJI.map((e) => h('button', { onclick: () => set(e) }, e))), h('form', { onsubmit: (e) => { e.preventDefault(); set(input.value.trim()); } }, input, h('button.btn.ghost.small', { type: 'button', onclick: () => set('') }, 'None')));
+  const set = (v) => { el.hidePopover(); p.page.head = headSet(p.page.head, 'icon', v); const n = nodes?.get(`${p.space}/${stem(p.path)}`); if (n) { n.icon = v; drawTree(); } p.dirty = true; store(p).catch(oops); drawIcon(at, v); };
+  el.addEventListener('toggle', (e) => { if (e.newState === 'closed') el.remove(); });
+  document.body.append(el);
+  el.showPopover();
+  const r = at.getBoundingClientRect();
+  el.style.left = `${Math.max(8, Math.min(r.left, innerWidth - el.offsetWidth - 8))}px`; el.style.top = `${Math.min(r.bottom + 4, innerHeight - el.offsetHeight - 8)}px`;
+}
+const drawIcon = (b, v) => { b.replaceChildren(v || icon('page')); b.classList.toggle('none', !v); };
+
+/** What the editor needs to know about where the page is. */
+export const surroundings = (space, path, file) => ({
+  picture(src) {
+    if (/^data:image\/(png|jpeg|gif|webp);/i.test(src)) return src;
+    const p = resolve(up(path), src);
+    if (!p) return '';
+    const i = { space, path: p, name: last(p), time: 0, size: 0 };
+    return file ? file(src, i) : /\.(gif|svg)$/i.test(p) || !hasPicture(i) ? rawUrl(i) : `${thumbUrl(i, true).replace(/&v=[^&]*/, '')}`;
+  },
+});
+function follow(space, path, href, e) {
+  const p = resolve(up(path), href), hash = /#(.+)$/.exec(href)?.[1];
+  if (href.startsWith('#')) { jump(href.slice(1)); return; }
+  if (p && isPage(p)) { const url = to('page', space, p); if (e?.metaKey || e?.ctrlKey) window.open(url, '_blank'); else { location.hash = url; if (hash) setTimeout(() => jump(hash), 600); } return; }
+  if (p) { get(`/api/files?${where({ space, path: up(p) })}`).then(({ items }) => { const i = items.find((x) => x.path === p); if (i) openFile(i); else throw new Trouble('gone'); }).catch(oops); return; }
+  if (/^(https?:|mailto:|tel:)/i.test(href)) window.open(href, '_blank', 'noopener,noreferrer'); else toast('That link leads nowhere here.', { bad: true });
+}
+
+export async function page([space, ...rest]) {
+  if (now) await flush();
+  leave();
+  const path = rest.join('/'), key = stem(path), title = last(key);
+  here = `${space}/${key}`;
+  const [d] = await Promise.all([get(`/api/page?${where({ space, path })}`), nodes ? null : load()]);
+  post('/api/opened', { space, path }).catch(() => {});
+  for (let k = up(key); k && k !== TOP; k = up(k)) opened.add(`${space}/${k}`);
+  const old = draft({ space, path }), mine = old && old.text !== d.text ? old.text : null;
+  const p = { space, path, rev: mine ? old.base : d.rev, saved: d.text, time: d.time, page: read(mine ?? d.text), badge: h('span.badge.ok'), note: h('div'), dirty: false };
+  if (old && !mine) forget(p);
+  now = p;
+  const toc = h('nav.toc', { 'aria-label': 'On this page' }), outline = (doc) => { const list = headings(doc), low = Math.min(...list.map((x) => x.level)); toc.replaceChildren(...(list.length > 2 ? [h('b', 'On this page'), ...list.map((x, i) => h('button', { style: { '--in': x.level - low }, onclick: () => { const el = p.editor.view.nodeDOM(headings(p.editor.doc())[i]?.pos); el?.scrollIntoView({ block: 'start', behavior: 'smooth' }); } }, x.text))] : [])); };
+  let soon = 0;
+  p.editor = edit({
+    doc: p.page.doc, ...surroundings(space, path), follow: (href, e) => follow(space, p.path, href, e),
+    changed(doc) { p.dirty = true; clearTimeout(p.timer); if (!p.note.firstChild) { p.timer = setTimeout(() => store(p).catch(oops), 1000); if (p.badge.textContent === 'Saved') status(p, 'saving'); } else remember(draftKey(p), JSON.stringify({ text: text(p), base: p.rev, at: Date.now() })); clearTimeout(soon); soon = setTimeout(() => outline(doc), 300); },
+    async upload(file) { const f = await upload(file, { space, path: up(p.path), folder: last(stem(p.path)) }); return { href: address(up(p.path), f), name: file.name, image: hasPicture({ name: file.name }) && !/\.pdf$/i.test(file.name) }; },
+    find: (q) => find(q, space, up(p.path), p.path),
+    async below(name) {
+      const title1 = name || await ask('New page', { label: 'Title', yes: 'Create' });
+      if (!title1) return null;
+      const { path: at } = await post('/api/pages', { space, dir: stem(p.path), title: title1, text: '' });
+      flip(here, true); await load(); drawTree();
+      return { title: last(stem(at)), href: address(up(p.path), at) };
+    },
+  });
+  const name = h('textarea.doc-title', { rows: 1, 'aria-label': 'Title', maxlength: '200', spellcheck: 'false', placeholder: 'Untitled' }, title), grow = () => { name.style.height = 'auto'; name.style.height = `${name.scrollHeight}px`; };
+  const retitle = act(async () => {
+    const t = name.value.replace(/\s+/g, ' ').trim();
+    if (!t || t === last(stem(p.path))) { name.value = last(stem(p.path)); return; }
+    await flush();
+    let res;
+    try { res = await post('/api/pages/move', { space, path: p.path, title: t }); } catch (e) { if (e.code === 'exists') { name.focus(); throw new Error('There is a page with that title here already.'); } throw e; }
+    if (now !== p) { nodes = null; return; }
+    forget(p);
+    p.path = res.path; here = `${space}/${stem(res.path)}`;
+    history.replaceState(null, '', to('page', space, res.path));
+    document.title = `${t} · Attic`;
+    if (res.text !== p.saved) { p.page = read(res.text); p.editor.replace(p.page.doc); } // its own links have changed
+    Object.assign(p, { rev: res.rev, saved: res.text });
+    await load(); drawTree(); crumbs.replaceChildren(...trail());
+  });
+  name.addEventListener('input', grow);
+  name.addEventListener('keydown', (e) => { if (e.key === 'Enter' || (e.key === 'ArrowDown' && name.selectionStart === name.value.length)) { e.preventDefault(); p.editor.focus(); } });
+  name.addEventListener('blur', retitle);
+  const pic = h('button.doc-icon', { 'aria-label': 'Picture of the page', onclick: () => chooseIcon(pic, p) });
+  drawIcon(pic, headValue(p.page.head, 'icon'));
+  const node = () => nodes?.get(`${space}/${stem(p.path)}`) || { id: here, space, key: stem(p.path), path: p.path, page: true, title: last(stem(p.path)), kids: [] };
+  const trail = () => { const parts = up(p.path).split('/').filter(Boolean), docs = parts[0] === TOP; return [h('a', { href: docs ? to('docs') : to('files', space) }, docs ? 'Documents' : SPACES[space]), ...parts.slice(docs ? 1 : 0).flatMap((x, i) => { const k = parts.slice(0, i + (docs ? 2 : 1)).join('/'), n = nodes?.get(`${space}/${k}`); return [icon('chev'), h('a', { href: docs ? (n ? link(n) : to('docs', space, k)) : to('files', space, k) }, x)]; })]; };
+  const crumbs = h('div.crumbs', trail()), side = h('aside.past', { hidden: true });
+  const more = (e) => menu(e.currentTarget, [
+    ['star', d.star ? 'No longer a favorite' : 'Favorite', async () => { await post('/api/favorites', { space, path: p.path, on: !d.star }); d.star = !d.star; }], ['history', 'History', () => past(p, side)], null,
+    ['plus', 'New page below', () => create(space, stem(p.path))], ['move', 'Move', () => moveTo(node())], ['copy', 'Duplicate', () => duplicate(node())], null,
+    ['print', 'Print, or save as PDF', async () => { await flush(); print(); }], ['down', 'Download', async () => { await flush(); take(node()); }], ['code', 'Edit as Markdown', () => source(p)], ['folder', 'Show in Files', () => go('files', space, up(p.path))], null,
+    ['trash', 'Move to trash', () => trash(node()), true]]);
+  p.stop = watch(p);
+  status(p, 'saved');
+  if (mine) { p.dirty = true; status(p, 'waiting'); store(p).catch(oops); }
+  outline(p.page.doc);
+  setTimeout(() => { grow(); if (fresh === path) { fresh = ''; if (/^Untitled( \(\d+\))?$/.test(title)) { name.focus(); name.select(); } else p.editor.focus(true); } });
+  return framed(h('div.doc-bar', crumbs, h('div.btns', p.badge, h('button.btn.ghost.small.only-wide', { onclick: act(() => past(p, side)) }, icon('history'), 'History'), h('button.btn.primary.small', { onclick: act(async () => { await flush(); await share(node()); }) }, icon('link'), 'Share'), h('button.icon-btn', { 'aria-label': 'More', onclick: more }, icon('more')))), p.note,
+    h('div.doc-cols', h('article', h('div.doc-head', pic, name), p.editor.el, h('div.doc-rest', { onclick: () => p.editor.focus(true, true) }), d.from.length > 0 && h('div.from', h('b', 'Linked from'), d.from.map((x) => h('a', { href: to('page', x.space, x.path) }, icon('page'), last(stem(x.path)))))), toc, side));
+}
+/** Saves when somebody goes away, and looks for changes when they come back. */
+function watch(p) {
+  const hide = () => { if (document.visibilityState === 'hidden') { if (p.dirty) store(p).catch(() => {}); } else fresh1(); };
+  const fresh1 = async () => {
+    if (p.dirty || p.saving || p !== now) return;
+    const d = await get(`/api/page?${where(p)}`).catch(() => null);
+    if (!d || d.rev === p.rev || p.dirty || p.saving || p !== now) return;
+    Object.assign(p, { rev: d.rev, saved: d.text, page: read(d.text) });
+    p.editor.replace(p.page.doc);
+  };
+  const online = () => { if (p.dirty) store(p).catch(() => {}); }, before = (e) => { if (p.dirty && p === now) e.preventDefault(); };
+  document.addEventListener('visibilitychange', hide); addEventListener('online', online); addEventListener('beforeunload', before);
+  return () => { document.removeEventListener('visibilitychange', hide); removeEventListener('online', online); removeEventListener('beforeunload', before); };
+}
+/** The page as the text it is in the file. */
+async function source(p) {
+  await flush();
+  const area = h('textarea.source', { spellcheck: 'false', 'aria-label': 'Markdown' }, p.saved);
+  const t = await dialog('Markdown', (close) => [area, h('div.modal-actions', h('button.btn.ghost', { onclick: () => close() }, 'Cancel'), h('button.btn.primary', { onclick: () => close(area.value) }, 'Save'))], { wide: true });
+  if (t === undefined || t === p.saved) return;
+  const res = await put('/api/page', { space: p.space, path: p.path, text: t, base: p.rev, keep: true });
+  Object.assign(p, { rev: res.rev, saved: t, page: read(t), dirty: false });
+  p.editor.replace(p.page.doc);
+}
+
+// ---- history
+
+async function past(p, side) {
+  if (!side.hidden) { side.hidden = true; side.replaceChildren(); return; }
+  await flush();
+  side.hidden = false;
+  side.replaceChildren(spinner());
+  const { items } = await get(`/api/versions?${where(p)}`), texts = new Map(), all = [{ now: true, time: p.time }, ...items];
+  const load1 = async (v) => { if (v.now) return p.saved; if (!texts.has(v.id)) { const r = await fetch(rawUrl({ version: v.id }, 'text=1')); if (!r.ok) throw new Trouble('gone'); texts.set(v.id, await r.text()); } return texts.get(v.id); };
+  const look = async (v, i) => {
+    const t = await load1(v), before = all[i + 1] ? await load1(all[i + 1]) : '';
+    const body = h('div.past-body'), seg = h('div.seg', [['changes', 'What changed'], ['page', 'The whole page']].map(([k, n]) => h('button', { onclick: () => draw(k) }, n)));
+    let shown = null;
+    const draw = (k) => { [...seg.children].forEach((b, j) => b.classList.toggle('on', (j === 0) === (k === 'changes'))); shown?.destroy(); shown = null; if (k === 'changes') body.replaceChildren(h('div.diff', difference(before, t))); else { shown = edit({ doc: read(t).doc, write: false, ...surroundings(p.space, p.path), follow: () => {} }); body.replaceChildren(shown.el); } };
+    draw(all[i + 1] ? 'changes' : 'page');
+    const back = await dialog(v.now ? 'As it is now' : exact(v.time), (close) => [h('div.btns', seg), body, h('div.modal-actions', h('button.btn.ghost', { onclick: () => close() }, 'Close'), !v.now && h('button.btn.primary', { onclick: () => close(true) }, icon('back'), 'Bring it back'))], { wide: true });
+    shown?.destroy();
+    if (!back) return;
+    await post(`/api/versions/${v.id}/restore`, {});
+    toast('It’s back. How it was before is in the history.');
+    leave(true); await show();
+  };
+  const by = (v) => (v.now ? me.name : v.by);
+  side.replaceChildren(h('div.past-head', h('b', 'History'), h('button.icon-btn', { 'aria-label': 'Close', onclick: () => { side.hidden = true; } }, icon('x'))), ...(items.length ? all.map((v, i) => h('button.past-row', { onclick: act(() => look(v, i)) }, h('b', v.now ? 'Now' : when(v.time)), h('small', [v.now ? when(v.time) : exact(v.time), !v.now && by(v)].filter(Boolean).join(' · ')))) : [h('p.dialog-text', 'Nothing yet. A version is kept each time somebody begins to write.')]));
+}

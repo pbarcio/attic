@@ -228,6 +228,7 @@ func (c *call) pages() error {
 		Space  string `json:"space"`
 		Path   string `json:"path"`
 		Folder bool   `json:"folder,omitempty"`
+		Beside bool   `json:"beside,omitempty"` // a page with a folder: pictures, or pages below it
 		Icon   string `json:"icon,omitempty"`
 		Time   int64  `json:"time,omitempty"`
 		Pos    int64  `json:"pos,omitempty"`
@@ -265,6 +266,15 @@ func (c *call) pages() error {
 		empty, err := c.marks("SELECT f.path, 1 FROM files f WHERE f.space = ? AND f.folder = 1 AND f.path > ? AND f.path < ? AND NOT EXISTS (SELECT 1 FROM files x WHERE x.space = f.space AND x.dir = f.path)", s.Key, Documents+"/", Documents+"0")
 		if err != nil {
 			return err
+		}
+		dirs := map[string]bool{}
+		for _, n := range folders {
+			dirs[n.Path] = true
+		}
+		for i := range out {
+			if out[i].Space == name && !out[i].Folder {
+				out[i].Beside = dirs[page.Stem(out[i].Path)]
+			}
 		}
 		for _, n := range folders {
 			if with[n.Path] || empty[n.Path] > 0 {

@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"mime"
@@ -243,9 +244,15 @@ func (c *call) sendFile(s *disk.Space, p string) error {
 	}
 	defer f.Close()
 	sendHeaders(c.w.Header(), e.Name, c.query("download") != "", c.query("text") != "")
+	c.w.Header().Set("ETag", tag(e, 0))
 	c.done = true
 	http.ServeContent(c.w, c.r, "", e.Time, f)
 	return nil
+}
+
+// tag tells two states of a file apart, also when they are from the same second.
+func tag(e disk.Entry, size int) string {
+	return `"` + hash(fmt.Sprint(e.Time.UnixNano(), e.Size, size))[:16] + `"`
 }
 
 func (c *call) thumb() error {
@@ -274,7 +281,11 @@ func (c *call) sendThumb(s *disk.Space, p string, size int) error {
 	h := c.w.Header()
 	h.Set("Content-Type", "image/webp")
 	h.Set("Content-Security-Policy", filePolicy)
-	h.Set("Cache-Control", "private, max-age=604800")
+	h.Set("Cache-Control", "private, no-cache")
+	if c.query("v") != "" { // the address changes when the picture does
+		h.Set("Cache-Control", "private, max-age=604800")
+	}
+	h.Set("ETag", tag(e, size))
 	c.done = true
 	http.ServeContent(c.w, c.r, "", e.Time, pic)
 	return nil

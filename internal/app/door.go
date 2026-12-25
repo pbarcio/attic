@@ -1,8 +1,10 @@
 package app
 
 import (
+	"compress/gzip"
 	"encoding/json"
 	"io"
+	"mime"
 	"net/http"
 	"path"
 	"strings"
@@ -135,8 +137,11 @@ func (a *App) handler(share bool) http.Handler {
 	return a.headers(cross.Handler(mux))
 }
 
-const pagePolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; media-src 'self'; connect-src 'self'; manifest-src 'self'; " +
-	"form-action 'self'; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+const pagePolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; media-src 'self'; connect-src 'self'; manifest-src 'self'; frame-src 'self'; " +
+	"form-action 'self'; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types ProseMirrorClipboard" // the editor's, for what is pasted: it is taken apart in a document of its own, where nothing runs
+
+// diagramPolicy is for the frame that draws diagrams. It is cut off from everything, also from this website (sandbox), and may load nothing but what draws.
+const diagramPolicy = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts"
 
 func (a *App) headers(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -209,18 +214,45 @@ func (a *App) page(w http.ResponseWriter, r *http.Request, share bool) {
 	case share && (p == "" || p == "index.html"):
 		p = "nothing.html"
 	}
-	if f, err := a.web.Open(p); err == nil {
+	h := w.Header()
+	switch p {
+	case "diagram.html":
+		h.Set("Content-Security-Policy", diagramPolicy)
+		h.Set("X-Frame-Options", "SAMEORIGIN")
+	case "diagram-in.js", "vendor/mermaid.js": // the frame counts as somebody else
+		h.Set("Cross-Origin-Resource-Policy", "cross-origin")
+	}
+	for _, name := range []string{p, p + ".gz"} { // the large files are kept packed
+		f, err := a.web.Open(name)
+		if err != nil {
+			continue
+		}
+		defer f.Close()
 		st, err := f.Stat()
-		f.Close()
-		if err == nil && !st.IsDir() {
-			w.Header().Set("Cache-Control", "no-cache")
-			w.Header().Set("ETag", `"`+hash(Version + p)[:16]+`"`)
-			if Version == "dev" {
-				w.Header().Del("ETag")
-			}
+		if err != nil || st.IsDir() {
+			break
+		}
+		h.Set("Cache-Control", "no-cache")
+		if Version != "dev" {
+			h.Set("ETag", `"`+hash(Version + p)[:16]+`"`)
+		}
+		if name == p {
 			http.ServeFileFS(w, r, a.web, p)
 			return
 		}
+		h.Set("Vary", "Accept-Encoding")
+		h.Set("Content-Type", mime.TypeByExtension(path.Ext(p)))
+		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			h.Set("Content-Encoding", "gzip")
+			http.ServeContent(w, r, "", time.Time{}, f.(io.ReadSeeker))
+			return
+		}
+		z, err := gzip.NewReader(f)
+		if err != nil {
+			break
+		}
+		io.Copy(w, z)
+		return
 	}
 	http.Error(w, "There is nothing here.", 404)
 }

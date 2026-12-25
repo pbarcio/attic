@@ -27,7 +27,10 @@ export const recent = lists('Recent', '/api/recent', () => empty('clock', 'Nothi
 
 export async function search(_, { q = '' }) {
   if (!q.trim()) return empty('search', 'What are you looking for?', 'Part of a name is enough.');
-  const { items } = await get(`/api/search?q=${encodeURIComponent(q)}`);
+  const [{ items }, { items: inside }] = await Promise.all([get(`/api/search?q=${encodeURIComponent(q)}`), get(`/api/inside?q=${encodeURIComponent(q)}`)]);
+  const marked = (t) => t.split(/(\x02[^\x03]*\x03)/).map((x) => (x[0] === '\x02' ? h('mark', x.slice(1, -1)) : x));
+  const pages = inside.length > 0 && h('section.section', h('div.row-head', h('h2', 'In your pages')), h('div.panel', inside.map((p) => h('a.found', { href: to('page', p.space, p.path) }, p.icon ? h('span.emo', p.icon) : icon('page'), h('div', h('b', p.name.replace(/\.md$/i, '')), h('p', marked(p.text)), h('small', `${placeName(p)} · ${when(p.time)}`))))));
+  if (pages) return [h('div.head', h('h1', `“${q}”`)), pages, items.length > 0 && h('section.section', h('div.row-head', h('h2', 'Files and folders')), listing(items, { place: true }))].filter(Boolean);
   return [h('div.head', h('div', h('h1', `“${q}”`), h('p', items.length === 200 ? 'The first 200' : items.length ? many(items.length, 'match', 'matches') : ''))), items.length ? listing(items, { place: true }) : empty('search', 'Nothing found', 'Try fewer or other words.')];
 }
 
@@ -45,7 +48,7 @@ export async function trash() {
       : empty('trash', 'The trash is empty', 'What you delete stays here for 30 days.')].filter(Boolean);
 }
 
-const DID = { upload: ['up', 'uploaded'], folder: ['folder', 'made the folder'], move: ['move', 'moved'], copy: ['copy', 'copied'], trash: ['trash', 'threw away'], restore: ['back', 'brought back'], delete: ['trash', 'deleted for good'], version: ['clock', 'brought back an earlier version of'],
+const DID = { page: ['page', 'made the page'], write: ['edit', 'wrote on'], upload: ['up', 'uploaded'], folder: ['folder', 'made the folder'], move: ['move', 'moved'], copy: ['copy', 'copied'], trash: ['trash', 'threw away'], restore: ['back', 'brought back'], delete: ['trash', 'deleted for good'], version: ['clock', 'brought back an earlier version of'],
   signin: ['key', 'signed in'], signoutall: ['out', 'signed out all other devices'], join: ['user', 'moved in'], recovery: ['warn', 'signed in with the recovery code'], recoverynew: ['key', 'made a new recovery code'], share: ['link', 'shared'], opened: ['eye', 'opened'], received: ['inbox', 'sent'], passkey: ['key', 'added a passkey'], link: ['key', 'connected the sign-in service'], invite: ['users', 'invited'], person: ['users', 'changed an account'], persongone: ['users', 'removed an account'] };
 export async function activity(_, { who = 'me' }) {
   const all = who === 'all' && me.role === 'owner', box = h('div.panel');

@@ -7,6 +7,9 @@ import { door } from './door.js';
 import * as shares from './shares.js';
 import { chooseFiles } from './upload.js';
 
+let docs = null; // with the editor it is large, so it comes when it is needed
+const later = (what) => async (...a) => { docs ??= await import('./docs.js'); return docs[what](...a); };
+
 export const me = {};
 let status = {}, frame = null, turn = 0;
 
@@ -20,10 +23,10 @@ export const go = (...where) => { location.hash = to(...where); };
 
 // page: [name in the menu, picture, what draws it, only for owners]
 const PAGES = {
-  '': ['Home', 'home', pages.home], files: ['Files', 'folder', files.page], favorites: ['Favorites', 'star', pages.favorites], recent: ['Recent', 'clock', pages.recent], search: ['Search', 'search', pages.search],
+  '': ['Home', 'home', pages.home], files: ['Files', 'folder', files.page], docs: ['Documents', 'page', later('overview')], page: ['Documents', 'page', later('page')], favorites: ['Favorites', 'star', pages.favorites], recent: ['Recent', 'clock', pages.recent], search: ['Search', 'search', pages.search],
   shares: ['Shares', 'link', shares.page], trash: ['Trash', 'trash', pages.trash], activity: ['Activity', 'pulse', pages.activity], people: ['People', 'users', account.people, true], account: ['Account', 'user', account.account],
 };
-const MENU = ['', 'files', 'shares', 'favorites', null, 'activity', 'trash', 'people'];
+const MENU = ['', 'files', 'docs', 'shares', 'favorites', null, 'activity', 'trash', 'people'];
 
 function menuLinks() {
   return MENU.map((k) => {
@@ -33,7 +36,7 @@ function menuLinks() {
   });
 }
 function build() {
-  const input = h('input', { type: 'search', placeholder: 'Search your files', 'aria-label': 'Search', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search' });
+  const input = h('input', { type: 'search', placeholder: 'Search files, pages and what’s inside', 'aria-label': 'Search', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search' });
   let wait;
   input.addEventListener('input', () => {
     clearTimeout(wait);
@@ -43,16 +46,16 @@ function build() {
       else if (there) history.back();
     }, 220);
   });
-  const more = (e) => menu(e.currentTarget, MENU.slice(3).filter((k) => k !== null && (!PAGES[k][3] || me.role === 'owner')).concat('account').map((k) => [PAGES[k][1], PAGES[k][0], () => go(k)]));
+  const more = (e) => menu(e.currentTarget, MENU.slice(4).filter((k) => k !== null && (!PAGES[k][3] || me.role === 'owner')).concat('account').map((k) => [PAGES[k][1], PAGES[k][0], () => go(k)]));
   frame = { input, page: h('main.page'), nav: h('nav.nav', { 'aria-label': 'Menu' }), foot: h('div.foot') };
   document.body.replaceChildren(
     h('aside.sidebar', h('a.brand', { href: '#/' }, h('img', { src: '/logo.svg', alt: '' }), h('span', 'Attic')), frame.nav, frame.foot),
     h('div.main', h('header.topbar', h('label.search', icon('search'), input), h('button.btn.primary.pill.add', { 'aria-label': 'Add', onclick: (e) => addMenu(e.currentTarget) }, icon('plus'), h('span', 'Add'))), frame.page),
-    h('nav.tabbar', { 'aria-label': 'Menu' }, h('a', { href: '#/', 'data-page': '' }, icon('home'), 'Home'), h('a', { href: to('files'), 'data-page': 'files' }, icon('folder'), 'Files'), h('a', { href: to('shares'), 'data-page': 'shares' }, icon('link'), 'Shares'), h('button', { onclick: more }, icon('more'), 'More')),
+    h('nav.tabbar', { 'aria-label': 'Menu' }, h('a', { href: '#/', 'data-page': '' }, icon('home'), 'Home'), h('a', { href: to('files'), 'data-page': 'files' }, icon('folder'), 'Files'), h('a', { href: to('docs'), 'data-page': 'docs' }, icon('page'), 'Documents'), h('a', { href: to('shares'), 'data-page': 'shares' }, icon('link'), 'Shares'), h('button', { onclick: more }, icon('more'), 'More')),
   );
 }
 function addMenu(at) {
-  menu(at, [['up', 'Upload files', () => chooseFiles(files.current())], !!('webkitdirectory' in h('input')) && !matchMedia('(pointer: coarse)').matches && ['folder', 'Upload a folder', () => chooseFiles(files.current(), true)], null, ['plus', 'New folder', () => files.newFolder(files.current())], ['inbox', 'Ask for files', () => shares.askDialog(files.current())], !!crypto.subtle && ['lock', 'Send something sealed', () => shares.sealDialog()]]);
+  menu(at, [['up', 'Upload files', () => chooseFiles(files.current())], !!('webkitdirectory' in h('input')) && !matchMedia('(pointer: coarse)').matches && ['folder', 'Upload a folder', () => chooseFiles(files.current(), true)], null, ['page', 'New page', async () => { await later('write1')(); }], ['plus', 'New folder', () => files.newFolder(files.current())], ['inbox', 'Ask for files', () => shares.askDialog(files.current())], !!crypto.subtle && ['lock', 'Send something sealed', () => shares.sealDialog()]]);
 }
 export async function refreshMe() {
   Object.assign(me, await get('/api/me'));
@@ -73,8 +76,9 @@ export async function show() {
   if (name === 'signin') { history.replaceState(null, '', '#/account'); if (q.error) toast(new Trouble(q.error).message, { bad: true }); return show(); }
   if (!frame) { build(); await refreshMe(); add(frame.nav, menuLinks()); }
   const page = PAGES[name] || ['Nothing here', 'x', () => empty('search', 'There is nothing here', 'This address leads nowhere.')], mine = ++turn;
-  document.title = name ? `${page[0]} · Attic` : 'Attic';
-  for (const a of document.querySelectorAll('[data-page]')) { a.classList.toggle('active', a.dataset.page === name); a.toggleAttribute('aria-current', a.dataset.page === name); }
+  if (name !== 'page' && name !== 'docs') docs?.leave();
+  document.title = name === 'page' ? `${(rest.at(-1) || '').replace(/\.md$/i, '')} · Attic` : name ? `${page[0]} · Attic` : 'Attic';
+  for (const a of document.querySelectorAll('[data-page]')) { const on = a.dataset.page === (name === 'page' ? 'docs' : name); a.classList.toggle('active', on); a.toggleAttribute('aria-current', on); }
   if (name !== 'search') frame.input.value = '';
   else if (document.activeElement !== frame.input) frame.input.value = q.q || '';
   const slow = setTimeout(() => { if (mine === turn) frame.page.replaceChildren(spinner()); }, 250);
@@ -99,6 +103,6 @@ export async function start() {
 let last = '';
 addEventListener('hashchange', () => { const base = location.hash.split('?')[0]; if (base !== last) scrollTo(0, 0); last = base; document.querySelector('dialog.view')?.close(); show().catch(oops); });
 addEventListener('attic:out', () => { if (status.signedIn) { status.signedIn = false; frame = null; start(); } });
-addEventListener('keydown', (e) => { if (e.key === '/' && frame && !e.target.closest('input, textarea, select, dialog')) { e.preventDefault(); frame.input.focus(); } });
+addEventListener('keydown', (e) => { if (e.key === '/' && frame && !e.target.isContentEditable && !e.target.closest('input, textarea, select, dialog, [popover]')) { e.preventDefault(); frame.input.focus(); } });
 addEventListener('attic:changed', () => refreshMe().catch(() => {}));
 start();

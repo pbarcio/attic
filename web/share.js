@@ -1,8 +1,9 @@
 // What somebody sees who has a link: the files, or a place to put some.
-import { h, icon, get, post, size, many, tile, act, oops, kind, hasPicture, save, rawUrl, empty, spinner, Trouble } from './lib.js';
+import { h, icon, get, post, size, many, when, tile, act, oops, toast, kind, hasPicture, save, rawUrl, empty, spinner, Trouble } from './lib.js';
 import { view } from './view.js';
 import { opener } from './seal.js';
 import { chooseFiles, dropped, send } from './upload.js';
+import { resolve } from './links.js';
 
 const token = location.pathname.split('/')[2], DAY = 86400;
 const page = (...inside) => document.body.replaceChildren(h('main.pub', h('div.brand', h('img', { src: '/logo.svg', alt: '' }), h('span', 'Attic')), ...inside.flat().filter(Boolean)));
@@ -23,16 +24,67 @@ function ask() {
   card(h('h1', 'Something for you'), h('p', 'It is locked. Whoever sent you the link knows the password.'), h('form', { onsubmit: (e) => { e.preventDefault(); act(() => open(password.value))({ currentTarget: e.submitter }); } }, h('label.field', h('span', 'Password'), password), h('button.btn.primary.wide-btn', icon('lock'), 'Open')));
   password.focus();
 }
-function hero(s, line, ...buttons) {
+function badges(s) {
   const left = s.expires - Date.now() / 1000;
-  return h('section.hero', h('div.eyebrow', line), h('h1', s.title), s.message && h('p', s.message), h('div.btns', { style: { 'margin-top': '16px' } }, ...buttons,
-    s.expires > 0 && h('span.badge.warn', icon('clock'), left < DAY ? 'Less than a day left' : `${many(Math.ceil(left / DAY), 'day')} left`), s.password && h('span.badge', icon('lock'), 'Password protected')));
+  return [s.expires > 0 && h('span.badge.warn', icon('clock'), left < DAY ? 'Less than a day left' : `${many(Math.ceil(left / DAY), 'day')} left`), s.password && h('span.badge', icon('lock'), 'Password protected')];
+}
+function hero(s, line, ...buttons) {
+  return h('section.hero', h('div.eyebrow', line), h('h1', s.title), s.message && h('p', s.message), h('div.btns', { style: { 'margin-top': '16px' } }, ...buttons, ...badges(s)));
+}
+
+// ---- pages: shown as what they are, with the ones below them
+
+const isPage = (i) => !i.folder && /.\.md$/i.test(i.name) && i.size < 3e6, stem = (n) => n.replace(/\.md$/i, ''), up = (p) => p.split('/').slice(0, -1).join('/');
+let shown = null;
+/** One page. i: { item, path, name }; trail: how one came here: [[name, f], …] */
+async function paper(s, i, trail, put) {
+  const [{ edit, jump }, { read, headValue }, res] = await Promise.all([import('./editor.js'), import('./markdown.js'), fetch(rawUrl(i, 'text=1'))]);
+  if (!res.ok) throw new Trouble('gone');
+  const { doc, head } = read(await res.text()), pic = headValue(head, 'icon'), title = stem(i.name), folders = s.items.filter((x) => x.folder), top = s.items.find((x) => x.item === i.item);
+  const at = i.path && top.folder ? `${top.name}/${i.path}` : i.name; // where it is, seen from the folder the shared things are in
+  const spot = (p) => { const f = folders.find((x) => p.startsWith(`${x.name}/`)); if (f) return { item: f.item, path: p.slice(f.name.length + 1), name: p.split('/').pop(), share: token }; return s.items.find((x) => x.name === p); };
+  const linked = (src, how, more = '') => `/api/s/${token}/${how}?item=${i.item}&path=${encodeURIComponent(i.path)}&link=${encodeURIComponent(src)}${more}`;
+  shown?.destroy();
+  shown = edit({
+    doc, write: false,
+    picture: (src) => { if (/^data:image\/(png|jpeg|gif|webp);/i.test(src)) return src; const p = resolve(up(at), src); return !p ? '' : /\.(gif|svg)$/i.test(p) || !hasPicture({ name: p }) ? linked(src, 'raw') : linked(src, 'thumb', '&large=1'); },
+    follow: (href) => {
+      if (href.startsWith('#')) { jump(href.slice(1)); return; }
+      const p = resolve(up(at), href), x = p && spot(p);
+      if (p && /\.md$/i.test(p)) { if (x) act(() => put(x))(); else toast('That page wasn’t shared with you.', { bad: true }); } else if (p) save(linked(href, 'raw', '&download=1')); else if (/^(https?:|mailto:|tel:)/i.test(href)) window.open(href, '_blank', 'noopener,noreferrer'); else toast('That link leads nowhere here.', { bad: true });
+    },
+  });
+  const mine = spot(`${stem(at)}/x.md`), dir = mine && up(mine.path), below = mine ? (await get(`/api/s/${token}/files?item=${mine.item}&path=${encodeURIComponent(dir)}`).catch(() => ({ items: [] }))).items.filter(isPage) : [];
+  document.title = title;
+  return [trail.length > 0 && h('div.crumbs', trail.flatMap(([name, f], n) => [n > 0 && icon('chev'), h('a', { href: '#', onclick: (e) => { e.preventDefault(); act(f)(e); } }, name)]), icon('chev'), h('b', title)),
+    h('div.doc-head', pic && h('span.doc-icon', pic), h('h1.doc-title', title)), h('div.by', h('span', `${s.by} shared this with you · ${when(i.time || res.headers.get('Last-Modified') && Date.parse(res.headers.get('Last-Modified')) / 1000)}`), ...badges(s), h('button.btn.ghost.small', { onclick: () => print() }, icon('print'), 'Print'), h('button.btn.ghost.small', { onclick: () => save(rawUrl(i, 'download=1')) }, icon('down'), 'Download')),
+    !trail.length && s.message && h('p.dialog-text', s.message), shown.el,
+    below.length > 0 && h('section.below', h('h2', below.length === 1 ? 'One more page' : `${below.length} more pages`), h('div.sheets', below.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).map((x) => h('button.sheet', { onclick: act(() => put({ ...x, item: mine.item, share: token })) }, h('span.sheet-pic', icon('page')), h('b', stem(x.name)), h('small', when(x.time))))))];
+}
+/** A page, with or without the ones below it. Going back works as on any website. */
+async function book(s, first) {
+  const trail = [];
+  const put = async (x, back) => {
+    const same = trail.findIndex((t) => t.item === x.item && t.path === x.path);
+    if (same >= 0) trail.length = same;
+    const parts = await paper(s, x, trail.map((t) => [stem(t.name), () => put(t)]), put);
+    trail.push(x);
+    if (!back) history.pushState({ page: trail.map(({ item, path, name, time }) => ({ item, path, name, time })) }, '');
+    page(...parts, h('p.foot-note', `From ${s.by}’s own server with Attic.`));
+    document.querySelector('.pub').classList.add('paper');
+    scrollTo(0, 0);
+  };
+  await put(first, true);
+  history.replaceState({ page: [first] }, '');
+  addEventListener('popstate', act(async (e) => { const old = e.state?.page; if (!old) return; const list = old.map((t) => ({ ...t, share: token })); trail.splice(0, trail.length, ...list.slice(0, -1)); await put(list.at(-1), true); }));
 }
 
 // ---- files
 
 async function files(s) {
   for (const i of s.items) i.share = token;
+  const main = s.items.filter(isPage);
+  if (main.length === 1 && s.items.every((i) => i === main[0] || (i.folder && i.name === stem(main[0].name)))) return book(s, main[0]);
   const all = s.items.reduce((n, i) => n + i.size, 0), only = s.items.length === 1 ? s.items[0] : null, body = h('div');
   const zip = (i) => save(`/api/s/${token}/zip${i ? `?item=${i.item}&path=${encodeURIComponent(i.path)}` : ''}`);
   const take = (i) => (i.folder ? zip(i) : save(rawUrl(i, 'download=1')));
@@ -41,11 +93,17 @@ async function files(s) {
   function show(items) {
     items.sort((a, b) => !!b.folder - !!a.folder || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
     const seen = items.filter((i) => hasPicture(i) || kind(i)[0] === 'video'), rest = items.filter((i) => !seen.includes(i)), order = [...rest, ...seen].filter((i) => !i.folder);
-    const go = (i) => act(() => (i.folder ? into(i) : view(i, order)));
+    const go = (i) => act(() => (i.folder ? into(i) : isPage(i) ? read1(i) : view(i, order.filter((x) => !isPage(x)))));
     body.replaceChildren(...[crumbs.length > (only?.folder ? 1 : 0) && h('div.crumbs', h('a', { href: '#', onclick: (e) => { e.preventDefault(); back(only?.folder ? 1 : 0); } }, s.title), ...crumbs.slice(only?.folder ? 1 : 0).flatMap((c, n, l) => [icon('chev'), n === l.length - 1 ? h('b', c.name) : h('a', { href: '#', onclick: (e) => { e.preventDefault(); back(n + 1 + (only?.folder ? 1 : 0)); } }, c.name)])),
       seen.length > 0 && h('div.grid', seen.map((i) => h('div.cell', h('button', { style: { width: '100%' }, title: i.name, onclick: go(i) }, tile(i, true), h('div.t', i.name), h('div.d', size(i.size)))))),
       rest.length > 0 && h('div.panel', rest.map((i) => h('div.r', h('button.n', { title: i.name, onclick: go(i) }, tile(i), h('div', h('span.name', i.name), h('small', i.folder && !i.size ? 'Folder' : size(i.size)))), h('span', i.folder && !i.size ? '' : size(i.size)), h('button.icon-btn', { 'aria-label': `Download ${i.name}`, onclick: () => take(i) }, icon('down'))))),
       !items.length && empty('folder', s.items.length ? 'This folder is empty' : 'The files are gone', s.items.length ? '' : `${s.by} may have deleted them.`)].filter(Boolean));
+  }
+  /** A page among other files. */
+  async function read1(i) {
+    const parts = await paper(s, i, [[crumbs.length ? crumbs.at(-1).name : s.title, () => (crumbs.length ? back(crumbs.length) : back(0))]], read1);
+    body.replaceChildren(...parts.flat().filter(Boolean));
+    scrollTo({ top: body.offsetTop - 20 });
   }
   async function into(i) {
     const slow = setTimeout(() => body.replaceChildren(spinner()), 250);

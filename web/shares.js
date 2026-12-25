@@ -53,12 +53,15 @@ async function made(share, title, text) {
       navigator.share && h('button.btn.ghost', { onclick: () => navigator.share({ url: share.link }).catch(() => {}) }, icon('up'), 'Send'), h('button.btn.primary', { onclick: () => close() }, 'Done'))]);
 }
 
-export async function shareDialog(items) {
+/** more: { text, item }: something that can come along, as a switch. */
+export async function shareDialog(items, more) {
+  const with1 = h('input.sw', { type: 'checkbox', checked: true });
   const set = options('files'), what = items.length === 1 ? items[0].name : many(items.length, 'thing');
   set.title.placeholder = items[0].name;
   if (items.length > 1) set.title.value = '';
-  const share = await dialog(`Share ${items.length === 1 ? `“${brief(what)}”` : what}`, (close) => h('form', { onsubmit: (e) => { e.preventDefault(); act(async () => close(await post('/api/shares', { kind: 'files', items: items.map(({ space, path }) => ({ space, path })), ...set.value() })))({ currentTarget: e.submitter }); } },
-    h('p.dialog-text', 'Anyone with the link can see it and download it.'), set.el, h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: () => close() }, 'Cancel'), h('button.btn.primary', icon('link'), 'Make the link'))), { picture: tile(items[0]) });
+  if (more !== undefined) set.title.value = items[0].name; // a page: its title, not the name of the file
+  const share = await dialog(`Share ${items.length === 1 ? `“${brief(what)}”` : what}`, (close) => h('form', { onsubmit: (e) => { e.preventDefault(); act(async () => close(await post('/api/shares', { kind: 'files', items: (more && with1.checked ? [...items, more.item] : items).map(({ space, path }) => ({ space, path })), ...set.value() })))({ currentTarget: e.submitter }); } },
+    h('p.dialog-text', 'Anyone with the link can see it and download it.'), more && h('label.opt', h('div', h('b', more.text)), with1), set.el, h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: () => close() }, 'Cancel'), h('button.btn.primary', icon('link'), 'Make the link'))), { picture: tile(items[0]) });
   if (!share) return;
   await made(share, 'Here is the link', 'It is copied already. Send it to whoever you like.');
   show().catch(oops);

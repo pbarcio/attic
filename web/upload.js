@@ -74,6 +74,12 @@ async function run(u) {
   }
   return pieces(u, s, base);
 }
+/** One file, without the window: for the editor, which shows it in the text. Gives the path it has now. */
+export async function upload(file, to) {
+  const u = { file, to, state: 'run', at: 0, base: '/api/uploads' };
+  const s = await patient(u, () => post(u.base, { space: to.space, path: to.path, folder: to.folder, name: file.name, size: file.size, time: Math.round(file.lastModified / 1000), how: 'both' }));
+  return (await pieces(u, s, u.base)).path;
+}
 async function sealed(u) {
   u.base = '/api/uploads';
   const meta = await u.file.meta();

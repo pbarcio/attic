@@ -20,5 +20,14 @@ Read this first when going on. The plan is in PLAN.md; every step there ends up 
 - [x] Notifications through ntfy
 - [x] End-to-end encrypted links ("Send something sealed"): encrypted and opened in the browser, damage and cut-off files are noticed
 
+## Step 3: documents
+- [x] Pages are Markdown files in `Documents`; pages below a page and its pictures are in the folder beside it
+- [x] The server's part: list, order, saving with "somebody else wrote", history, links that follow, search inside
+- [x] Markdown in and out: what isn't touched stays byte for byte (`tools/test/markdown.mjs`)
+- [x] Editor: "/" menu, "[[" links, tables, checklists, notes, code with colors, diagrams (in a sandboxed frame), formulas, pictures, buttons above the keyboard of a phone
+- [x] Drafts when there is no connection, history with what changed, templates, collections, order by dragging, printing
+- [x] Shared pages look like pages, with the ones below them if wanted
+- [ ] Import from Outline and of Markdown files (`web/import.js`)
+
 ## Then
-Steps 3 to 6 of PLAN.md.
+Steps 4 to 6 of PLAN.md.

@@ -23,6 +23,7 @@ const changed = () => { refreshMe().catch(() => {}); return show(); };
 
 export function open(i, list = [i]) {
   if (i.folder) return go('files', i.space, i.path);
+  if (/.\.md$/i.test(i.name) && i.size < 3e6) return go('page', i.space, i.path);
   post('/api/opened', { space: i.space, path: i.path }).catch(() => {});
   return view(i, list.filter((x) => !x.folder), { rename, star, trash, placeName, share: (x) => shareDialog([x]), changed: () => show().catch(oops) });
 }
