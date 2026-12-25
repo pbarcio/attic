@@ -23,6 +23,10 @@ export function check(name, src) {
   });
 }
 
+/** What has to be found in a text: a reader that skips something writes it back as it was, so the checks above wouldn't notice. */
+const finds = [['![](a.png)', 'image', 1], ['![](a.png "=300x200")![b](b.png)', 'image', 2], ['- ![](a.png)', 'image', 1], ['a\\\n![](a.png)', 'image', 1], ['$x$', 'formula', 1], ['| ![](a.png) |\n| --- |\n| ![](b.png) |', 'image', 2], ['one\\\n1. two', 'numbers', 1], ['one\\\n1\\. two', 'numbers', 0]];
+for (const [src, name, n] of finds) { let c = 0; read(src).doc.descendants((x) => { if (x.type.name === name) c++; }); if (c !== n) fail(`${name} in ${JSON.stringify(src)}`, String(n), String(c)); }
+
 const cases = {
   marks: 'a **b *c* d** _e_ ~~f~~ ==g== `h` <u>i</u> x<sub>2</sub> **`code`** ***both*** snake_case_name 2 * 3 * 4 \\*not\\*',
   money: 'It costs $5 and $10, or $x^2$ or $$\\frac{a}{b}$$. US$ 3 and A$ 4.',

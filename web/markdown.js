@@ -152,7 +152,7 @@ function inline(tokens) {
 }
 const plainText = (s) => (s ? [schema.text(s)] : []);
 /** How empty lines are written: \, <br> or a space that isn't one. */
-const nothing = (tokens) => tokens.every((t) => /^(hard|soft)break$/.test(t.type) || /^(\\|\s*|<br\s*\/?>)$/i.test(t.content));
+const nothing = (tokens) => tokens.every((t) => /^(hard|soft)break$/.test(t.type) || (/^(text|text_special|html_inline)$/.test(t.type) && /^(\\|\s*|<br\s*\/?>)$/i.test(t.content)));
 
 /** The blocks between two places in the list of tokens. */
 function blocks(tokens, from, to) {
@@ -296,7 +296,7 @@ function line1(node, how, table) {
       else if (code) { const f = fence(r.text, '`', 1), pad = /^`|`$|^ .* $/.test(r.text) ? ' ' : ''; out += f + pad + (table ? r.text.replace(/\|/g, '\\|') : r.text) + pad + f; } else {
         let s = safe(r.text, how.hard, table);
         if (/\$/.test(s) && !how.hard) s = s.replace(/\$(?=[^\s$][^$]*\$|\$)/g, '\\$');
-        if (!out && !table) s = begin(s);
+        if ((!out || out.endsWith('\\\n')) && !table) s = begin(s);
         if (out.endsWith('!') && s[0] === '[') s = `\\${s}`;
         out += s;
       }
@@ -387,6 +387,8 @@ export function write(doc, page) {
   return page.crlf ? out.replace(/\n/g, '\r\n') : out;
 }
 
+/** A page that is new, as text. */
+export const fresh = (nodes, head = '') => write(N.doc.create(null, nodes), { from: new WeakMap(), head, before: '', count: -1 });
 /** A piece of Markdown, for pasting. */
 export const piece = (s) => read(s).doc.content;
 export const toMarkdown = (nodes) => { const out = []; nodes.forEach((n) => out.push(n.isBlock && n.type !== N.item && !n.type.spec.tableRole?.match(/row|cell/) ? careful(n) : n.isInline ? line1(N.paragraph.create(null, n), {}) : n.textContent)); return out.join('\n\n'); };

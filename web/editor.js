@@ -222,8 +222,8 @@ function look(state, env) {
   if (env.write) {
     if ($head.parent.type.spec.code) out.push(Decoration.node($head.before(), $head.after(), { class: 'inside' }));
     const p = $head.parent, only = state.doc.childCount === 1 && !state.doc.firstChild.content.size && state.doc.firstChild.type === N.paragraph;
-    if (p.type === N.paragraph && !p.content.size && state.selection.empty && $head.depth === 1) out.push(Decoration.node($head.before(), $head.after(), { class: 'hint', 'data-hint': only ? 'Write something, or press / for more' : 'Press / for more' }));
-    else if (only) out.push(Decoration.node(0, state.doc.firstChild.nodeSize, { class: 'hint', 'data-hint': 'Write something, or press / for more' }));
+    if (p.type === N.paragraph && !p.content.size && state.selection.empty && $head.depth === 1) out.push(Decoration.node($head.before(), $head.after(), { class: only ? 'hint always' : 'hint', 'data-hint': only ? 'Write something, or press / for more' : 'Press / for more' }));
+    else if (only) out.push(Decoration.node(0, state.doc.firstChild.nodeSize, { class: 'hint always', 'data-hint': 'Write something, or press / for more' }));
   }
   return DecorationSet.create(state.doc, out);
 }

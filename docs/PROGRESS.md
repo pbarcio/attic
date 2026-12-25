@@ -27,7 +27,7 @@ Read this first when going on. The plan is in PLAN.md; every step there ends up 
 - [x] Editor: "/" menu, "[[" links, tables, checklists, notes, code with colors, diagrams (in a sandboxed frame), formulas, pictures, buttons above the keyboard of a phone
 - [x] Drafts when there is no connection, history with what changed, templates, collections, order by dragging, printing
 - [x] Shared pages look like pages, with the ones below them if wanted
-- [ ] Import from Outline and of Markdown files (`web/import.js`)
+- [x] Import from Outline (its JSON export, also with old versions) and of Markdown files: Obsidian, Notion, a folder of notes (`web/import.js`). Checked by script with a real Outline of 165 pages, 147 pictures and 351 old versions
 
 ## Then
 Steps 4 to 6 of PLAN.md.
