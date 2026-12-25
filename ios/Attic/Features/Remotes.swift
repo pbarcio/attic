@@ -43,20 +43,23 @@ enum RemoteKey {
     static let shared = Remotes()
     var list: [Remote] { didSet { UserDefaults.standard.set(try? JSONEncoder().encode(list), forKey: "servers") } }
     private(set) var open: [UUID: SFTP] = [:]
+    /// Face ID of a moment ago still counts: nobody wants to be asked again right after "Yes, that's my server"
+    @ObservationIgnored private var opened: [UUID: (by: LAContext, at: Date)] = [:]
     init() { list = UserDefaults.standard.data(forKey: "servers").flatMap { try? JSONDecoder().decode([Remote].self, from: $0) } ?? [] }
     subscript(_ id: UUID) -> Remote? { list.first { $0.id == id } }
     func set(_ r: Remote) { if let i = list.firstIndex(where: { $0.id == r.id }) { list[i] = r } else { list.append(r) } }
     func remove(_ r: Remote) { shut(r.id); RemoteKey.remove(r.id); list.removeAll { $0.id == r.id } }
-    func shut(_ id: UUID) { open.removeValue(forKey: id)?.close() }
-    func shutAll() { for id in open.keys { shut(id) } }
+    func shut(_ id: UUID) { opened[id] = nil; open.removeValue(forKey: id)?.close() }
+    func shutAll() { opened = [:]; for id in open.keys { shut(id) } }
 
     /// The connection; asks for Face ID when there is none yet.
     func session(_ id: UUID) async throws -> SFTP {
         if let s = open[id], s.isOpen { return s }
         guard var r = self[id] else { throw SFTP.Wrong.gone }
-        let c = LAContext()
-        if c.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) {
+        var c = LAContext()
+        if let o = opened[id], Date.now.timeIntervalSince(o.at) < 60 { c = o.by } else if c.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) {
             do { _ = try await c.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Open \(r.name)") } catch { throw Trouble(code: "cancelled") }
+            opened[id] = (c, .now)
         }
         let s = try await SFTP.open(host: r.host, port: r.port, user: r.user, key: try RemoteKey.get(id, c), known: r.mark)
         open[id] = s
@@ -210,7 +213,7 @@ struct RemoteFolder: View {
         .toolbar { if path.isEmpty, items != nil { ToolbarItem(placement: .primaryAction) { Button("Close it", systemImage: "lock") { remotes.shut(id); model.paths[model.tab] = [] } } } }
         .sheet(isPresented: $keyShown) { if let r = remotes[id] { RemoteKeyView(remote: r) { Task { await load() } } } }
         .sheet(item: Binding { stranger.map(Mark.init) } set: { stranger = $0?.id }) { m in
-            FingerprintView(host: remotes[id]?.host ?? "", known: remotes[id]?.mark ?? "", mark: m.id) { stranger = nil; if var r = remotes[id] { r.mark = m.id; remotes.set(r) }; Task { await load() } }
+            FingerprintView(host: remotes[id]?.host ?? "", port: remotes[id]?.port ?? 22, known: remotes[id]?.mark ?? "", mark: m.id) { stranger = nil; if var r = remotes[id] { r.mark = m.id; remotes.set(r) }; Task { await load() } }
         }
         .sheet(isPresented: Binding { copying != nil } set: { if !$0 { copying = nil } }) { if let e = copying { PickFolder(title: "Copy into Attic", yes: "Copy it here") { to in get(e) { u in model.uploads.add([.init(file: u, name: e.name, ours: true)], to: to) } } } }
     }
@@ -260,7 +263,7 @@ struct RemoteFolder: View {
             let s = try await remotes.session(id)
             items = try await s.list(here)
             (wrong, showKey) = (nil, false)
-        } catch SFTP.Wrong.stranger(let mark) { stranger = mark; wrong = remotes[id]?.mark.isEmpty == true ? "Is this your server?" : SFTP.Wrong.stranger("").localizedDescription } catch {
+        } catch SFTP.Wrong.stranger(let mark) { stranger = mark; wrong = remotes[id]?.mark.isEmpty == true ? "Not connected yet" : SFTP.Wrong.stranger("").localizedDescription } catch {
             if error is CancellationError { return }
             items = nil
             showKey = error as? SFTP.Wrong == .noLogin
@@ -271,7 +274,7 @@ struct RemoteFolder: View {
 
 private struct FingerprintView: View {
     @Environment(\.dismiss) private var dismiss
-    let host: String, known: String, mark: String
+    let host: String, port: Int, known: String, mark: String
     let yes: () -> Void
     var body: some View {
         ScrollView {
@@ -283,7 +286,7 @@ private struct FingerprintView: View {
                     code(mark)
                 }.padding(14).frame(maxWidth: .infinity, alignment: .leading).card(12)
                 Text("On the server:").font(.jakarta(13)).foregroundStyle(Color.muted)
-                code("ssh-keyscan localhost | ssh-keygen -lf -")
+                code("ssh-keyscan \(port == 22 ? "" : "-p \(port) ")localhost | ssh-keygen -lf -")
                 Button(action: yes) { Text(known.isEmpty ? "Yes, that’s my server" : "I know why. Trust the new one").frame(maxWidth: .infinity) }.buttonStyle(PrimaryPill()).padding(.top, 8)
                 Button { dismiss() } label: { Text("Stop").frame(maxWidth: .infinity) }.buttonStyle(GlassPill())
             }.padding(24)

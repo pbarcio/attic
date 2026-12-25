@@ -117,9 +117,18 @@ import XCTest
         shot("d-new")
     }
 
+    /// The key for a server opens with Face ID or the passcode; a simulator takes any passcode
+    func passcode() {
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard"), field = home.secureTextFields.firstMatch
+        guard field.waitForExistence(timeout: 8) else { return }
+        field.tap()
+        field.typeText("1\n")
+    }
+
     func testServer() {
         start(["-tab", "servers", "-remote", env["REMOTE"] ?? ""])
         wait(text("Test server")).tap()
+        passcode()
         wait(text("Is this your server?"), 20)
         shot("r-mark")
         button("Yes, that’s my server").tap()
@@ -136,9 +145,7 @@ import XCTest
         wait(button("What to do with Film.mp4")).tap()
         wait(button("Copy into Attic")).tap()
         wait(button("Copy it here")).tap()
-        wait(text("% of"), 5)
-        shot("r-copy")
-        wait(text("Uploading Film.mp4"), 90)
+        wait(text("is in your attic"), 60)
         shot("r-up")
     }
 }

@@ -7,6 +7,7 @@ enum Debugging {
     @MainActor static func go(_ m: AppModel) {
         let d = UserDefaults.standard
         func item(_ s: String) -> Item { let p = s.split(separator: "/", maxSplits: 1).map(String.init); return Item(space: p[0], path: p[1], name: (p[1] as NSString).lastPathComponent, size: Int64(d.integer(forKey: "size"))) }
+        if d.bool(forKey: "connect"), let r = Remotes.shared.list.first { m.go(.remote(r.id, ""), in: .servers) }
         if let g = d.string(forKey: "go") { m.leave(g) }
         if let v = d.string(forKey: "view") { m.open(item(v)) }
         if let s = d.string(forKey: "share") { m.sharing = ShareDraft(items: [item(s)]) }
