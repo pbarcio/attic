@@ -71,10 +71,11 @@ SwiftUI, iOS 17 and later. `xcodegen generate` makes the Xcode project. Who buil
 - [ ] A real iPhone: camera, scanner, Face ID, the key in the Secure Enclave, uploads on a mobile network
 - [x] Short links: listed, made, changed; "Make a short link" in Safari's share menu
 - [x] Bundle ids registered, a signed build made (`scripts/release.sh`, with the account Xcode is signed in with: App Groups can't be had with an API key)
-- [x] TestFlight: builds 1 to 3 (1.0) on 2026-12-25, for the owner's own devices
+- [x] TestFlight: builds 1 to 4 (1.0) on 2026-12-25, for the owner's own devices
 - [ ] The App Store: needs a public demo server for the review
 
 ## The list for the next build of the app
+Nothing yet. In build 3 and 4:
 - [x] Trash: "Empty the trash", and "Delete for good" for one thing. Who does it shows it with Face ID or the code: a key in the Secure Enclave signs a question of the server (`appProve` in `phone.go`, `Presence.swift`). A phone that was signed in before goes through the website once. Not tried on a real device yet; the simulator can't tie a key to Face ID
 - [x] A page as a PDF, with numbers on its sheets, and as a Word file, both into the share sheet (`Paper` in `Docs.swift`). iOS leaves the links out of such a PDF
 
