@@ -65,7 +65,7 @@ A link that leads nowhere is red. Press it, and Attic offers to write the page. 
 
 The line between the list and the page can be dragged; two clicks on it put it back. Diagrams, tables and code take all the room there is, and the button at the corner of a diagram shows it as large as the window. “Text over the full width” in the menu of a page lets the text do the same.
 
-“Only the text on the screen” in the menu of a page takes everything else away. “How much is written” counts words, letters and how long it takes to read; if some of the text is chosen, it is about that part.
+“Only the text on the screen” in the menu of a page takes everything else away. “How much is written” (on a phone under “More for the text”) counts words, letters and how long it takes to read; if some of the text is chosen, it is about that part.
 
 ## Taking it with you
 
@@ -112,7 +112,7 @@ The top folders in Documents are collections, such as House or Work.
 
 ## Templates
 
-Pages in the collection Templates are offered when you make a new page. “Save as template” in the menu of a page puts a copy of it there.
+Pages in the collection Templates are offered when you make a new page. “Save as template” in the menu of a page (on a phone under “Duplicate”) puts a copy of it there.
 
 What is in double braces is filled in when a page is made:
 

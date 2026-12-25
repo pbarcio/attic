@@ -119,6 +119,22 @@ import XCTest
         shot("d-new")
     }
 
+    /// The menu of a long page ends above the bar at the bottom, or can be moved up to there.
+    func testMenu() {
+        let made = api("POST", "/api/pages", ["space": "mine", "dir": "Documents/House", "title": "Long menu", "text": "# One\n\nText\n\n# Two\n\nText\n\n# Three\n\nText\n"])
+        guard let path = made["path"] as? String else { return XCTFail("no page: \(made)") }
+        start(["-tab", "docs", "-go", "page/mine/\(path)"])
+        let web = app.webViews.firstMatch
+        wait(web.buttons["More"].firstMatch, 20).tap()
+        let last = wait(web.descendants(matching: .any).matching(NSPredicate(format: "label == 'Move to trash'")).firstMatch), bar = button("Servers").frame
+        sleep(1)
+        shot("p-menu")
+        XCTAssertLessThan(last.frame.maxY, bar.minY, "under the bar")
+        last.tap()
+        XCTAssertTrue(web.staticTexts["Moved to the trash"].firstMatch.waitForExistence(timeout: 6) || !app.navigationBars["Long menu"].exists)
+        shot("p-gone")
+    }
+
     /// A page as a PDF and as a Word file. Look at both afterwards: they are in the app's tmp/up-…
     func testPaper() {
         let rows = (1...30).map { "| Bolt \($0) | \($0 * 3) mm |" }.joined(separator: "\n"), more = (1...6).map { "## Part \($0)\n\n" + String(repeating: "What there is to say about it, in so many words that it goes over the end of the line. ", count: 14) }.joined(separator: "\n\n")

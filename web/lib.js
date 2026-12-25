@@ -200,9 +200,13 @@ export function popup(at, el) {
   if (!(at instanceof Element)) stays(el);
   front().append(el);
   el.showPopover();
-  const r = at instanceof Element ? at.getBoundingClientRect() : { left: at.x, right: at.x, top: at.y, bottom: at.y }, w = el.offsetWidth, t = el.offsetHeight;
+  const r = at instanceof Element ? at.getBoundingClientRect() : { left: at.x, right: at.x, top: at.y, bottom: at.y }, w = el.offsetWidth, t = el.offsetHeight, { scrollMarginTop: top, scrollMarginBottom: under } = getComputedStyle(el), low = innerHeight - parseFloat(under);
   el.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, at instanceof Element ? r.right - w : r.left))}px`;
-  el.style.top = `${r.bottom + t + 8 > innerHeight ? Math.max(8, r.top - t - 4) : r.bottom + 4}px`;
+  el.style.top = `${r.bottom + t + 4 <= low ? r.bottom + 4 : r.top - t - 4 >= parseFloat(top) ? r.top - t - 4 : low - t}px`;
+  // a menu that doesn't fit is moved with the finger, and one can see that there is more of it
+  const more = () => el.classList.toggle('goes-on', el.scrollHeight - el.scrollTop - el.clientHeight > 6);
+  el.addEventListener('scroll', more, { passive: true });
+  more();
   el.querySelector('button')?.focus({ preventScroll: true });
 }
 
