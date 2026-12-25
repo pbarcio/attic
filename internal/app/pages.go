@@ -286,6 +286,45 @@ func (c *call) pages() error {
 	return c.json(map[string]any{"items": out})
 }
 
+// pagesBroken finds the links in the documents that lead to nothing.
+func (c *call) pagesBroken() error {
+	type one struct {
+		Space   string   `json:"space"`
+		Path    string   `json:"path"`
+		Icon    string   `json:"icon,omitempty"`
+		Missing []string `json:"missing"`
+	}
+	out := []one{}
+	for _, name := range []string{"mine", "shared"} {
+		s, err := c.space(name)
+		if err != nil {
+			return err
+		}
+		rows, err := c.a.db.Query("SELECT p.path, p.icon, l.path FROM pages p JOIN page_links l ON l.page = p.id WHERE p.space = ? AND p.path > ? AND p.path < ? AND NOT EXISTS (SELECT 1 FROM files f WHERE f.space = p.space AND f.path = l.path) ORDER BY p.path, l.path LIMIT 5000", s.Key, Documents+"/", Documents+"0")
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			o := one{Space: name}
+			var to string
+			if err := rows.Scan(&o.Path, &o.Icon, &to); err != nil {
+				rows.Close()
+				return err
+			}
+			if n := len(out); n > 0 && out[n-1].Space == name && out[n-1].Path == o.Path {
+				out[n-1].Missing = append(out[n-1].Missing, to)
+			} else if n < 500 {
+				o.Missing = []string{to}
+				out = append(out, o)
+			}
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+	}
+	return c.json(map[string]any{"items": out})
+}
+
 // freshen compares the documents with the disk once in a while: they may have been changed by another program.
 func (a *App) freshen(s *disk.Space) {
 	a.readMu.Lock()

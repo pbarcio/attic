@@ -380,3 +380,27 @@ func TestPicturesOfPagesAreNoNews(t *testing.T) {
 	sam.must("POST", "/api/favorites", map[string]any{"space": "mine", "path": "Documents/Bread/crust.png", "on": true})
 	has("/api/favorites", "crust.png") // and be a favorite
 }
+
+func TestBrokenLinks(t *testing.T) {
+	h := newHouse(t)
+	sam := h.owner("Sam")
+	sam.page("House", "Documents", "[garden](House/Garden.md#beds) [cellar](House/Cellar.md) ![](House/plan.png) [web](https://example.com/x.md) [here](#rooms) `[no](House/None.md)`")
+	sam.page("Garden", "Documents/House", "")
+	sam.must("PUT", "/api/raw?space=mine&path=Notes.md", []byte("[a](b.md)")) // not in the documents
+	h.a.readPages()
+	broken := func() string { return fmt.Sprint(sam.must("GET", "/api/pages/broken", nil).m["items"]) }
+	if got := broken(); got != "[map[missing:[Documents/House/Cellar.md Documents/House/plan.png] path:Documents/House.md space:mine]]" {
+		t.Error(got)
+	}
+	sam.page("Cellar", "Documents/House", "")
+	if got := broken(); got != "[map[missing:[Documents/House/plan.png] path:Documents/House.md space:mine]]" {
+		t.Error(got)
+	}
+	sam.must("POST", "/api/pages/trash", map[string]any{"space": "mine", "path": "Documents/House/Garden.md"})
+	if got := broken(); !strings.Contains(got, "Garden.md") {
+		t.Error("a page in the trash is no page:", got)
+	}
+	if kim := h.guest(sam, "Kim", 0); fmt.Sprint(kim.must("GET", "/api/pages/broken", nil).m["items"]) != "[]" {
+		t.Error("somebody else's pages")
+	}
+}

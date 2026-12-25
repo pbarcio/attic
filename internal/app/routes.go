@@ -71,6 +71,7 @@ var routes = []route{
 
 	// pages
 	{method: "GET", path: "/api/pages", who: person, key: mayLook, wide: true, do: (*call).pages},
+	{method: "GET", path: "/api/pages/broken", who: person, key: mayLook, wide: true, do: (*call).pagesBroken},
 	{method: "POST", path: "/api/pages", who: person, key: mayChange, body: 4 << 20, do: (*call).pageNew},
 	{method: "POST", path: "/api/pages/move", who: person, key: mayChange, wide: true, do: (*call).pageMove},
 	{method: "POST", path: "/api/pages/trash", who: person, key: mayChange, wide: true, do: (*call).pageTrash},

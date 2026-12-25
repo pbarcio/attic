@@ -7,3 +7,5 @@
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.getElementById('themeColor').content = dark ? '#0f1420' : '#f5f6fa';
 })();
+// Safari on an iPhone makes the page larger when one writes in small letters, and leaves it so. This keeps it as it is; pinching still works there.
+if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) document.querySelector('meta[name=viewport]').content += ', maximum-scale=1';

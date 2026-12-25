@@ -4,8 +4,11 @@ import { me, to, go, show } from './app.js';
 import { SPACES, open as openFile } from './files.js';
 import { shareDialog } from './shares.js';
 import { upload } from './upload.js';
-import { read, write, headValue, headSet } from './markdown.js';
-import { edit, contents, jump } from './editor.js';
+import { read, write, headValue, headSet, headings } from './markdown.js';
+import { edit, contents, meant } from './editor.js';
+import { finder, find as findIn, closeFind, finding } from './find.js';
+import { folds, handles, blockKeys, blockMenu, blockOf, foldedNames, refold, reveal, flipAll, anyFolded } from './blocks.js';
+import { tables, tableMenu, fromTabs } from './tables.js';
 import { resolve, address } from './links.js';
 import { difference } from './diff.js';
 
@@ -188,32 +191,44 @@ function edge(set) {
 export async function overview([space, ...rest]) {
   leave();
   const key = rest.join('/');
-  here = key ? `${space}/${key}` : '';
-  await load();
-  const n = nodes.get(here), all = [...nodes.values()].filter((x) => x.page), parts = (n ? n.kids : all.sort((a, b) => b.time - a.time).slice(0, 30));
+  const id = here = key ? `${space}/${key}` : '';
+  const [{ items: lost }] = await Promise.all([get('/api/pages/broken'), load()]);
+  const n = nodes.get(id), all = [...nodes.values()].filter((x) => x.page), parts = (n ? n.kids : all.sort((a, b) => b.time - a.time).slice(0, 30));
   if (key && !n) return framed(empty('page', 'It isn’t there any more', '', h('a.btn.ghost', { href: to('docs') }, 'All documents')));
   if (!all.length && !n && !roots().some((r) => r.kids.length)) {
     return h('div.hero', h('div.hero-top', h('div', h('div.eyebrow', 'Documents'), h('h1', 'Write it down'), h('p', 'Recipes, plans, how things are set up: pages with headings, tables, pictures and checklists. Each one is a plain text file in your own files.'),
       h('div.btns', h('button.btn.primary.pill', { onclick: act(() => create('mine', TOP)) }, icon('edit'), 'Write the first page'), h('button.btn.ghost.pill', { onclick: act(async () => (await import('./import.js')).dialog()) }, icon('inbox'), 'Import')))));
   }
   const sheets = (el) => (n ? el : wholeRows(el)), cards = parts.length ? sheets(h('div.sheets', parts.map((x) => h('div.card-of', h('a.sheet', { href: link(x) }, h('span.sheet-pic', picture(x)), h('b', x.title), h('small', x.page ? [!n && placeOf(x), when(x.time)].filter(Boolean).join(' · ') : many(count(x), 'page'))), quick(x.title, (at) => nodeMenu(at, x)))))) : empty('page', 'Nothing in it yet', '', h('button.btn.primary.pill', { onclick: act(() => create(space, key)) }, icon('edit'), 'Write a page'));
-  return framed(h('div.head', h('div', h('h1', n ? n.title : 'Documents'), h('p', n ? many(count(n), 'page') : `${many(all.length, 'page')}. The latest ones:`)), h('div.btns', n && quick('this collection', (at) => nodeMenu(at, n)), h('button.btn.primary', { onclick: (e) => (n ? act(() => create(space, key))(e) : newMenu(e.currentTarget)) }, icon('plus'), 'New page'))), cards);
+  return framed(h('div.head', h('div', h('h1', n ? n.title : 'Documents'), h('p', n ? many(count(n), 'page') : `${many(all.length, 'page')}. The latest ones:`)), h('div.btns', !n && lost.length > 0 && h('button.btn.ghost', { onclick: () => lostLinks(lost) }, icon('link'), many(lost.reduce((s, x) => s + x.missing.length, 0), 'broken link')), n && quick('this collection', (at) => nodeMenu(at, n)), h('button.btn.primary', { onclick: (e) => (n ? act(() => create(space, key))(e) : newMenu(e.currentTarget)) }, icon('plus'), 'New page'))), cards);
 }
 const placeOf = (n) => [n.space === 'shared' && 'Shared', ...up(n.key).split('/').slice(1)].filter(Boolean).join(' › ');
 
+/** Links that lead nowhere, page by page. */
+const lostLinks = (items) => dialog('Links that lead nowhere', (close) => [h('p.dialog-text', 'What they point to was deleted, renamed outside of Attic, or never written. Open the page and press the link to change it, or to write what is missing.'),
+  h('div.pick-tree', items.map((x) => h('button', { onclick: () => { close(); go('page', x.space, x.path); } }, x.icon ? h('span.emo', x.icon) : icon('page'), h('span', h('b', last(stem(x.path))), h('small', x.missing.map((m) => last(isPage(m) ? stem(m) : m)).join(', '))))))]);
+
+/** Headings for a link: "Page#wor" finds the ones of a page, "#wor" the ones of this page. */
+async function findHeadings(name, part, p) {
+  const n = name.trim() && (await find(name.trim(), p.space, up(p.path), p.path))[0];
+  if (name.trim() && !n) return [];
+  const doc = n ? read((await peeked(p.space, n.path)).text).doc : p.editor.doc(), w = part.toLowerCase().trim();
+  return headings(doc).filter((x) => x.text.toLowerCase().includes(w)).map((x) => ({ title: x.text, icon: '', where: n ? n.title : 'On this page', href: `${n ? n.href : ''}#${x.slug}` }));
+}
 /** Pages for a link: the ones whose title has the words in it, as seen from the folder dir. */
 async function find(q, space, dir, not) {
   if (!nodes) await load();
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   return [...nodes.values()].filter((n) => n.page && n.space === space && n.path !== not && words.every((w) => n.title.toLowerCase().includes(w)))
-    .sort((a, b) => (words.length ? a.title.toLowerCase().indexOf(words[0]) - b.title.toLowerCase().indexOf(words[0]) : 0) || b.time - a.time).map((n) => ({ title: n.title, icon: n.icon, where: placeOf(n), href: address(dir, n.path) }));
+    .sort((a, b) => (words.length ? a.title.toLowerCase().indexOf(words[0]) - b.title.toLowerCase().indexOf(words[0]) : 0) || b.time - a.time).map((n) => ({ title: n.title, icon: n.icon, where: placeOf(n), path: n.path, href: address(dir, n.path) }));
 }
 
 // ---- one page
 
 let now = null; // the page that is open: { space, path, rev, page, editor, dirty … }
 const draftKey = (p) => `draft_${p.space}/${p.path}`;
-const forget = (p) => { try { localStorage.removeItem(`attic_${draftKey(p)}`); } catch { /* a private window */ } };
+const foldKey = (p) => `folded_${p.space}/${p.path}`;
+const forget = (p, key = draftKey(p)) => { try { localStorage.removeItem(`attic_${key}`); } catch { /* a private window */ } };
 const draft = (p) => { try { return JSON.parse(remember(draftKey(p)) || 'null'); } catch { return null; } };
 
 /** Goes away from the page that is open. What isn't saved yet is saved. */
@@ -225,12 +240,17 @@ export function leave(gone) {
   clearTimeout(p.timer);
   if (!gone && p.dirty) store(p).catch(oops);
   p.stop();
+  const names = foldedNames(p.editor.view.state).join('\n');
+  if (names) remember(foldKey(p), names); else forget(p, foldKey(p));
+  p.source?.destroy();
   p.editor.destroy();
 }
 async function flush() { if (now?.dirty || now?.saving) await store(now); }
 /** Is everything written down on the server? */
 export async function clean() { await flush().catch(() => {}); return !now?.dirty; }
-function text(p) { return write(p.editor.doc(), p.page); }
+function text(p) { return p.source ? p.source.text() : write(p.editor.doc(), p.page); }
+/** Shows another text: somebody else has written, or the page was moved. */
+function show1(p, t) { p.folded = foldedNames(p.editor.view.state); p.page = read(t); p.editor.replace(p.page.doc); p.source?.set(t); }
 function status(p, what) {
   p.badge.className = `badge ${{ saved: 'ok', saving: '', waiting: 'warn', quarrel: 'warn' }[what]}`;
   p.badge.replaceChildren(icon({ saved: 'check', saving: 'up', waiting: 'warn', quarrel: 'warn' }[what]), { saved: 'Saved', saving: 'Saving', waiting: 'Kept on this device', quarrel: 'Not saved' }[what]);
@@ -276,13 +296,15 @@ function quarrel(p, { by, me: self, time }) {
 const EMOJI = '📄 📝 📌 ⭐ ✅ 💡 🔥 ❤️ 🏠 🔧 🛠️ 🔑 🔒 🖥️ 📱 ⚡ 🌐 📦 📷 🎬 🎵 📚 🎮 🎨 ✈️ 🚗 🗺️ 🏖️ ⛰️ 🏕️ 🍞 🍕 🥗 🍰 ☕ 🍷 🛒 💰 📈 📅 ⏰ 🎁 🎄 🎂 🐈 🐕 🌱 🌻 👶 👨‍👩‍👧 🩺 💊 🏃 ⚽ 🧹 🧺 🎓 💼 ⚙️ 🚀'.split(' ');
 function chooseIcon(at, p) {
   const input = h('input', { placeholder: 'Or any other', 'aria-label': 'Emoji', maxlength: '12', autocomplete: 'off' }), el = h('div.menu.emojis', { popover: 'auto' }, h('div', EMOJI.map((e) => h('button', { onclick: () => set(e) }, e))), h('form', { onsubmit: (e) => { e.preventDefault(); set(input.value.trim()); } }, input, h('button.btn.ghost.small', { type: 'button', onclick: () => set('') }, 'None')));
-  const set = (v) => { el.hidePopover(); p.page.head = headSet(p.page.head, 'icon', v); const n = nodes?.get(`${p.space}/${stem(p.path)}`); if (n) { n.icon = v; drawTree(); } p.dirty = true; store(p).catch(oops); drawIcon(at, v); };
+  const set = (v) => { el.hidePopover(); setHead(p, 'icon', v); const n = nodes?.get(`${p.space}/${stem(p.path)}`); if (n) { n.icon = v; drawTree(); } p.dirty = true; store(p).catch(oops); drawIcon(at, v); };
   el.addEventListener('toggle', (e) => { if (e.newState === 'closed') el.remove(); });
   document.body.append(el);
   el.showPopover();
   const r = at.getBoundingClientRect();
   el.style.left = `${Math.max(8, Math.min(r.left, innerWidth - el.offsetWidth - 8))}px`; el.style.top = `${Math.min(r.bottom + 4, innerHeight - el.offsetHeight - 8)}px`;
 }
+/** Changes one of the settings at the beginning of the file. */
+function setHead(p, key, v) { if (p.source) { const t = p.source.text(), { head } = read(t); p.source.set(headSet(head, key, v) + t.slice(head.length)); } else p.page.head = headSet(p.page.head, key, v); }
 const drawIcon = (b, v) => { b.replaceChildren(v || icon('page')); b.classList.toggle('none', !v); };
 
 /** What the editor needs to know about where the page is. */
@@ -295,15 +317,56 @@ export const surroundings = (space, path, file) => ({
     return file ? file(src, i) : /\.(gif|svg)$/i.test(p) || !hasPicture(i) ? rawUrl(i) : `${thumbUrl(i, true).replace(/&v=[^&]*/, '')}`;
   },
 });
-function follow(space, path, href, e) {
-  const p = resolve(up(path), href), hash = /#(.+)$/.exec(href)?.[1];
-  if (href.startsWith('#')) { jump(href.slice(1)); return; }
-  if (p && isPage(p)) { const url = to('page', space, p); if (e?.metaKey || e?.ctrlKey) window.open(url, '_blank'); else { location.hash = url; if (hash) setTimeout(() => jump(hash), 600); } return; }
-  if (p) { get(`/api/files?${where({ space, path: up(p) })}`).then(({ items }) => { const i = items.find((x) => x.path === p); if (i) openFile(i); else throw new Trouble('gone'); }).catch(oops); return; }
+/** Is that a page of the documents that isn't there? */
+const lostPage = (space, p) => !!p && isPage(p) && p.startsWith(`${TOP}/`) && !!nodes && !nodes.get(`${space}/${stem(p)}`)?.page;
+async function write2(space, p) {
+  const { path } = await post('/api/pages', { space, dir: up(p), title: last(stem(p)), text: '' });
+  nodes = null;
+  fresh = path;
+  go('page', space, path);
+}
+function goTo(p, name) { const x = meant(headings(p.editor.doc()), name); if (!x) { toast('That heading isn’t there any more.', { bad: true }); return; } if (p.source) p.source.goTo(rowOf(p, x.pos)); else p.editor.show(x.pos); }
+async function follow(p, href, e) {
+  const { space } = p, x = resolve(up(p.path), href), hash = /#(.+)$/.exec(href)?.[1];
+  if (href.startsWith('#')) { goTo(p, href.slice(1)); return; }
+  if (lostPage(space, x)) { if (await sure(`There is no page “${brief(last(stem(x)))}”`, 'It was deleted, or never written. Write it now?', 'Write it')) await write2(space, x); return; }
+  if (x && isPage(x)) { const url = to('page', space, x, ...(hash ? [{ at: decoded(hash) }] : [])); if (e?.metaKey || e?.ctrlKey) window.open(url, '_blank'); else location.hash = url; return; }
+  if (x) { const { items } = await get(`/api/files?${where({ space, path: up(x) })}`), i = items.find((f) => f.path === x); if (!i) throw new Trouble('gone'); await openFile(i); return; }
   if (/^(https?:|mailto:|tel:)/i.test(href)) window.open(href, '_blank', 'noopener,noreferrer'); else toast('That link leads nowhere here.', { bad: true });
 }
+const decoded = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+const peeks = new Map(); // what pages looked like a moment ago
+async function peeked(space, path) {
+  const key = `${space}/${path}`, was = peeks.get(key);
+  if (was && Date.now() - was.at < 30000) return was.page;
+  const page = await get(`/api/page?${where({ space, path })}`);
+  if (peeks.size > 20) peeks.clear();
+  peeks.set(key, { page, at: Date.now() });
+  return page;
+}
+/** A look at the page a link leads to: how it begins, or the part under the heading that is meant. */
+async function peek(p, href) {
+  const { space } = p, x = resolve(up(p.path), href), hash = /#(.+)$/.exec(href)?.[1];
+  if (!x || !isPage(x)) return null;
+  if (lostPage(space, x)) return { el: h('div.peek', h('p', 'There is no such page.'), h('button.btn.ghost.small', { onclick: act(() => write2(space, x)) }, icon('plus'), 'Write it')) };
+  const { doc, head } = read((await peeked(space, x)).text), start = hash ? meant(headings(doc), hash) : null, kids = [];
+  let from = 0, size1 = 0;
+  if (start) doc.forEach((_, pos, i) => { if (pos === start.pos) from = i; });
+  for (let i = from; i < doc.childCount && size1 < 700 && kids.length < 12; i++) { kids.push(doc.child(i)); size1 += doc.child(i).nodeSize; }
+  const shown = edit({ doc: doc.type.create(null, kids), write: false, ...surroundings(space, x), follow: () => {} }), pic = headValue(head, 'icon');
+  return { el: h('div.peek', { onclick: () => follow(p, href).catch(oops) }, h('div.peek-head', pic ? h('span.emo', pic) : icon('page'), h('b', last(stem(x)))), doc.textContent.trim() || doc.childCount > 1 ? shown.el : h('p', 'Nothing on it yet')), end: () => shown.destroy() };
+}
+/** The address of a page here, out of the browser: as a link from this page. */
+function own(p, address1) {
+  const start = `${location.origin}/#/page/`;
+  if (!address1.startsWith(start)) return null;
+  const [way, params] = address1.slice(start.length).split('?'), [space, ...rest] = way.split('/').map(decoded), x = rest.join('/'), at = new URLSearchParams(params).get('at');
+  if (space !== p.space || !isPage(x)) return null;
+  return { title: (x === p.path && at && meant(headings(p.editor.doc()), at)?.text) || last(stem(x)), href: x === p.path && at ? `#${at}` : address(up(p.path), x) + (at ? `#${encodeURIComponent(at)}` : '') };
+}
+const whole = (p, href) => { const x = resolve(up(p.path), href), hash = /#(.+)$/.exec(href)?.[1], here1 = href[0] === '#' ? p.path : x; return here1 && isPage(here1) ? `${location.origin}/${to('page', p.space, here1, ...(hash ? [{ at: decoded(hash) }] : []))}` : ''; };
 
-export async function page([space, ...rest]) {
+export async function page([space, ...rest], { at } = {}) {
   if (now) await flush();
   leave();
   const path = rest.join('/'), key = stem(path), title = last(key);
@@ -312,7 +375,7 @@ export async function page([space, ...rest]) {
   post('/api/opened', { space, path }).catch(() => {});
   for (let k = up(key); k && k !== TOP; k = up(k)) opened.add(`${space}/${k}`);
   const old = draft({ space, path }), mine = old && old.text !== d.text ? old.text : null;
-  const p = { space, path, rev: mine ? old.base : d.rev, saved: d.text, time: d.time, page: read(mine ?? d.text), badge: h('span.badge.ok'), note: h('div'), dirty: false };
+  const p = { space, path, rev: mine ? old.base : d.rev, saved: d.text, time: d.time, page: read(mine ?? d.text), badge: h('span.badge.ok'), note: h('div'), dirty: false, folded: (remember(foldKey({ space, path })) || '').split('\n') };
   if (old && !mine) forget(p);
   now = p;
   const toc = h('nav.toc', { 'aria-label': 'On this page' }), outline = (doc) => { listBtn.hidden = !contents(toc, p.editor, doc); };
@@ -320,16 +383,25 @@ export async function page([space, ...rest]) {
   const listBtn = h('button.icon-btn.contents-btn.only-wide', { 'aria-label': 'On this page', title: 'On this page', hidden: true, onclick: () => listed(listBtn) }, icon('list'));
   const listed = (at) => { const el = h('div.menu.contents', { popover: 'auto' }, [...toc.querySelectorAll('button')].map((b) => h('button', { style: { '--in': b.style.getPropertyValue('--in') }, onclick: () => { el.hidePopover(); b.click(); } }, b.textContent))); popup(at, el); };
   let soon = 0;
+  p.touched = () => {
+    p.dirty = true;
+    clearTimeout(p.timer);
+    if (!p.note.firstChild) { p.timer = setTimeout(() => store(p).catch(oops), 1000); if (p.badge.textContent === 'Saved') status(p, 'saving'); } else remember(draftKey(p), JSON.stringify({ text: text(p), base: p.rev, at: Date.now() }));
+    clearTimeout(soon);
+    soon = setTimeout(() => { if (p === now) outline(p.editor.doc()); }, 300);
+  };
+  p.upload = async (file) => { const f = await upload(file, { space, path: up(p.path), folder: last(stem(p.path)) }); return { href: address(up(p.path), f), name: file.name, image: hasPicture({ name: file.name }) && !/\.pdf$/i.test(file.name) }; };
+  const linkTo = (name1) => `${location.origin}/${to('page', space, p.path, { at: name1 })}`;
+  p.around = { ...surroundings(space, path), follow: (href, e) => follow(p, href, e).catch(oops), dead: (href) => lostPage(space, resolve(up(p.path), href)), peek: (href) => peek(p, href).catch(() => null) };
   p.editor = edit({
-    doc: p.page.doc, ...surroundings(space, path), follow: (href, e) => follow(space, p.path, href, e),
-    changed(doc) { p.dirty = true; clearTimeout(p.timer); if (!p.note.firstChild) { p.timer = setTimeout(() => store(p).catch(oops), 1000); if (p.badge.textContent === 'Saved') status(p, 'saving'); } else remember(draftKey(p), JSON.stringify({ text: text(p), base: p.rev, at: Date.now() })); clearTimeout(soon); soon = setTimeout(() => outline(doc), 300); },
-    async upload(file) { const f = await upload(file, { space, path: up(p.path), folder: last(stem(p.path)) }); return { href: address(up(p.path), f), name: file.name, image: hasPicture({ name: file.name }) && !/\.pdf$/i.test(file.name) }; },
-    find: (q) => find(q, space, up(p.path), p.path),
+    doc: p.page.doc, ...p.around, changed: p.touched, upload: p.upload, own: (href) => own(p, href), whole: (href) => whole(p, href), reveal,
+    tools: [finder(), folds(() => p.folded), blockKeys(), handles({ linkTo }), tables()], tabs: fromTabs, table: tableMenu, block: (view, b) => blockMenu(view, b, blockOf(view.state), { linkTo }),
+    find: (q) => (q.includes('#') && !/[/:]/.test(q) ? findHeadings(q.slice(0, q.indexOf('#')), q.slice(q.indexOf('#') + 1), p) : find(q, space, up(p.path), p.path)),
     async below(name) {
       const title1 = name || await ask('New page', { label: 'Title', yes: 'Create' });
       if (!title1) return null;
       const { path: at } = await post('/api/pages', { space, dir: stem(p.path), title: title1, text: '' });
-      flip(here, true); await load(); drawTree();
+      flip(here, true); await load(); drawTree(); p.editor.look();
       return { title: last(stem(at)), href: address(up(p.path), at) };
     },
   });
@@ -345,12 +417,12 @@ export async function page([space, ...rest]) {
     p.path = res.path; here = `${space}/${stem(res.path)}`;
     history.replaceState(null, '', to('page', space, res.path));
     document.title = `${t} · Attic`;
-    if (res.text !== p.saved) { p.page = read(res.text); p.editor.replace(p.page.doc); } // its own links have changed
+    if (res.text !== p.saved) show1(p, res.text); // its own links have changed
     Object.assign(p, { rev: res.rev, saved: res.text });
-    await load(); drawTree(); crumbs.replaceChildren(...trail());
+    await load(); drawTree(); p.editor.look(); crumbs.replaceChildren(...trail());
   });
   name.addEventListener('input', grow);
-  name.addEventListener('keydown', (e) => { if (e.key === 'Enter' || (e.key === 'ArrowDown' && name.selectionStart === name.value.length)) { e.preventDefault(); p.editor.focus(); } });
+  name.addEventListener('keydown', (e) => { if (e.key === 'Enter' || (e.key === 'ArrowDown' && name.selectionStart === name.value.length)) { e.preventDefault(); (p.source?.view || p.editor).focus(); } });
   name.addEventListener('blur', retitle);
   const pic = h('button.doc-icon', { 'aria-label': 'Picture of the page', onclick: () => chooseIcon(pic, p) });
   drawIcon(pic, headValue(p.page.head, 'icon'));
@@ -362,15 +434,25 @@ export async function page([space, ...rest]) {
     ...(toc.firstChild && !toc.offsetWidth && !listBtn.offsetWidth ? [['list', 'On this page', () => listed(at)]] : []),
     ['star', d.star ? 'No longer a favorite' : 'Favorite', async () => { await post('/api/favorites', { space, path: p.path, on: !d.star }); d.star = !d.star; }], ['history', 'History', () => past(p, side)], null,
     ['plus', 'New page below', () => create(space, stem(p.path))], ['move', 'Move', () => moveTo(node())], ['copy', 'Duplicate', () => duplicate(node())], null,
-    ['print', 'Print, or save as PDF', async () => { await flush(); print(); }], ['down', 'Download', async () => { await flush(); take(node()); }], ['code', 'Edit as Markdown', () => source(p)], article.offsetWidth > 960 && ['wide', article.classList.contains('wide') ? 'Text as wide as is easy to read' : 'Text over the full width', () => { remember('wide', article.classList.toggle('wide') ? '1' : ''); grow(); }], ['folder', 'Show in Files', () => go('files', space, up(p.path))], null,
+    ['search', 'Find and replace', () => search(true)], ...(!p.source && headings(p.editor.doc()).length > 1 ? [['fold', anyFolded(p.editor.view.state) ? 'Unfold everything' : 'Fold everything', () => flipAll(p.editor.view)]] : []),
+    ['code', p.source ? 'Back to the page' : 'Edit as Markdown', () => asText(p)],
+    ['print', 'Print, or save as PDF', async () => { await flush(); print(); }], ['down', 'Download', async () => { await flush(); take(node()); }], article.offsetWidth > 960 && ['wide', article.classList.contains('wide') ? 'Text as wide as is easy to read' : 'Text over the full width', () => { remember('wide', article.classList.toggle('wide') ? '1' : ''); grow(); }], ['folder', 'Show in Files', () => go('files', space, up(p.path))], null,
     ['trash', 'Move to trash', () => trash(node()), true]]);
+  const search = (more1) => { const view = p.source?.view || p.editor.view; findIn(view, { more: more1, show: p.source ? undefined : (pos) => reveal(view, pos) }); };
+  p.keys = (e) => {
+    if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || document.querySelector('dialog[open]')) return;
+    const k = e.key.toLowerCase();
+    if (k === 'f' || (e.altKey && e.code === 'KeyF')) { if (e.shiftKey || (!e.altKey && finding(p.source?.view || p.editor.view))) return; e.preventDefault(); search(e.altKey); }
+    else if (k === 'h' && e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); search(true); }
+    else if (k === '/') { e.preventDefault(); asText(p).catch(oops); }
+  };
   p.stop = watch(p);
   status(p, 'saved');
   if (mine) { p.dirty = true; status(p, 'waiting'); store(p).catch(oops); }
   outline(p.page.doc);
-  setTimeout(() => { grow(); if (fresh === path) { fresh = ''; if (/^Untitled( \(\d+\))?$/.test(title)) { name.focus(); name.select(); } else p.editor.focus(true); } });
-  return framed(h('div.doc-bar', crumbs, h('div.btns', p.badge, listBtn, h('button.btn.ghost.small.only-wide', { onclick: act(() => past(p, side)) }, icon('history'), 'History'), h('button.btn.primary.small', { onclick: act(async () => { await flush(); await share(node()); }) }, icon('link'), 'Share'), h('button.icon-btn', { 'aria-label': 'More', onclick: more }, icon('more')))), p.note,
-    h('div.doc-cols', article, toc, side));
+  setTimeout(() => { grow(); if (at) goTo(p, at); if (fresh === path) { fresh = ''; if (/^Untitled( \(\d+\))?$/.test(title)) { name.focus(); name.select(); } else p.editor.focus(true); } });
+  return framed(h('div.doc-bar', crumbs, h('div.btns', p.badge, listBtn, h('button.btn.ghost.small.only-wide', { title: 'Write it as Markdown, and back (Ctrl /)', onclick: act(() => asText(p)) }, icon('code'), 'Markdown'), h('button.btn.ghost.small.only-wide', { onclick: act(() => past(p, side)) }, icon('history'), 'History'), h('button.btn.primary.small', { onclick: act(async () => { await flush(); await share(node()); }) }, icon('link'), 'Share'), h('button.icon-btn', { 'aria-label': 'More', onclick: more }, icon('more')))), p.note,
+    p.cols = h('div.doc-cols', article, toc, side));
 }
 /** Saves when somebody goes away, and looks for changes when they come back. */
 function watch(p) {
@@ -379,22 +461,39 @@ function watch(p) {
     if (p.dirty || p.saving || p !== now) return;
     const d = await get(`/api/page?${where(p)}`).catch(() => null);
     if (!d || d.rev === p.rev || p.dirty || p.saving || p !== now) return;
-    Object.assign(p, { rev: d.rev, saved: d.text, page: read(d.text) });
-    p.editor.replace(p.page.doc);
+    Object.assign(p, { rev: d.rev, saved: d.text });
+    show1(p, d.text);
   };
   const online = () => { if (p.dirty) store(p).catch(() => {}); }, before = (e) => { if (p.dirty && p === now) e.preventDefault(); };
-  document.addEventListener('visibilitychange', hide); addEventListener('online', online); addEventListener('beforeunload', before);
-  return () => { document.removeEventListener('visibilitychange', hide); removeEventListener('online', online); removeEventListener('beforeunload', before); };
+  document.addEventListener('visibilitychange', hide); addEventListener('online', online); addEventListener('beforeunload', before); addEventListener('keydown', p.keys);
+  return () => { document.removeEventListener('visibilitychange', hide); removeEventListener('online', online); removeEventListener('beforeunload', before); removeEventListener('keydown', p.keys); };
 }
-/** The page as the text it is in the file. */
-async function source(p) {
-  await flush();
-  const area = h('textarea.source', { spellcheck: 'false', 'aria-label': 'Markdown' }, p.saved);
-  const t = await dialog('Markdown', (close) => [area, h('div.modal-actions', h('button.btn.ghost', { onclick: () => close() }, 'Cancel'), h('button.btn.primary', { onclick: () => close(area.value) }, 'Save'))], { wide: true });
-  if (t === undefined || t === p.saved) return;
-  const res = await put('/api/page', { space: p.space, path: p.path, text: t, base: p.rev, keep: true });
-  Object.assign(p, { rev: res.rev, saved: t, page: read(t), dirty: false });
-  p.editor.replace(p.page.doc);
+/** The line of the file a block of the page begins in. */
+function rowOf(p, pos) { const rows = []; write(p.editor.doc(), p.page, rows); return rows[p.editor.doc().resolve(pos).index(0)] ?? rows.at(-1) ?? 0; }
+/** Changes between the page and the text it is in the file. The cursor stays where it is, and so does what "Undo" knows. */
+async function asText(p) {
+  const { view } = p.editor, { source } = p.source ? {} : await import('./source.js');
+  if (p !== now) return;
+  closeFind(p.source?.view || view);
+  if (!p.source) {
+    const { $head } = view.state.selection, pos = $head.depth ? $head.before(1) : $head.pos, el = view.nodeDOM(pos), top = el instanceof Element ? el.getBoundingClientRect().top : undefined, row = rowOf(p, pos);
+    p.before = text(p);
+    const made = source({ text: p.before, changed: p.touched, upload: p.upload, page: (doc) => edit({ doc, write: false, ...p.around }), done: () => asText(p).catch(oops), more: [finder()] });
+    p.source = made;
+    p.cols.classList.add('as-text');
+    p.cols.querySelector('.doc-head').after(made.el);
+    made.goTo(row, top > 60 && top < innerHeight - 100 ? top : undefined);
+    return;
+  }
+  const t = p.source.text(), row = p.source.row(), rows = [];
+  p.source.destroy();
+  p.source = null;
+  p.cols.classList.remove('as-text');
+  if (t !== p.before) { const old = p.page.from, names = foldedNames(view.state), next = read(t), { from } = next; p.page = { ...next, from: { get: (n) => from.get(n) ?? old.get(n), has: (n) => from.has(n) || old.has(n) } }; p.editor.swap(p.page.doc); refold(view, names); }
+  write(p.editor.doc(), p.page, rows);
+  const i = Math.max(0, rows.findLastIndex((r) => r <= row)), at = view.state.doc.resolve(0).posAtIndex(Math.min(i, view.state.doc.childCount - 1));
+  reveal(view, at);
+  p.editor.at(at);
 }
 
 // ---- history

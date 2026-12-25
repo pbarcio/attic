@@ -74,6 +74,7 @@ export async function refreshMe() {
 
 /** Draws the page the address names. A page that takes long doesn't overwrite one that came after it. */
 export async function show() {
+  const mine = ++turn;
   const [path, params] = location.hash.replace(/^#\/?/, '').split('?');
   const [name = '', ...rest] = path.split('/').map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
   const q = Object.fromEntries(new URLSearchParams(params));
@@ -83,8 +84,8 @@ export async function show() {
   if (!status.signedIn || name === 'join' || name === 'confirmed') { frame = null; return door(status, name, rest, q); }
   if (name === 'app') { frame = null; return connect(rest); }
   if (name === 'signin') { history.replaceState(null, '', '#/account'); if (q.error) toast(new Trouble(q.error).message, { bad: true }); return show(); }
-  if (!frame) { build(); await refreshMe(); add(frame.nav, menuLinks()); watch(true); }
-  const page = PAGES[name] || ['Nothing here', 'x', () => empty('search', 'There is nothing here', 'This address leads nowhere.')], mine = ++turn;
+  if (!frame) { build(); await refreshMe(); add(frame.nav, menuLinks()); watch(true); if (mine !== turn) return undefined; }
+  const page = PAGES[name] || ['Nothing here', 'x', () => empty('search', 'There is nothing here', 'This address leads nowhere.')];
   if (name !== 'page' && name !== 'docs') docs?.leave();
   if (name !== 'help') help?.leave();
   document.title = name === 'page' ? `${(rest.at(-1) || '').replace(/\.md$/i, '')} · Attic` : name ? `${page[0]} · Attic` : 'Attic';
@@ -116,6 +117,6 @@ addEventListener('hashchange', async () => {
   const base = location.hash.split('?')[0]; if (base !== last) scrollTo(0, 0); last = base; document.querySelector('dialog.view')?.close(); show().catch(oops);
 });
 addEventListener('attic:out', () => { if (status.signedIn) { status.signedIn = false; frame = null; start(); } });
-addEventListener('keydown', (e) => { if (e.key === '/' && frame && !e.target.isContentEditable && !e.target.closest('input, textarea, select, dialog, [popover]')) { e.preventDefault(); frame.input.focus(); } });
+addEventListener('keydown', (e) => { if (e.key === '/' && !e.ctrlKey && !e.metaKey && frame && !e.target.isContentEditable && !e.target.closest('input, textarea, select, dialog, [popover]')) { e.preventDefault(); frame.input.focus(); } });
 addEventListener('attic:changed', () => refreshMe().catch(() => {}));
 start();

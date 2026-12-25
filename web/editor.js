@@ -9,8 +9,15 @@
 //   upload(file)        puts a file to the page, gives { href, name, image }
 //   find(words)         pages to link to: [{ title, href, where, icon }]
 //   below(title)        makes a page below this one, gives { title, href }
+//   tools               more plugins, for writing (blocks.js, tables.js, find.js): who only reads doesn't load them
+//   block(view, at)     the menu of the block with the cursor; table(view, at): the one of the table
+//   tabs(text)          makes a table out of what a spreadsheet gives, or null
+//   dead(href)          is that a link that leads nowhere?
+//   peek(href)          a look at what a link leads to: { el, end() }, or null
+//   own(href)           a link to a page here, made of its address in the browser: { title, href }, or null
+//   reveal(view, pos)   makes a place visible that is folded away
 import * as P from '/vendor/prose.js';
-import { schema, piece, toMarkdown, KIND } from './markdown.js';
+import { schema, piece, toMarkdown, headings, slugger, KIND } from './markdown.js';
 import { colors, LANGS, langOf } from './code.js';
 import { diagram } from './diagram.js';
 import { h, icon, menu, oops, act, toast, touch, copyText, brief } from './lib.js';
@@ -115,20 +122,26 @@ const keys = (env) => P.keymap({
     return it ? P.liftListItem(N.item)(state, go) : false;
   }),
   Tab: P.chainCommands(P.goToNextCell(1), spaces(1), P.sinkListItem(N.item), (state, go, view) => (P.isInTable(state) ? enter(state, go, view) : !!inside(state, N.item))), 'Shift-Tab': P.chainCommands(P.goToNextCell(-1), spaces(-1), P.liftListItem(N.item)),
-  'Alt-ArrowUp': shift(-1), 'Alt-ArrowDown': shift(1), Escape: P.selectParentNode,
+  Escape: P.selectParentNode,
 });
-/** Moves the block (or the point of a list) with the cursor up or down. */
-function shift(by) {
-  return (state, go) => {
-    const { $from } = state.selection;
-    let d = $from.depth;
-    while (d > 1 && $from.node(d).type !== N.item) d--;
-    if (d < 1) return false;
-    const i = $from.index(d - 1), parent = $from.node(d - 1), node = $from.node(d), other = parent.maybeChild(i + by);
-    if (!other) return false;
-    if (go) { const from = $from.before(d), a = by < 0 ? from - other.nodeSize : from, tr = state.tr.replaceWith(a, a + node.nodeSize + other.nodeSize, by < 0 ? [node, other] : [other, node]); tr.setSelection(P.TextSelection.near(tr.doc.resolve(state.selection.head + (by < 0 ? -other.nodeSize : other.nodeSize)))); go(tr.scrollIntoView()); }
-    return true;
-  };
+const HX = (level) => [`h${level}`, ['Large heading', 'Heading', 'Small heading'][level - 1]];
+/** Makes something else of the blocks that are selected, all in one step. First they come out of the lists and boxes they are in. */
+function turn(view, stay, command) {
+  let s = view.state;
+  const tr = s.tr, run = (c) => c(s, (t) => { const r = s.applyTransaction(t); for (const x of r.transactions) x.steps.forEach((y) => tr.step(y)); s = r.state; });
+  if (!stay) for (let i = 0; i < 30 && s.selection.$from.depth > 1; i++) if (!run(inside(s, N.item) ? P.liftListItem(N.item) : P.lift)) break;
+  command(run, () => s);
+  if (tr.steps.length) view.dispatch(tr.setSelection(P.Selection.fromJSON(tr.doc, s.selection.toJSON())).scrollIntoView());
+}
+/** What a block can be made into: [[picture, name, (view) => …], …]. The view has the block selected. */
+export function turns(n) {
+  const t = n.type, item = t === N.item, box = item && n.attrs.done !== null, to = (type, attrs) => (v) => turn(v, false, (run) => run(P.setBlockType(type, attrs)));
+  if (n.isAtom || t === N.table || t === N.raw || t === N.math) return [];
+  const listed = (type, b) => (v) => turn(v, item, (run, now) => { if (now().selection.$from.parent.type !== N.paragraph) run(P.setBlockType(N.paragraph)); run(list(type, b)); });
+  const boxed = (type, attrs) => (v) => turn(v, false, (run) => run(P.wrapIn(type, attrs)));
+  return [t !== N.paragraph && ['text', 'Text', to(N.paragraph)], ...[1, 2, 3].map((l) => !(t === N.heading && n.attrs.level === l) && [...HX(l), to(N.heading, { level: l })]),
+    ['list2', 'List', listed(N.bullets, null)], ['numbers', 'Numbered list', listed(N.numbers, null)], !box && ['checks', 'Checklist', listed(N.bullets, false)],
+    t !== N.quote && ['quote', 'Quote', boxed(N.quote)], t !== N.callout && ['idea', 'Note', boxed(N.callout, { kind: 'NOTE' })], t !== N.pre && ['code', 'Code', to(N.pre)]].filter(Boolean);
 }
 
 // ---- how blocks look
@@ -212,11 +225,13 @@ function large(src) {
 const paint = new WeakMap(); // block -> its colors: only what was changed is looked at again
 function look(state, env) {
   const out = [], { $head } = state.selection;
+  let names = null;
   state.doc.descendants((n, pos) => {
     if (n.type === N.pre) {
       if (!paint.has(n)) paint.set(n, colors(n.textContent, n.attrs.lang));
       for (const [a, b, k] of paint.get(n)) out.push(Decoration.inline(pos + 1 + a, pos + 1 + b, { class: `c-${k}` }));
     }
+    if (env.dead && n.isTextblock && !n.type.spec.code) n.forEach((x, at) => { const m = M.link.isInSet(x.marks); if (m && (m.attrs.href[0] === '#' ? !meant(names ??= headings(state.doc), m.attrs.href.slice(1)) : env.dead(m.attrs.href))) out.push(Decoration.inline(pos + 1 + at, pos + 1 + at + x.nodeSize, { class: 'dead' })); });
     return !n.isTextblock;
   });
   if (env.write) {
@@ -227,7 +242,7 @@ function look(state, env) {
   }
   return DecorationSet.create(state.doc, out);
 }
-const painter = (env) => new Plugin({ state: { init: (_, s) => look(s, env), apply: (tr, old, was, now) => (tr.docChanged || tr.selectionSet ? look(now, env) : old) }, props: { decorations(s) { return this.getState(s); } } });
+const painter = (env) => new Plugin({ state: { init: (_, s) => look(s, env), apply: (tr, old, was, now) => (tr.docChanged || tr.selectionSet || tr.getMeta('look') ? look(now, env) : old) }, props: { decorations(s) { return this.getState(s); } } });
 
 // ---- files that are on their way into the page
 
@@ -384,14 +399,7 @@ function suggest(env) {
 const markButton = (pic, name, type) => ({ pic, name, on: (s) => marked(s, type), run: P.toggleMark(type) });
 const MARKBAR = [markButton('bold', 'Bold', M.strong), markButton('italic', 'Italic', M.em), markButton('strike', 'Crossed out', M.strike), markButton('marker', 'Marked', M.mark), markButton('code', 'Code', M.code)];
 const BLOCKBAR = [{ pic: 'H1', name: 'Large heading', on: (s) => inside(s, N.heading)?.node.attrs.level === 1, run: heading(1) }, { pic: 'H2', name: 'Heading', on: (s) => inside(s, N.heading)?.node.attrs.level === 2, run: heading(2) }, { pic: 'list2', name: 'List', on: (s) => inside(s, N.item)?.node.attrs.done === null && !!inside(s, N.bullets), run: list(N.bullets) }, { pic: 'checks', name: 'Checklist', on: (s) => { const i = inside(s, N.item); return !!i && i.node.attrs.done !== null; }, run: list(N.bullets, false) }, { pic: 'quote', name: 'Quote', on: (s) => !!inside(s, N.quote), run: wrap(N.quote) }];
-const align = (a) => (state, go) => { // a whole column
-  if (!P.isInTable(state)) return false;
-  const r = P.selectedRect(state), tr = state.tr;
-  for (let row = 0; row < r.map.height; row++) for (let col = r.left; col < r.right; col++) tr.setNodeAttribute(r.tableStart + r.map.map[row * r.map.width + col], 'align', a);
-  go?.(tr);
-  return true;
-};
-const TABLEBAR = (view) => [{ pic: 'plus', name: 'Row', text: 'Row', run: P.addRowAfter }, { pic: 'plus', name: 'Column', text: 'Column', run: P.addColumnAfter }, { pic: 'more', name: 'More for the table', run: (s, go, v, at) => { const f = (c) => () => { c(v.state, v.dispatch, v); v.focus(); }; menu(at, [['plus', 'Row above', f(P.addRowBefore)], ['plus', 'Column before', f(P.addColumnBefore)], null, ['left', 'Align left', f(align('left'))], ['rule', 'Center', f(align('center'))], ['chev', 'Align right', f(align('right'))], null, ['trash', 'Delete the row', f(P.deleteRow), true], ['trash', 'Delete the column', f(P.deleteColumn), true], ['trash', 'Delete the table', f(P.deleteTable), true]]); return true; } }];
+const TABLEBAR = (env) => [{ pic: 'plus', name: 'Row', text: 'Row', run: P.addRowAfter }, { pic: 'plus', name: 'Column', text: 'Column', run: P.addColumnAfter }, { pic: 'more', name: 'More for the table', run: (s, go, v, at) => { env.table(v, at); return true; } }];
 const PICBAR = (view) => { const s = view.state.selection, size = (w) => (st, go) => { const tr = st.tr.setNodeMarkup(s.from, null, { ...s.node.attrs, width: w, height: null }); go(tr.setSelection(P.NodeSelection.create(tr.doc, s.from))); return true; }; return [...[['S', 240], ['M', 480], ['L', 760], ['Full', null]].map(([text, w]) => ({ text, name: `Size ${text}`, on: () => s.node.attrs.width === w, run: size(w) })), { pic: 'edit', name: 'Describe it', run: () => { pop(view, s.from, [['alt', 'What is in the picture', s.node.attrs.alt]], (v) => view.dispatch(view.state.tr.setNodeMarkup(s.from, null, { ...s.node.attrs, alt: v.alt }))); return true; } }, { pic: 'trash', name: 'Remove', run: P.chainCommands((st, go) => { go(st.tr.deleteSelection()); return true; }) }]; };
 
 function bars(env) {
@@ -407,11 +415,11 @@ function bars(env) {
     box.replaceChildren(...parts.map((b) => (b ? button(view, b) : line())));
   };
   function small(view) { // with a mouse
-    const { state } = view, { selection: s } = state, busy = hold || !view.hasFocus() || document.querySelector('.pop, .menu, dialog[open]');
+    const { state } = view, { selection: s } = state, busy = hold || !view.hasFocus() || document.querySelector('.pop, .menu, .dragging, dialog[open]');
     const pic = s instanceof P.NodeSelection && s.node.type === N.image, cells = P.isInTable(state), text = !s.empty && !(s instanceof P.NodeSelection) && !s.$from.parent.type.spec.code && state.doc.textBetween(s.from, s.to).trim();
     if (busy || !(pic || cells || text)) { el?.remove(); el = null; return; }
     el ??= h('div.bubble', { role: 'toolbar' });
-    fill(el, view, pic ? PICBAR(view) : text ? [...MARKBAR, link, null, ...(cells ? TABLEBAR(view) : BLOCKBAR)] : TABLEBAR(view), pic ? `${s.from}` : '');
+    fill(el, view, pic ? PICBAR(view) : text ? [...MARKBAR, link, null, ...(cells ? TABLEBAR(env) : BLOCKBAR)] : TABLEBAR(env), pic ? `${s.from}` : '');
     if (!el.isConnected) document.body.append(el);
     if (cells && !text) { const r = view.domAtPos(P.selectedRect(state).tableStart).node; const box = (r.nodeType === 1 ? r : r.parentNode).closest('table').getBoundingClientRect(); el.style.left = `${Math.max(8, Math.min(innerWidth - el.offsetWidth - 8, box.right - el.offsetWidth))}px`; el.style.top = `${Math.max(70, box.top - el.offsetHeight - 6)}px`; } else put(el, view, s.from, true);
   }
@@ -420,7 +428,7 @@ function bars(env) {
     if (!view.hasFocus() && !dock?.contains(document.activeElement)) { dock?.remove(); dock = null; return; }
     if (!dock) { dock = h('div.dock', { role: 'toolbar' }); document.body.append(dock); }
     const at = dock.scrollLeft, pic = s instanceof P.NodeSelection && s.node.type === N.image;
-    fill(dock, view, [{ pic: 'check', name: 'Done', done: true, run: () => { view.dom.blur(); return true; } }, ...(pic ? PICBAR(view) : [{ pic: 'plus', name: 'Add something', run: (st, go, v, b) => { menu(b, ENTRIES(env).filter(([, , , , f]) => f).slice(3).map(([p, name, , , f]) => [p, name, () => { v.focus(); return f(v); }])); return true; } }, ...(P.isInTable(state) ? TABLEBAR(view) : []), ...MARKBAR.slice(0, 2), ...BLOCKBAR.slice(0, 4), { pic: 'outward', name: 'Further out', run: P.liftListItem(N.item) }, { pic: 'inward', name: 'Further in', run: P.sinkListItem(N.item) }, link, ...MARKBAR.slice(2), BLOCKBAR[4], { pic: 'undo', name: 'Undo', run: P.undo }, { pic: 'redo', name: 'Redo', run: P.redo }])], pic ? `${s.from}` : '');
+    fill(dock, view, [{ pic: 'check', name: 'Done', done: true, run: () => { view.dom.blur(); return true; } }, ...(pic ? PICBAR(view) : [{ pic: 'plus', name: 'Add something', run: (st, go, v, b) => { menu(b, ENTRIES(env).filter(([, , , , f]) => f).slice(3).map(([p, name, , , f]) => [p, name, () => { v.focus(); return f(v); }])); return true; } }, ...(P.isInTable(state) ? TABLEBAR(env) : []), ...MARKBAR.slice(0, 2), ...BLOCKBAR.slice(0, 4), { pic: 'grip', name: 'This block', run: (st, go, v, b) => { env.block(v, b); return true; } }, { pic: 'outward', name: 'Further out', run: P.liftListItem(N.item) }, { pic: 'inward', name: 'Further in', run: P.sinkListItem(N.item) }, link, ...MARKBAR.slice(2), BLOCKBAR[4], { pic: 'undo', name: 'Undo', run: P.undo }, { pic: 'redo', name: 'Redo', run: P.redo }])], pic ? `${s.from}` : '');
     dock.scrollLeft = at;
     place();
   }
@@ -439,17 +447,22 @@ function bars(env) {
 
 export function edit(options) {
   const env = { write: true, find: null, below: null, ...options }, el = h('div.doc');
-  const plugins = env.write ? [suggest(env), rules, keys(env), P.keymap(P.baseKeymap), P.history(), P.gapCursor(), P.dropCursor({ color: 'var(--accent)', width: 2 }), P.tableEditing(), comingPlugin, painter(env), bars(env)] : [painter(env)];
+  const plugins = env.write ? [suggest(env), ...(env.tools || []), rules, keys(env), P.keymap(P.baseKeymap), P.history(), P.gapCursor(), P.dropCursor({ color: 'var(--accent)', width: 2 }), P.tableEditing(), comingPlugin, painter(env), bars(env)] : [painter(env)];
   const view = new P.EditorView(el, {
     state: P.EditorState.create({ doc: env.doc, plugins }), editable: () => env.write, nodeViews: views(env), attributes: { 'aria-label': 'Page', ...(env.write && { role: 'textbox', 'aria-multiline': 'true' }) },
     dispatchTransaction(tr) { const was = view.state; view.updateState(was.apply(tr)); if (!was.doc.eq(view.state.doc)) env.changed?.(view.state.doc); },
-    clipboardTextParser: (text, $at, plain) => ($at.parent.type.spec.code || plain ? null : new P.Slice(piece(text), ...(piece(text).childCount === 1 && piece(text).firstChild.type === N.paragraph ? [1, 1] : [0, 0]))) || undefined,
+    clipboardTextParser(text, $at, plain) {
+      if ($at.parent.type.spec.code || plain) return undefined;
+      const table = env.tabs?.(text), all = table ? P.Fragment.from(table) : piece(text), open = all.childCount === 1 && all.firstChild.type === N.paragraph ? 1 : 0;
+      return new P.Slice(all, open, open);
+    },
     clipboardTextSerializer: (slice) => (slice.content.childCount === 1 && slice.openStart && slice.content.firstChild.isTextblock ? slice.content.firstChild.textContent : toMarkdown(slice.content)),
     handlePaste(v, e) {
-      const files = [...e.clipboardData?.files || []], text = e.clipboardData?.getData('text/plain').trim() || '';
-      if (files.length && !e.clipboardData.getData('text/html').includes('data-pm-slice')) { bring(v, env, files.map((f) => (f.name === 'image.png' ? new File([f], `Picture ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.png`, { type: f.type }) : f))); return true; }
+      // a spreadsheet gives a picture of its cells too, and a website the address of a picture: whoever gives words means the words
+      const files = [...e.clipboardData?.files || []], text = e.clipboardData?.getData('text/plain').trim() || '', html = e.clipboardData?.getData('text/html') || '', words = html.replace(/<(style|script|title)[\s\S]*?<\/\1>|<!--[\s\S]*?-->|<[^>]*>|&nbsp;/gi, '').trim();
+      if (files.length && !words && !html.includes('data-pm-slice')) { bring(v, env, files.map((f) => (f.name === 'image.png' ? new File([f], `Picture ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.png`, { type: f.type }) : f))); return true; }
       const { from, to, empty } = v.state.selection;
-      if (/^https?:\/\/\S+$/.test(text) && !v.state.selection.$from.parent.type.spec.code) { const mark = M.link.create({ href: text }); v.dispatch(empty ? v.state.tr.replaceSelectionWith(schema.text(text, [mark]), false) : v.state.tr.addMark(from, to, mark)); return true; }
+      if (/^https?:\/\/\S+$/.test(text) && !v.state.selection.$from.parent.type.spec.code) { const own = env.own?.(text), mark = M.link.create({ href: own?.href || text }); v.dispatch(empty ? v.state.tr.replaceSelectionWith(schema.text(own?.title || text, [mark]), false) : v.state.tr.addMark(from, to, mark)); return true; }
       return false;
     },
     handleDrop(v, e, slice, moved) {
@@ -471,22 +484,31 @@ export function edit(options) {
       drop: (v, e) => { if (e.dataTransfer?.files.length) e.stopPropagation(); return false; },
     },
   });
-  // a small sign at a link that is pointed to: change it without following it
+  // at a link that is pointed to: where it leads, a look at it, and a button to change it without following it
   let tip = null, soon = 0;
-  if (env.write && !touch) el.addEventListener('mouseover', (e) => {
+  const gone = () => { clearTimeout(soon); tip?.end?.(); tip?.remove(); tip = null; };
+  if ((env.write || env.peek) && !touch) el.addEventListener('mouseover', (e) => {
     const a = e.target.closest('a[data-href]');
     if (!a || tip?.link === a) return;
     clearTimeout(soon);
-    soon = setTimeout(() => {
-      tip?.remove();
+    soon = setTimeout(async () => {
+      gone();
       if (!a.isConnected || !a.matches(':hover')) return;
-      const r = a.getBoundingClientRect(), gone = () => { tip?.remove(); tip = null; };
-      tip = h('div.linktip', h('span', brief(a.dataset.href, 44)), h('button', { type: 'button', 'aria-label': 'Change the link', onclick: () => { const at = view.posAtDOM(a, 0); gone(); linkAt(view, env, at + 1); } }, icon('edit')));
+      const { href } = a.dataset, mine = h('div.linktip', h('div.linktip-bar', h('span', brief(href.replace(/^mailto:/, ''), 44)), env.write && h('button', { type: 'button', 'aria-label': 'Copy the link', title: 'Copy the link', onclick: act(() => copyText(env.whole?.(href) || href)) }, icon('copy')), env.write && h('button', { type: 'button', 'aria-label': 'Change the link', title: 'Change the link', onclick: () => { const at = view.posAtDOM(a, 0); gone(); linkAt(view, env, at + 1); } }, icon('edit'))));
+      const place = () => { const r = a.getClientRects()[0] || a.getBoundingClientRect(), t = mine.offsetHeight; mine.style.left = `${Math.max(8, Math.min(r.left, innerWidth - mine.offsetWidth - 8))}px`; mine.style.top = `${r.bottom + 2 + t > innerHeight - 8 && r.top - t - 2 > 60 ? r.top - t - 2 : r.bottom + 2}px`; };
+      tip = mine;
       tip.link = a;
       document.body.append(tip);
-      tip.style.left = `${Math.min(r.left, innerWidth - tip.offsetWidth - 8)}px`; tip.style.top = `${r.bottom + 2}px`;
-      const leave = () => setTimeout(() => { if (tip && !tip.matches(':hover') && !a.matches(':hover')) gone(); }, 200);
-      a.addEventListener('mouseleave', leave, { once: true }); tip.addEventListener('mouseleave', leave);
+      place();
+      const leave = () => setTimeout(() => { if (tip === mine && !tip.matches(':hover') && !a.matches(':hover')) gone(); }, 220);
+      a.addEventListener('mouseleave', leave); tip.addEventListener('mouseleave', leave);
+      const there = await env.peek?.(href);
+      if (!there) return;
+      if (tip !== mine) { there.end?.(); return; }
+      tip.end = there.end;
+      tip.classList.add('look');
+      tip.append(there.el);
+      place();
     }, 350);
   });
   return { el, view, doc: () => view.state.doc, focus(end, below) {
@@ -495,16 +517,17 @@ export function edit(options) {
     const tr = view.state.tr, { lastChild } = tr.doc;
     if (below && !(lastChild.type === N.paragraph && !lastChild.content.size)) tr.insert(tr.doc.content.size, N.paragraph.create());
     view.dispatch(tr.setSelection(P.Selection.atEnd(tr.doc)).scrollIntoView());
-  }, replace: (doc) => view.updateState(P.EditorState.create({ doc, plugins })), destroy: () => { tip?.remove(); document.querySelectorAll('.pop, .bubble, .dock').forEach((x) => x.remove()); view.destroy(); } };
+  }, swap: (doc) => view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content)), at(pos) { const { state } = view; view.dispatch(state.tr.setSelection(P.Selection.near(state.doc.resolve(Math.min(pos + 1, state.doc.content.size))))); view.focus(); const el1 = view.nodeDOM(pos), r = el1 instanceof Element && el1.getBoundingClientRect(); if (r && (r.top < 80 || r.top > innerHeight * 0.75)) scrollBy(0, r.top - innerHeight / 3); },
+  replace: (doc) => view.updateState(P.EditorState.create({ doc, plugins })), show(pos) { if (pos === undefined) return; env.reveal?.(view, pos); view.nodeDOM(pos)?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }); }, look: () => view.dispatch(view.state.tr.setMeta('look', true)), destroy: () => { gone(); if (env.write) document.querySelectorAll('.pop, .bubble, .dock').forEach((x) => x.remove()); view.destroy(); } };
 }
-const slug = (s) => { try { s = decodeURIComponent(s); } catch { /* as it is */ } return s.toLowerCase().replace(/^h-/, '').replace(/[^\p{L}\p{N}]+/gu, ''); };
-/** Goes to the heading a link like #the-plan means. */
-export function jump(name) { const el = [...document.querySelectorAll('.doc :is(h1, h2, h3, h4, h5, h6)')].find((x) => slug(encodeURIComponent(x.textContent)) === slug(name)); if (el) scrollTo({ top: el.getBoundingClientRect().top + scrollY - 90, behavior: 'smooth' }); }
+const loose = (s) => { try { s = decodeURIComponent(s); } catch { /* as it is */ } return s.toLowerCase().replace(/^h-/, '').replace(/[^\p{L}\p{N}]+/gu, ''); };
+/** The heading a link like #the-plan means, out of a list of things with a text. Other programs write such names in their own way, so it doesn't have to be letter for letter. */
+export function meant(list, name, text = (x) => x.text) { const slug = slugger(), all = list.map((x) => [x, slug(text(x))]); let n = name; try { n = decodeURIComponent(name); } catch { /* as it is */ } return (all.find(([, s]) => s === n.toLowerCase()) || all.find(([x]) => loose(encodeURIComponent(text(x))) === loose(name)))?.[0]; }
+/** Goes to it. */
+export function jump(name) { const el = meant([...document.querySelectorAll('.doc :is(h1, h2, h3, h4, h5, h6)')], name, (x) => x.textContent); if (el) scrollTo({ top: el.getBoundingClientRect().top + scrollY - 90, behavior: 'smooth' }); return !!el; }
 /** Fills the list "On this page". A page with one or two headings needs none. */
 export function contents(el, editor, doc = editor.doc()) {
   const list = headings(doc), low = Math.min(...list.map((x) => x.level));
-  el.replaceChildren(...(list.length > 2 ? [h('b', 'On this page'), ...list.map((x, i) => h('button', { style: { '--in': x.level - low }, onclick: () => editor.view.nodeDOM(headings(editor.doc())[i]?.pos)?.scrollIntoView({ block: 'start', behavior: 'smooth' }) }, x.text))] : []));
+  el.replaceChildren(...(list.length > 2 ? [h('b', 'On this page'), ...list.map((x, i) => h('button', { style: { '--in': x.level - low }, onclick: () => editor.show(headings(editor.doc())[i]?.pos) }, x.text))] : []));
   return list.length > 2;
 }
-/** The headings of a page: [{ level, text, pos }] */
-export const headings = (doc) => { const out = []; doc.forEach((n, pos) => { if (n.type === N.heading && n.textContent.trim()) out.push({ level: n.attrs.level, text: n.textContent, pos }); }); return out; };

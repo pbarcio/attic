@@ -6,6 +6,15 @@ import { Schema, MarkdownIt, tableNodes } from '/vendor/prose.js';
 
 const text = (tag, cls) => ({ toDOM: () => [tag, cls ? { class: cls } : {}, 0] });
 const align = { align: { default: null, getFromDOM: (d) => d.style.textAlign || null, setDOMAttr: (v, a) => { if (v) a['data-align'] = v; } } };
+/** What is in a cell elsewhere can be several paragraphs; here it is one, with line breaks. (The element is a copy, nobody sees it.) */
+function flat(cell) {
+  const BLOCK = 'p, div, li, h1, h2, h3, h4, h5, h6, ul, ol', make = (t) => cell.ownerDocument.createElement(t);
+  for (const el of [...cell.querySelectorAll(BLOCK)].reverse()) { if (el.parentNode) { if (el.nextSibling && el.textContent.trim()) el.after(make('br')); el.replaceWith(...el.childNodes); } }
+  while (cell.lastChild && (cell.lastChild.nodeName === 'BR' || (cell.lastChild.nodeType === 3 && !cell.lastChild.data.trim()))) cell.lastChild.remove();
+  return cell;
+}
+const tableSpecs = tableNodes({ tableGroup: 'block', cellContent: 'paragraph', cellAttributes: align });
+for (const k of ['table_cell', 'table_header']) for (const r of tableSpecs[k].parseDOM) r.contentElement = flat;
 const MARKS = { strong: ['**', 'strong', 'b'], em: ['*', 'em', 'i'], strike: ['~~', 's', 'del'], mark: ['==', 'mark', ''], u: ['', 'u', ''], sub: ['', 'sub', ''], sup: ['', 'sup', ''], kbd: ['', 'kbd', ''] };
 const KINDS = { note: 'note', info: 'note', important: 'note', abstract: 'note', summary: 'note', tip: 'tip', hint: 'tip', idea: 'tip', success: 'success', check: 'success', done: 'success', warning: 'warning', caution: 'warning', attention: 'warning', danger: 'warning', error: 'warning' };
 export const KIND = (k) => KINDS[k.toLowerCase()] || 'note';
@@ -25,13 +34,13 @@ export const schema = new Schema({
     bullets: { attrs: { tight: { default: true } }, content: 'item+', group: 'block', parseDOM: [{ tag: 'ul' }], ...text('ul') },
     numbers: { attrs: { start: { default: 1 }, tight: { default: true } }, content: 'item+', group: 'block', parseDOM: [{ tag: 'ol', getAttrs: (d) => ({ start: d.start || 1 }) }], toDOM: (n) => ['ol', n.attrs.start === 1 ? {} : { start: n.attrs.start }, 0] },
     item: { attrs: { done: { default: null } }, content: 'block+', defining: true, parseDOM: [{ tag: 'li', getAttrs: (d) => { const b = d.querySelector(':scope > input[type=checkbox], :scope > p > input[type=checkbox], :scope > label input[type=checkbox]'); return { done: b ? b.checked : d.dataset.done ? d.dataset.done === 'yes' : null }; } }], toDOM: (n) => ['li', n.attrs.done === null ? {} : { 'data-done': n.attrs.done ? 'yes' : 'no' }, 0] },
-    ...tableNodes({ tableGroup: 'block', cellContent: 'paragraph', cellAttributes: align }),
+    ...tableSpecs,
     text: { group: 'inline' },
     image: { inline: true, group: 'inline', draggable: true, attrs: { src: {}, alt: { default: '' }, title: { default: '' }, width: { default: null }, height: { default: null } },
       parseDOM: [{ tag: 'img', getAttrs: (d) => ({ src: d.dataset.src || d.getAttribute('src') || '', alt: d.alt || '', title: d.title || '', width: +d.dataset.width || null, height: null }) }], toDOM: (n) => ['img', { 'data-src': n.attrs.src, alt: n.attrs.alt, title: n.attrs.title || null, 'data-width': n.attrs.width }] },
     formula: { inline: true, group: 'inline', atom: true, attrs: { tex: { default: '' } }, parseDOM: [{ tag: 'span[data-tex]', getAttrs: (d) => ({ tex: d.dataset.tex }) }], toDOM: (n) => ['span', { 'data-tex': n.attrs.tex }] },
     html: { inline: true, group: 'inline', atom: true, attrs: { src: {} }, parseDOM: [{ tag: 'span[data-html]', getAttrs: (d) => ({ src: d.dataset.html }) }], toDOM: (n) => ['span', { 'data-html': n.attrs.src, class: 'raw' }, n.attrs.src] },
-    br: { inline: true, group: 'inline', selectable: false, parseDOM: [{ tag: 'br' }], toDOM: () => ['br'] },
+    br: { inline: true, group: 'inline', selectable: false, linebreakReplacement: true, parseDOM: [{ tag: 'br' }], toDOM: () => ['br'] },
   },
   marks: {
     link: { attrs: { href: {}, title: { default: '' } }, inclusive: false, parseDOM: [{ tag: 'a[href]', getAttrs: (d) => ({ href: d.dataset.href || d.getAttribute('href'), title: d.title || '' }) }], toDOM: (m) => ['a', { 'data-href': m.attrs.href, href: /^(https?:|mailto:|tel:)/i.test(m.attrs.href) ? m.attrs.href : '#', title: m.attrs.title || null, rel: 'noopener noreferrer', target: '_blank' }, 0] },
@@ -239,7 +248,7 @@ export function read(source) {
   fill(lines.length);
   const from = new WeakMap();
   parts.forEach((p, i) => from.set(p.node, { i, src: cut(p.a, p.b), after: i + 1 < parts.length ? `\n${cut(p.b, parts[i + 1].a)}${parts[i + 1].a > p.b ? '\n' : ''}` : (p.b < lines.length ? `\n${cut(p.b)}` : '') }));
-  return { doc: N.doc.create(null, parts.length ? parts.map((p) => p.node) : [N.paragraph.create()]), head, from, crlf, before: parts.length ? cut(0, parts[0].a) + (parts[0].a ? '\n' : '') : '', count: parts.length };
+  return { doc: N.doc.create(null, parts.length ? parts.map((p) => p.node) : [N.paragraph.create()]), head, from, crlf, lines: parts.map((p) => p.a + (head.match(/\n/g) || []).length), before: parts.length ? cut(0, parts[0].a) + (parts[0].a ? '\n' : '') : '', count: parts.length };
 }
 
 // ---- writing
@@ -370,20 +379,25 @@ function careful(n, before) {
   return best;
 }
 
-/** The page as text again. page: what read() gave, with the head it should have. */
-export function write(doc, page) {
+/** The page as text again. page: what read() gave, with the head it should have. rows: gets the line each block begins in. */
+export function write(doc, page, rows = []) {
   const { from } = page, list = [];
   doc.forEach((n) => list.push(n));
   while (list.length && list.at(-1).type === N.paragraph && !list.at(-1).childCount && !from.has(list.at(-1))) list.pop(); // empty lines at the end are nothing
-  let out = '', last = null;
+  const lines = (s) => s.split('\n').length - 1;
+  let out = '', last = null, seen = 0, row = 0;
   list.forEach((n, i) => {
     const was = from.get(n), before = i && list[i - 1].type === n.type && (n.type === N.bullets || n.type === N.numbers) ? careful(list[i - 1]) : '', s = was ? was.src : careful(n, before);
     if (i) out += last && was && was.i === last.i + 1 ? last.after : '\n\n'; else if (was?.i === 0) out += page.before;
+    row += lines(out.slice(seen)); seen = out.length;
+    rows.push(row);
     out += s;
     last = was;
   });
   out += last && last.i === page.count - 1 ? last.after : out && '\n';
-  out = page.head + (page.head && !page.head.endsWith('\n') && out ? '\n' : '') + out;
+  const head = page.head + (page.head && !page.head.endsWith('\n') && out ? '\n' : ''), above = lines(head);
+  rows.forEach((x, i) => { rows[i] = x + above; });
+  out = head + out;
   return page.crlf ? out.replace(/\n/g, '\r\n') : out;
 }
 
@@ -401,3 +415,11 @@ export function headSet(head, key, value) {
   if (!value) return empty ? '' : rest;
   return empty ? `---\n${key}: ${value}\n---\n\n` : rest.replace(/^---[ \t]*\n/, `$&${key}: ${value}\n`);
 }
+
+/** The headings of a page: [{ level, text, pos, slug }]. The slug is what a link to one is called, as GitHub and others have it: "The plan!" is #the-plan, a second one #the-plan-1. */
+export function headings(doc) {
+  const out = [], name = slugger();
+  doc.forEach((n, pos) => { if (n.type === N.heading && n.textContent.trim()) out.push({ level: n.attrs.level, text: n.textContent, pos, slug: name(n.textContent) }); });
+  return out;
+}
+export const slugger = () => { const seen = new Map(); return (text) => { const s = text.trim().toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, '').replace(/\s/g, '-'), n = seen.get(s) ?? -1; seen.set(s, n + 1); return n < 0 ? s : `${s}-${n + 1}`; }; };

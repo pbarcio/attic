@@ -76,3 +76,18 @@ SwiftUI, iOS 17 and later. `xcodegen generate` makes the Xcode project. Who buil
 
 ## The list for the next build of the app
 - [x] Trash: "Empty the trash", and "Delete for good" for one thing. Who does it shows it with Face ID or the code: a key in the Secure Enclave signs a question of the server (`appProve` in `phone.go`, `Presence.swift`). A phone that was signed in before goes through the website once. Not tried on a real device yet; the simulator can't tie a key to Face ID
+
+## The editor as a professional tool (asked for on 2026-12-25: "I want them all")
+Rule for all of it: a page stays plain Markdown that other programs can read. No text colors, no columns, no databases.
+- [x] 1 Find and replace in a page
+- [x] 2 A handle beside each block: drag it, turn it into something else, duplicate, delete, copy a link to it
+- [x] 3 A real Markdown mode: colors, line numbers, the page beside it
+- [x] 4 Tables: drag rows and columns, sort, paste from Excel and Google Sheets
+- [x] 5 Links to a heading, a look at a page when the mouse is over its link, a list of links that lead nowhere
+- [ ] 6 Sections that fold, footnotes, a table of contents in the page
+- [ ] 7 Pictures: caption, left/center/right, dragged to a size
+- [ ] 8 Export: PDF with page numbers and clean breaks, Word
+- [ ] 9 Templates that fill in the date, the title and what they ask for
+- [ ] 10 Word count, and only the text on the screen
+- [ ] 11 Comments on a passage
+- [ ] 12 Tags and properties, to filter and search by

@@ -308,7 +308,7 @@ func TestReference(t *testing.T) {
 	first(ask("listTrash", nil, nil), "items")
 	ask("restoreTrash", nil, m{"ids": ids})
 
-	ask("newPage", nil, m{"space": "mine", "dir": "Documents", "title": "House", "text": "See [the garden](House/Garden.md)."})
+	ask("newPage", nil, m{"space": "mine", "dir": "Documents", "title": "House", "text": "See [the garden](House/Garden.md) and [the cellar](House/Cellar.md)."})
 	ask("newPage", nil, m{"space": "mine", "dir": "Documents/House", "title": "Garden", "text": "Tomatoes."})
 	h.a.readPages()
 	p := ask("readPage", in("Documents/House/Garden.md"), nil)
@@ -317,6 +317,7 @@ func TestReference(t *testing.T) {
 	key.refused(409, "changed", "PUT", "/api/page", m{"space": "mine", "path": "Documents/House/Garden.md", "text": "x", "base": p.m["rev"]})
 	first(ask("searchPages", m{"q": "beans"}, nil), "items")
 	first(ask("listPages", nil, nil), "items")
+	first(ask("brokenLinks", nil, nil), "items")
 	ask("orderPages", nil, m{"space": "mine", "dir": "Documents/House", "names": []string{"Garden"}})
 	ask("movePage", nil, m{"space": "mine", "path": "Documents/House/Garden.md", "title": "Vegetables"})
 	ask("trashPage", nil, in("Documents/House/Vegetables.md"))

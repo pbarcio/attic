@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 const web = join(import.meta.dirname, '../../web'), dir = mkdtempSync(join(tmpdir(), 'md-'));
 writeFileSync(join(dir, 'prose.mjs'), gunzipSync(readFileSync(join(web, 'vendor/prose.js.gz'))));
 writeFileSync(join(dir, 'markdown.mjs'), readFileSync(join(web, 'markdown.js'), 'utf8').replace('/vendor/prose.js', './prose.mjs'));
-const { read, write, alike } = await import(join(dir, 'markdown.mjs'));
+const { read, write, alike, headings } = await import(join(dir, 'markdown.mjs'));
 
 let bad = 0, blocks = 0, pages = 0;
 const fail = (what, a, b) => { if (bad++ < 12) console.log(`\nBAD ${what}\n--- was\n${a.slice(0, 700)}\n--- is\n${b.slice(0, 700)}`); };
@@ -22,10 +22,6 @@ export function check(name, src) {
     if (!alike(back, one) && !(n.type.name === 'paragraph' && !n.childCount)) fail(`${name}: ${n.type.name}`, `${p.from.get(n)?.src}\n${JSON.stringify(n.toJSON()).slice(0, 1200)}`, `${s}\n${JSON.stringify(back.toJSON()).slice(0, 1200)}`);
   });
 }
-
-/** What has to be found in a text: a reader that skips something writes it back as it was, so the checks above wouldn't notice. */
-const finds = [['![](a.png)', 'image', 1], ['![](a.png "=300x200")![b](b.png)', 'image', 2], ['- ![](a.png)', 'image', 1], ['a\\\n![](a.png)', 'image', 1], ['$x$', 'formula', 1], ['| ![](a.png) |\n| --- |\n| ![](b.png) |', 'image', 2], ['one\\\n1. two', 'numbers', 1], ['one\\\n1\\. two', 'numbers', 0]];
-for (const [src, name, n] of finds) { let c = 0; read(src).doc.descendants((x) => { if (x.type.name === name) c++; }); if (c !== n) fail(`${name} in ${JSON.stringify(src)}`, String(n), String(c)); }
 
 const cases = {
   marks: 'a **b *c* d** _e_ ~~f~~ ==g== `h` <u>i</u> x<sub>2</sub> **`code`** ***both*** snake_case_name 2 * 3 * 4 \\*not\\*',
@@ -45,11 +41,21 @@ const cases = {
   windows: 'a\r\nb\r\n\r\n- x\r\n- y\r\n', bom: '\ufeff# Title\n', nothing: '', onlyhead: '---\na: b\n---', spaces: '** no ** a**b**c **"x"**y *a*b* <notatag> &amp; &copy; \\& AT&T a&b;',
   names: 'Use \\<name\\> and <your-name> here, [x] or [^1], a\\_b, __init__ and **a**b**c**, x = "a|b", ~5 or ~~~, ===, == a ==',
 };
+/** What has to be found in a text: a reader that skips something writes it back as it was, so the checks above wouldn't notice. */
+const finds = [['![](a.png)', 'image', 1], ['![](a.png "=300x200")![b](b.png)', 'image', 2], ['- ![](a.png)', 'image', 1], ['a\\\n![](a.png)', 'image', 1], ['$x$', 'formula', 1], ['| ![](a.png) |\n| --- |\n| ![](b.png) |', 'image', 2], ['one\\\n1. two', 'numbers', 1], ['one\\\n1\\. two', 'numbers', 0]];
+for (const [src, name, n] of finds) { let c = 0; read(src).doc.descendants((x) => { if (x.type.name === name) c++; }); if (c !== n) fail(`${name} in ${JSON.stringify(src)}`, String(n), String(c)); }
+
 for (const [k, v] of Object.entries(cases)) check(k, v);
 console.log(`${pages} cases, ${blocks} blocks, ${bad} bad`);
 const { doc, ...page } = read('# A\n\nLine one\nline two   \n\n* odd\n* list\n\n\n\n[x]: y\n'), kids = [];
 doc.forEach((n) => kids.push(n));
 const changed = doc.copy(doc.content.replaceChild(0, kids[0].copy(kids[0].content.append(kids[1].content))));
 if (write(changed, page) !== '# ALine one line two\n\nLine one\nline two   \n\n* odd\n* list\n\n\n\n[x]: y\n') fail('one block changed', '', write(changed, page));
+{ // the line each block begins in, and what headings are called
+  const src = '---\nicon: x\n---\n\n# The plan!\n\nOne\ntwo\n\n- a\n- b\n\n## The plan\n\n### Größe & Maß\n', d = read(src), rows = [], names = headings(d.doc).map((x) => x.slug).join(' ');
+  write(d.doc, d, rows);
+  if (`${rows}` !== '4,6,9,12,14' || `${d.lines}` !== `${rows}`) fail('lines of the blocks', '4,6,9,12,14', `${rows} / ${d.lines}`);
+  if (names !== 'the-plan the-plan-1 größe--maß') fail('names of headings', '', names);
+}
 for (const f of process.argv.slice(2)) { const b = bad; for (const l of readFileSync(f, 'utf8').split('\n').filter(Boolean)) { const d = JSON.parse(l); check(d.title, d.text || ''); } console.log(f, `${pages} pages, ${blocks} blocks, ${bad - b} bad`); }
 process.exit(bad ? 1 : 0);
