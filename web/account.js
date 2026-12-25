@@ -13,8 +13,8 @@ export async function account() {
   const drop = (text, url, done = show) => act(async () => { if (await sure(text, 'You can’t use it to sign in any more.', 'Remove', { danger: true })) { await del(url); await done(); } });
   const theme = remember('theme') || 'light';
   const paint = (t) => { remember('theme', t); const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches); document.documentElement.dataset.theme = dark ? 'dark' : 'light'; document.getElementById('themeColor').content = dark ? '#0f1420' : '#f5f6fa'; show(); };
-  return h('div.narrow', h('div.head', h('h1', 'Account'), h('button.btn.ghost', { onclick: act(async () => { await post('/api/signout', {}); history.replaceState(null, '', '#/'); await start(); }) }, icon('out'), 'Sign out')),
-    h('section.panel.card', h('h2', 'You'), h('form', { onsubmit: (e) => { e.preventDefault(); act(async () => { await put('/api/me', { name: name.value }); await refreshMe(); toast('Saved'); })({ currentTarget: e.submitter }); } }, h('label.field', h('span', 'Name'), name), h('div.modal-actions', h('button.btn.primary', 'Save'))),
+  return [h('div.head', h('h1', 'Account'), h('button.btn.ghost', { onclick: act(async () => { await post('/api/signout', {}); history.replaceState(null, '', '#/'); await start(); }) }, icon('out'), 'Sign out')),
+    h('div.cards', h('section.panel.card', h('h2', 'You'), h('form', { onsubmit: (e) => { e.preventDefault(); act(async () => { await put('/api/me', { name: name.value }); await refreshMe(); toast('Saved'); })({ currentTarget: e.submitter }); } }, h('label.field', h('span', 'Name'), name), h('div.modal-actions', h('button.btn.primary', 'Save'))),
       h('div.opt', h('div', h('b', 'Look')), h('div.seg', { style: { flex: 'none' } }, [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Auto']].map(([k, n]) => h('button', { class: theme === k ? 'on' : '', onclick: () => paint(k) }, icon(k), n))))),
     h('section.panel.card', h('h2', 'Signing in'), h('p', 'Keep at least two ways, so that a lost phone doesn’t lock you out.'),
       ways.passkeys.map((k) => h('div.opt', icon('key'), h('div', h('b', k.name), h('small', `Added ${when(k.created)}${k.used ? ` · used ${when(k.used)}` : ''}`)), h('button.icon-btn', { 'aria-label': 'Remove', onclick: drop('Remove this passkey?', `/api/passkeys/${k.id}`) }, icon('trash')))),
@@ -26,7 +26,7 @@ export async function account() {
     h('section.panel.card', h('h2', 'Devices'), h('p', 'Where you are signed in. After 30 days without use a device is signed out by itself.'),
       devices.map((d) => h('div.opt', icon(/iPhone|iPad|Android/.test(d.name) ? 'phone' : 'server'), h('div', h('b', d.name), h('small', { title: exact(d.created) }, `${d.this ? 'This device' : when(d.seen)} · ${d.ip}`)), !d.this && h('button.btn.ghost.small', { onclick: act(async () => { await del(`/api/devices/${d.id}`); await show(); }) }, 'Sign out'))),
       devices.length > 1 && h('div.modal-actions', h('button.btn.ghost', { onclick: act(async () => { await del('/api/devices'); await show(); toast('All other devices are signed out'); }) }, 'Sign out all others'))),
-    phoneCard(), keys, h('p.d', `Attic ${status.version}`));
+    phoneCard(), keys), h('p.d', `Attic ${status.version}`)];
 }
 
 const GB = 1e9;
@@ -54,8 +54,8 @@ async function change(p) {
 }
 export async function people() {
   const all = await get('/api/people');
-  return h('div.narrow', h('div.head', h('div', h('h1', 'People'), h('p', `${size(all.free)} free of ${size(all.total)} · ${size(all.shared)} in Shared`)), h('button.btn.primary', { onclick: act(invite) }, icon('plus'), 'Invite')),
-    h('section.panel.card', all.people.map((p) => h('div.opt', h('span.ava', [...p.name][0].toUpperCase()), h('div', h('b', p.name, p.you && ' (you)'), h('small', `${size(p.used)}${p.quota ? ` of ${size(p.quota)}` : ''} · folder “${p.folder}” · ${p.seen ? `here ${when(p.seen).toLowerCase()}` : 'not signed in'}`)), p.disabled ? h('span.badge.warn', 'Off') : p.role === 'owner' && h('span.badge', 'Owner'),
+  return [h('div.head', h('div', h('h1', 'People'), h('p', `${size(all.free)} free of ${size(all.total)} · ${size(all.shared)} in Shared`)), h('button.btn.primary', { onclick: act(invite) }, icon('plus'), 'Invite')),
+    h('section.panel.card.pairs', all.people.map((p) => h('div.opt', h('span.ava', [...p.name][0].toUpperCase()), h('div', h('b', p.name, p.you && ' (you)'), h('small', `${size(p.used)}${p.quota ? ` of ${size(p.quota)}` : ''} · folder “${p.folder}” · ${p.seen ? `here ${when(p.seen).toLowerCase()}` : 'not signed in'}`)), p.disabled ? h('span.badge.warn', 'Off') : p.role === 'owner' && h('span.badge', 'Owner'),
       h('button.icon-btn', { 'aria-label': `What to do with ${p.name}`, onclick: (e) => menu(e.currentTarget, [['edit', 'Change', () => change(p)], !p.you && ['trash', 'Remove', async () => { if (await sure(`Remove ${p.name}?`, `${p.name} can’t come in any more. The folder “${p.folder}” stays on the disk; only you, on the server itself, can delete it.`, 'Remove', { danger: true })) { await del(`/api/people/${p.id}`); await show(); } }, true]]) }, icon('more'))))),
-    all.invites.length > 0 && h('section.panel.card', h('h2', 'Invitations'), all.invites.map((i) => h('div.opt', icon('link'), h('div', h('b', i.name), h('small', `Works until ${exact(i.expires)}`)), h('button.btn.ghost.small', { onclick: act(async () => { await del(`/api/invites/${i.id}`); await show(); }) }, 'Withdraw')))));
+    all.invites.length > 0 && h('section.panel.card.pairs', h('h2', 'Invitations'), all.invites.map((i) => h('div.opt', icon('link'), h('div', h('b', i.name), h('small', `Works until ${exact(i.expires)}`)), h('button.btn.ghost.small', { onclick: act(async () => { await del(`/api/invites/${i.id}`); await show(); }) }, 'Withdraw'))))].filter(Boolean);
 }

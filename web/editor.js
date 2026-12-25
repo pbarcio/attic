@@ -500,5 +500,11 @@ export function edit(options) {
 const slug = (s) => { try { s = decodeURIComponent(s); } catch { /* as it is */ } return s.toLowerCase().replace(/^h-/, '').replace(/[^\p{L}\p{N}]+/gu, ''); };
 /** Goes to the heading a link like #the-plan means. */
 export function jump(name) { const el = [...document.querySelectorAll('.doc :is(h1, h2, h3, h4, h5, h6)')].find((x) => slug(encodeURIComponent(x.textContent)) === slug(name)); if (el) scrollTo({ top: el.getBoundingClientRect().top + scrollY - 90, behavior: 'smooth' }); }
+/** Fills the list "On this page". A page with one or two headings needs none. */
+export function contents(el, editor, doc = editor.doc()) {
+  const list = headings(doc), low = Math.min(...list.map((x) => x.level));
+  el.replaceChildren(...(list.length > 2 ? [h('b', 'On this page'), ...list.map((x, i) => h('button', { style: { '--in': x.level - low }, onclick: () => editor.view.nodeDOM(headings(editor.doc())[i]?.pos)?.scrollIntoView({ block: 'start', behavior: 'smooth' }) }, x.text))] : []));
+  return list.length > 2;
+}
 /** The headings of a page: [{ level, text, pos }] */
 export const headings = (doc) => { const out = []; doc.forEach((n, pos) => { if (n.type === N.heading && n.textContent.trim()) out.push({ level: n.attrs.level, text: n.textContent, pos }); }); return out; };

@@ -22,7 +22,7 @@ export async function system() {
     line('tip', 'Your files are only as safe as your backup', 'Trash and earlier versions help against mistakes, but not against a broken disk. Copy ', code('/files'), ' and ', code('/data'), ' to another place, best to one in another house. ', h('a', { href: to('help', 'running', 'Backups') }, 'More')),
   ];
   const fact = (name, value, title) => h('div', { title }, h('b', value), h('small', name));
-  return h('div.narrow', h('div.head', h('div', h('h1', 'This server'), h('p', `Attic ${s.version}`))),
+  return [h('div.head', h('div', h('h1', 'This server'), h('p', `Attic ${s.version}`))),
     h('div.facts', fact('files', s.files.toLocaleString()), fact('in all', size(s.bytes)), fact(s.pages === 1 ? 'page' : 'pages', s.pages.toLocaleString()), fact('of memory', size(s.memory)), fact('running since', when(s.started), exact(s.started))),
-    h('section.panel.card', h('h2', checks.some((c) => c?.classList.contains('bad')) ? 'Something needs you' : 'Everything is in order'), checks.filter(Boolean).sort((a, b) => b.classList.contains('bad') - a.classList.contains('bad'))));
+    h('section.panel.card.pairs', h('h2', checks.some((c) => c?.classList.contains('bad')) ? 'Something needs you' : 'Everything is in order'), checks.filter(Boolean).sort((a, b) => b.classList.contains('bad') - a.classList.contains('bad')))];
 }

@@ -5,8 +5,14 @@ import { to, go } from './app.js';
 let shown = null;
 export const leave = () => { shown?.destroy(); shown = null; };
 
+/** All pages of the help, as the first one lists them: a heading, then [title](name.md). */
+const chapters = (text, here) => text.split('\n').flatMap((l) => {
+  const [, title, file] = /^- \[(.+?)\]\(([a-z]+)\.md\)/.exec(l) || [];
+  return file ? [h('div.leaf', { class: file === here ? 'on' : '' }, h('i'), h('a', { href: to('help', file) }, icon('page'), h('span', title)))] : l.startsWith('## For ') ? [h('div.group', h('span', l.slice(3)))] : [];
+});
+
 export async function page([name = 'start', part]) {
-  const [{ edit, jump }, { read }, res] = await Promise.all([import('./editor.js'), import('./markdown.js'), fetch(/^[a-z]+$/.test(name) ? `/help/${name}.md` : '/help/none')]);
+  const [{ edit, jump, contents }, { read }, res, first] = await Promise.all([import('./editor.js'), import('./markdown.js'), fetch(/^[a-z]+$/.test(name) ? `/help/${name}.md` : '/help/none'), fetch('/help/start.md').then((r) => r.text())]);
   if (!res.ok) throw new Trouble('gone');
   leave();
   const text = (await res.text()).replaceAll('https://attic.example.com', location.origin), title = /^# (.*)/.exec(text)[1];
@@ -16,5 +22,7 @@ export async function page([name = 'start', part]) {
   });
   if (part) setTimeout(() => jump(part));
   document.title = `${title} · Attic`;
-  return h('article.help', h('div.crumbs', name === 'start' ? h('b', 'Help') : [h('a', { href: to('help') }, 'Help'), icon('chev'), h('b', title)]), h('h1.doc-title', title), shown.el);
+  const toc = h('nav.toc', { 'aria-label': 'On this page' });
+  contents(toc, shown);
+  return h('div.docs', h('nav.leaves', { 'aria-label': 'Help' }, chapters(first, name)), h('div.docs-main', h('div.doc-cols', h('article.help', h('div.crumbs', name === 'start' ? h('b', 'Help') : [h('a', { href: to('help') }, 'Help'), icon('chev'), h('b', title)]), h('h1.doc-title', title), shown.el), toc)));
 }

@@ -189,6 +189,12 @@ export function popup(at, el) {
   el.querySelector('button')?.focus({ preventScroll: true });
 }
 
+/** Shows as many whole rows of a grid as make sense, at least about twelve things: half a row looks as if something was missing. */
+export function wholeRows(grid) {
+  const all = [...grid.children];
+  new ResizeObserver(() => { const n = getComputedStyle(grid).gridTemplateColumns.split(' ').length, show = Math.max(1, Math.floor(Math.max(12, n * 2) / n)) * n; all.forEach((x, i) => { x.hidden = i >= show; }); }).observe(grid);
+  return grid;
+}
 export const empty = (pic, title, text, ...more) => h('div.empty', h('div.empty-icon', icon(pic)), h('b', title), text && h('p', text), ...more);
 export const spinner = () => h('div.spinner', { 'aria-label': 'Loading' });
 export const copyText = async (text) => { await navigator.clipboard.writeText(text); toast('Copied'); };

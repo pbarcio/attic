@@ -1,11 +1,11 @@
 // The documents: the tree of pages, one page with its editor, saving, history.
-import { h, icon, get, post, put, size, when, exact, many, menu, popup, ask, sure, dialog, toast, act, oops, empty, spinner, brief, touch, save as download, rawUrl, thumbUrl, hasPicture, remember, where, Trouble } from './lib.js';
+import { h, icon, get, post, put, size, when, exact, many, menu, popup, ask, sure, dialog, toast, act, oops, empty, spinner, brief, touch, save as download, rawUrl, thumbUrl, hasPicture, remember, wholeRows, where, Trouble } from './lib.js';
 import { me, to, go, show } from './app.js';
 import { SPACES, open as openFile } from './files.js';
 import { shareDialog } from './shares.js';
 import { upload } from './upload.js';
 import { read, write, headValue, headSet } from './markdown.js';
-import { edit, headings, jump } from './editor.js';
+import { edit, contents, jump } from './editor.js';
 import { resolve, address } from './links.js';
 import { difference } from './diff.js';
 
@@ -190,13 +190,13 @@ export async function overview([space, ...rest]) {
   const key = rest.join('/');
   here = key ? `${space}/${key}` : '';
   await load();
-  const n = nodes.get(here), all = [...nodes.values()].filter((x) => x.page), parts = (n ? n.kids : all.sort((a, b) => b.time - a.time).slice(0, 12));
+  const n = nodes.get(here), all = [...nodes.values()].filter((x) => x.page), parts = (n ? n.kids : all.sort((a, b) => b.time - a.time).slice(0, 30));
   if (key && !n) return framed(empty('page', 'It isn’t there any more', '', h('a.btn.ghost', { href: to('docs') }, 'All documents')));
   if (!all.length && !n && !roots().some((r) => r.kids.length)) {
     return h('div.hero', h('div.hero-top', h('div', h('div.eyebrow', 'Documents'), h('h1', 'Write it down'), h('p', 'Recipes, plans, how things are set up: pages with headings, tables, pictures and checklists. Each one is a plain text file in your own files.'),
       h('div.btns', h('button.btn.primary.pill', { onclick: act(() => create('mine', TOP)) }, icon('edit'), 'Write the first page'), h('button.btn.ghost.pill', { onclick: act(async () => (await import('./import.js')).dialog()) }, icon('inbox'), 'Import')))));
   }
-  const cards = parts.length ? h('div.sheets', parts.map((x) => h('a.sheet', { href: link(x) }, h('span.sheet-pic', picture(x)), h('b', x.title), h('small', x.page ? [!n && placeOf(x), when(x.time)].filter(Boolean).join(' · ') : many(count(x), 'page'))))) : empty('page', 'Nothing in it yet', '', h('button.btn.primary.pill', { onclick: act(() => create(space, key)) }, icon('edit'), 'Write a page'));
+  const sheets = (el) => (n ? el : wholeRows(el)), cards = parts.length ? sheets(h('div.sheets', parts.map((x) => h('a.sheet', { href: link(x) }, h('span.sheet-pic', picture(x)), h('b', x.title), h('small', x.page ? [!n && placeOf(x), when(x.time)].filter(Boolean).join(' · ') : many(count(x), 'page')))))) : empty('page', 'Nothing in it yet', '', h('button.btn.primary.pill', { onclick: act(() => create(space, key)) }, icon('edit'), 'Write a page'));
   return framed(h('div.head', h('div', h('h1', n ? n.title : 'Documents'), h('p', n ? many(count(n), 'page') : `${many(all.length, 'page')}. The latest ones:`)), h('div.btns', n && h('button.icon-btn', { 'aria-label': 'What to do with this collection', onclick: (e) => nodeMenu(e.currentTarget, n) }, icon('more')), h('button.btn.primary', { onclick: (e) => (n ? act(() => create(space, key))(e) : newMenu(e.currentTarget)) }, icon('plus'), 'New page'))), cards);
 }
 const placeOf = (n) => [n.space === 'shared' && 'Shared', ...up(n.key).split('/').slice(1)].filter(Boolean).join(' › ');
@@ -315,11 +315,9 @@ export async function page([space, ...rest]) {
   const p = { space, path, rev: mine ? old.base : d.rev, saved: d.text, time: d.time, page: read(mine ?? d.text), badge: h('span.badge.ok'), note: h('div'), dirty: false };
   if (old && !mine) forget(p);
   now = p;
-  const toc = h('nav.toc', { 'aria-label': 'On this page' }), outline = (doc) => { const list = headings(doc), low = Math.min(...list.map((x) => x.level));
-    toc.replaceChildren(...(list.length > 2 ? [h('b', 'On this page'), ...list.map((x, i) => h('button', { style: { '--in': x.level - low }, onclick: () => { const el = p.editor.view.nodeDOM(headings(p.editor.doc())[i]?.pos); el?.scrollIntoView({ block: 'start', behavior: 'smooth' }); } }, x.text))] : [])); contents.hidden = list.length < 3;
-  };
+  const toc = h('nav.toc', { 'aria-label': 'On this page' }), outline = (doc) => { listBtn.hidden = !contents(toc, p.editor, doc); };
   // the same list as a small window, where there is no room for it beside the page
-  const contents = h('button.icon-btn.contents-btn.only-wide', { 'aria-label': 'On this page', title: 'On this page', hidden: true, onclick: () => listed(contents) }, icon('list'));
+  const listBtn = h('button.icon-btn.contents-btn.only-wide', { 'aria-label': 'On this page', title: 'On this page', hidden: true, onclick: () => listed(listBtn) }, icon('list'));
   const listed = (at) => { const el = h('div.menu.contents', { popover: 'auto' }, [...toc.querySelectorAll('button')].map((b) => h('button', { style: { '--in': b.style.getPropertyValue('--in') }, onclick: () => { el.hidePopover(); b.click(); } }, b.textContent))); popup(at, el); };
   let soon = 0;
   p.editor = edit({
@@ -361,7 +359,7 @@ export async function page([space, ...rest]) {
   const crumbs = h('div.crumbs', trail()), side = h('aside.past', { hidden: true });
   const article = h('article', { class: remember('wide') ? 'wide' : '' }, h('div.doc-head', pic, name), p.editor.el, h('div.doc-rest', { onclick: () => p.editor.focus(true, true) }), d.from.length > 0 && h('div.from', h('b', 'Linked from'), d.from.map((x) => h('a', { href: to('page', x.space, x.path) }, icon('page'), last(stem(x.path))))));
   const more = ({ currentTarget: at }) => menu(at, [
-    ...(toc.firstChild && !toc.offsetWidth && !contents.offsetWidth ? [['list', 'On this page', () => listed(at)]] : []),
+    ...(toc.firstChild && !toc.offsetWidth && !listBtn.offsetWidth ? [['list', 'On this page', () => listed(at)]] : []),
     ['star', d.star ? 'No longer a favorite' : 'Favorite', async () => { await post('/api/favorites', { space, path: p.path, on: !d.star }); d.star = !d.star; }], ['history', 'History', () => past(p, side)], null,
     ['plus', 'New page below', () => create(space, stem(p.path))], ['move', 'Move', () => moveTo(node())], ['copy', 'Duplicate', () => duplicate(node())], null,
     ['print', 'Print, or save as PDF', async () => { await flush(); print(); }], ['down', 'Download', async () => { await flush(); take(node()); }], ['code', 'Edit as Markdown', () => source(p)], article.offsetWidth > 960 && ['wide', article.classList.contains('wide') ? 'Text as wide as is easy to read' : 'Text over the full width', () => { remember('wide', article.classList.toggle('wide') ? '1' : ''); grow(); }], ['folder', 'Show in Files', () => go('files', space, up(p.path))], null,
@@ -371,7 +369,7 @@ export async function page([space, ...rest]) {
   if (mine) { p.dirty = true; status(p, 'waiting'); store(p).catch(oops); }
   outline(p.page.doc);
   setTimeout(() => { grow(); if (fresh === path) { fresh = ''; if (/^Untitled( \(\d+\))?$/.test(title)) { name.focus(); name.select(); } else p.editor.focus(true); } });
-  return framed(h('div.doc-bar', crumbs, h('div.btns', p.badge, contents, h('button.btn.ghost.small.only-wide', { onclick: act(() => past(p, side)) }, icon('history'), 'History'), h('button.btn.primary.small', { onclick: act(async () => { await flush(); await share(node()); }) }, icon('link'), 'Share'), h('button.icon-btn', { 'aria-label': 'More', onclick: more }, icon('more')))), p.note,
+  return framed(h('div.doc-bar', crumbs, h('div.btns', p.badge, listBtn, h('button.btn.ghost.small.only-wide', { onclick: act(() => past(p, side)) }, icon('history'), 'History'), h('button.btn.primary.small', { onclick: act(async () => { await flush(); await share(node()); }) }, icon('link'), 'Share'), h('button.icon-btn', { 'aria-label': 'More', onclick: more }, icon('more')))), p.note,
     h('div.doc-cols', article, toc, side));
 }
 /** Saves when somebody goes away, and looks for changes when they come back. */
