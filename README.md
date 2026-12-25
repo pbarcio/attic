@@ -12,6 +12,7 @@ Attic takes the place of a cloud drive, a page for sending files, and a wiki. It
 - **Connections.** WebDAV for the Finder and other programs, an API, and MCP, so that Claude can find and write things for you. Keys that open one folder only, or only from home.
 - **Servers.** Look at another server over SFTP and grab a file from there. It only reads.
 - **Moving in.** From Google Drive, Dropbox, iCloud Drive, Outline, Notion and Obsidian.
+- **On the iPhone and iPad.** An app with all of this, in the share menu and in Apple's Files. It is in [`ios`](ios/README.md), to build with Xcode; it isn't in the App Store yet.
 - **For more than one person.** Everybody has their own files, and there is one folder for all. Sign-in with passkeys, or with a service such as Pocket ID, Authentik or Keycloak.
 
 | | |

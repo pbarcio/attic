@@ -24,15 +24,17 @@ export function chooseFiles(to, folder) {
   draw(); // behind the chooser. It is what one sees while the phone still gets the photos ready
 }
 
-/** What was dropped on the page, folders with everything in them. */
+/** What was dropped on the page, folders with everything in them. Those with nothing in them are in empty. */
 export async function dropped(data) {
-  const out = [], entries = [...data.items].filter((i) => i.kind === 'file').map((i) => i.webkitGetAsEntry?.() || i.getAsFile());
+  const out = Object.assign([], { empty: [] }), entries = [...data.items].filter((i) => i.kind === 'file').map((i) => i.webkitGetAsEntry?.() || i.getAsFile());
   const walk = async (e, folder) => {
     if (e instanceof File) out.push({ file: e, folder });
     else if (e?.isFile) out.push({ file: await new Promise((ok, no) => { e.file(ok, no); }), folder });
     else if (e?.isDirectory) {
       const reader = e.createReader(), inside = folder ? `${folder}/${e.name}` : e.name;
-      for (let part; (part = await new Promise((ok, no) => { reader.readEntries(ok, no); })).length;) for (const x of part) await walk(x, inside);
+      let some = false;
+      for (let part; (part = await new Promise((ok, no) => { reader.readEntries(ok, no); })).length; some = true) for (const x of part) await walk(x, inside);
+      if (!some) out.empty.push(inside);
     }
   };
   for (const e of entries) await walk(e, '');
@@ -43,6 +45,17 @@ export function send(list, to) {
   const junk = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
   for (const { file, folder } of list) if (!junk.has(file.name)) queue.push({ file: to.seal ? to.seal(file) : file, folder, to, space: to.space, dir: to.path, at: 0, state: 'wait' });
   if (queue.length) { draw(); next(); }
+  if (list.empty?.length && !to.share && !to.seal) folders(list.empty, to).catch(oops);
+}
+/** A folder comes with a file that is in it. These have none. */
+async function folders(list, to) {
+  for (const path of list) {
+    let at = to.path;
+    for (const name of path.split('/')) {
+      try { at = (await post('/api/folders', { space: to.space, path: at, name })).path; } catch (e) { if (e.code !== 'exists') throw e; at = at ? `${at}/${name}` : name; }
+    }
+  }
+  dispatchEvent(new Event('attic:files'));
 }
 /** Work that goes on on the server is shown here too: copying from another server, unpacking. */
 export async function watch(quiet) {

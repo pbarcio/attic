@@ -21,6 +21,8 @@ Only the newest version gets fixes.
 - Files are reached through Go’s `os.Root`, which doesn’t follow anything out of a person’s folder.
 - The website has no HTML out of strings, a strict Content Security Policy with Trusted Types, and loads nothing from elsewhere.
 - Sign-in is by passkey or OpenID Connect. There are no passwords for people.
+- Tries at codes and passwords are counted for each address (with IPv6: for each /64) before they are looked at: ten in a quarter of an hour. For the password of a link there is also a limit for all addresses together.
+- The app for the iPhone gets a key of its own through the website. It never sees a passkey or a password, and can be signed out under “Account”.
 - The container runs without root, with a read-only system and no rights of its own.
 
 ## What it doesn’t do
