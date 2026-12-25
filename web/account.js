@@ -1,0 +1,57 @@
+// Somebody's own account, and for owners the people who live here.
+import { h, icon, get, post, put, del, size, when, exact, dialog, sure, act, toast, menu, copyText } from './lib.js';
+import { me, show, refreshMe, start } from './app.js';
+import { makeKey, hasKeys, viaProvider } from './passkey.js';
+import { codeBox } from './door.js';
+import { remember } from './files.js';
+
+export async function account() {
+  const [status, ways, { items: devices }] = await Promise.all([get('/api/status'), get('/api/ways'), get('/api/devices')]);
+  const name = h('input', { value: me.name, maxlength: '60', autocomplete: 'name' });
+  const drop = (text, url, done = show) => act(async () => { if (await sure(text, 'You can’t use it to sign in any more.', 'Remove', { danger: true })) { await del(url); await done(); } });
+  const theme = remember('theme') || 'light';
+  const paint = (t) => { remember('theme', t); const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches); document.documentElement.dataset.theme = dark ? 'dark' : 'light'; document.getElementById('themeColor').content = dark ? '#0f1420' : '#f5f6fa'; show(); };
+  return h('div.narrow', h('div.head', h('h1', 'Account'), h('button.btn.ghost', { onclick: act(async () => { await post('/api/signout', {}); history.replaceState(null, '', '#/'); await start(); }) }, icon('out'), 'Sign out')),
+    h('section.panel.card', h('h2', 'You'), h('form', { onsubmit: (e) => { e.preventDefault(); act(async () => { await put('/api/me', { name: name.value }); await refreshMe(); toast('Saved'); })({ currentTarget: e.submitter }); } }, h('label.field', h('span', 'Name'), name), h('div.modal-actions', h('button.btn.primary', 'Save'))),
+      h('div.opt', h('div', h('b', 'Look')), h('div.seg', { style: { flex: 'none' } }, [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Auto']].map(([k, n]) => h('button', { class: theme === k ? 'on' : '', onclick: () => paint(k) }, icon(k), n))))),
+    h('section.panel.card', h('h2', 'Signing in'), h('p', 'Keep at least two ways, so that a lost phone doesn’t lock you out.'),
+      ways.passkeys.map((k) => h('div.opt', icon('key'), h('div', h('b', k.name), h('small', `Added ${when(k.created)}${k.used ? ` · used ${when(k.used)}` : ''}`)), h('button.icon-btn', { 'aria-label': 'Remove', onclick: drop('Remove this passkey?', `/api/passkeys/${k.id}`) }, icon('trash')))),
+      status.provider && h('div.opt', icon('user'), h('div', h('b', status.provider), h('small', ways.linked ? 'Connected' : 'Not connected')), ways.linked ? h('button.icon-btn', { 'aria-label': 'Disconnect', onclick: drop(`Disconnect ${status.provider}?`, '/api/provider') }, icon('trash')) : h('button.btn.ghost.small', { onclick: act(() => viaProvider('link')) }, 'Connect')),
+      h('div.opt', icon('warn'), h('div', h('b', 'Recovery code'), h('small', 'For the day all your passkeys are lost. A new one replaces the old one.')), h('button.btn.ghost.small', { onclick: act(async () => { const { recovery } = await post('/api/recovery', {}); await dialog('Your recovery code', (close) => [h('p.dialog-text', 'It is shown only now. Put it into your password manager, or write it down.'), h('div', { style: { 'margin-top': '14px' } }, codeBox(recovery)), h('div.modal-actions', h('button.btn.primary', { onclick: () => close() }, 'I have put it away'))]); }) }, 'New code')),
+      status.passkeys && hasKeys() && h('div.modal-actions', h('button.btn.primary', { onclick: act(async () => { await makeKey('/api/passkeys/start', '/api/passkeys/finish'); toast('This device has a passkey now'); await show(); }) }, icon('plus'), 'Add a passkey'))),
+    h('section.panel.card', h('h2', 'Devices'), h('p', 'Where you are signed in. After 30 days without use a device is signed out by itself.'),
+      devices.map((d) => h('div.opt', icon(/iPhone|iPad|Android/.test(d.name) ? 'phone' : 'server'), h('div', h('b', d.name), h('small', { title: exact(d.created) }, `${d.this ? 'This device' : when(d.seen)} · ${d.ip}`)), !d.this && h('button.btn.ghost.small', { onclick: act(async () => { await del(`/api/devices/${d.id}`); await show(); }) }, 'Sign out'))),
+      devices.length > 1 && h('div.modal-actions', h('button.btn.ghost', { onclick: act(async () => { await del('/api/devices'); await show(); toast('All other devices are signed out'); }) }, 'Sign out all others'))),
+    h('p.d', `Attic ${status.version}`));
+}
+
+const GB = 1e9;
+const roles = (now) => h('select', h('option', { value: 'person', selected: now !== 'owner' }, 'Person: their own files and Shared'), h('option', { value: 'owner', selected: now === 'owner' }, 'Owner: also people and settings'));
+const room = (now) => h('input', { type: 'number', min: '0', step: 'any', inputmode: 'decimal', value: now ? String(now / GB) : '', placeholder: 'No limit' });
+const bytesOf = (input) => Math.round((Number(input.value) || 0) * GB);
+
+async function invite() {
+  const made = await dialog('Invite somebody', (close) => {
+    const name = h('input', { autofocus: true, required: true, maxlength: '60', autocomplete: 'off' }), role = roles(), quota = room();
+    return h('form', { onsubmit: (e) => { e.preventDefault(); act(async () => close(await post('/api/invites', { name: name.value, role: role.value, quota: bytesOf(quota) })))({ currentTarget: e.submitter }); } }, h('label.field', h('span', 'Name'), name), h('label.field', h('span', 'Role'), role), h('label.field', h('span', 'Room in GB'), quota),
+      h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: () => close() }, 'Cancel'), h('button.btn.primary', 'Make the invitation')));
+  });
+  if (!made) return;
+  await dialog('The invitation', (close) => [h('p.dialog-text', 'Send them this link. It works once, for a week, and is shown only now.'), h('div.copy', { style: { 'margin-top': '14px' } }, h('span', made.link), h('button.btn.primary', { onclick: act(() => copyText(made.link)) }, 'Copy')), h('div.modal-actions', h('button.btn.ghost', { onclick: () => close() }, 'Done'))]);
+  await show();
+}
+async function change(p) {
+  const yes = await dialog(p.name, (close) => {
+    const role = roles(p.role), quota = room(p.quota), off = h('input.sw', { type: 'checkbox', checked: p.disabled });
+    return h('form', { onsubmit: (e) => { e.preventDefault(); act(async () => { await put(`/api/people/${p.id}`, { role: role.value, quota: bytesOf(quota), disabled: off.checked }); close(true); })({ currentTarget: e.submitter }); } }, h('label.field', h('span', 'Role'), role), h('label.field', h('span', 'Room in GB'), quota),
+      h('label.opt', h('div', h('b', 'Turned off'), h('small', 'They are signed out and can’t come in. Their files stay.')), off), h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: () => close() }, 'Cancel'), h('button.btn.primary', 'Save')));
+  });
+  if (yes) await show();
+}
+export async function people() {
+  const all = await get('/api/people');
+  return h('div.narrow', h('div.head', h('div', h('h1', 'People'), h('p', `${size(all.free)} free of ${size(all.total)} · ${size(all.shared)} in Shared`)), h('button.btn.primary', { onclick: act(invite) }, icon('plus'), 'Invite')),
+    h('section.panel.card', all.people.map((p) => h('div.opt', h('span.ava', [...p.name][0].toUpperCase()), h('div', h('b', p.name, p.you && ' (you)'), h('small', `${size(p.used)}${p.quota ? ` of ${size(p.quota)}` : ''} · folder “${p.folder}” · ${p.seen ? `here ${when(p.seen).toLowerCase()}` : 'not signed in'}`)), p.disabled ? h('span.badge.warn', 'Off') : p.role === 'owner' && h('span.badge', 'Owner'),
+      h('button.icon-btn', { 'aria-label': `What to do with ${p.name}`, onclick: (e) => menu(e.currentTarget, [['edit', 'Change', () => change(p)], !p.you && ['trash', 'Remove', async () => { if (await sure(`Remove ${p.name}?`, `${p.name} can’t come in any more. The folder “${p.folder}” stays on the disk; only you, on the server itself, can delete it.`, 'Remove', { danger: true })) { await del(`/api/people/${p.id}`); await show(); } }, true]]) }, icon('more'))))),
+    all.invites.length > 0 && h('section.panel.card', h('h2', 'Invitations'), all.invites.map((i) => h('div.opt', icon('link'), h('div', h('b', i.name), h('small', `Works until ${exact(i.expires)}`)), h('button.btn.ghost.small', { onclick: act(async () => { await del(`/api/invites/${i.id}`); await show(); }) }, 'Withdraw')))));
+}

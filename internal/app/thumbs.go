@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -18,8 +17,8 @@ import (
 )
 
 // thumbs makes the small pictures. A program of its own does it (vipsthumbnail), one picture at a time, and it is gone again
-// afterwards: opening a large photo takes more memory than all of Attic. It gets the open file and no name, so it sees
-// nothing else.
+// afterwards: opening a large photo takes more memory than all of Attic. It gets the open file and no name, and is locked in
+// (cage_linux.go), so it sees nothing else.
 type thumbs struct {
 	dir string
 	log *log.Logger
@@ -54,19 +53,31 @@ func (t *thumbs) get(ctx context.Context, f *os.File, key string, e disk.Entry, 
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return nil, err
 	}
+	self, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	vips, err := exec.LookPath("vipsthumbnail")
+	if err != nil {
+		return nil, no(404, "nopicture")
+	}
+	work := filepath.Join(t.dir, "tmp")
+	if err := os.MkdirAll(work, 0o700); err != nil {
+		return nil, err
+	}
 	end, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
-	tmp := file + ".tmp.webp"
-	cmd := exec.CommandContext(end, "vipsthumbnail", "stdin", "--size", fmt.Sprintf("%dx%d>", size, size), "--rotate", "-o", tmp+"[Q=80,strip]")
+	tmp := filepath.Join(work, "picture.webp") // one at a time, so one name is enough
+	defer os.Remove(tmp)
+	cmd := exec.CommandContext(end, self, "cage", work, vips, "stdin", "--size", fmt.Sprintf("%dx%d>", size, size), "--rotate", "-o", tmp+"[Q=80,strip]")
 	cmd.Stdin = f
-	cmd.Dir = t.dir
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=/nonexistent", "VIPS_CONCURRENCY=1", "VIPS_DISC_THRESHOLD=64m", "TMPDIR=" + t.dir}
+	cmd.Dir = work
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + work, "VIPS_CONCURRENCY=1", "VIPS_DISC_THRESHOLD=48m", "TMPDIR=" + work}
+	if ext := strings.ToLower(path.Ext(e.Name)); ext != ".pdf" { // a "photo" that is something else inside isn't opened
+		cmd.Env = append(cmd.Env, "VIPS_BLOCK_UNTRUSTED=1")
+	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		os.Remove(tmp)
-		if errors.Is(err, exec.ErrNotFound) {
-			return nil, no(404, "nopicture")
-		}
 		t.bad.Store(id, true)
 		t.log.Printf("no small picture of a %s file: %v %.200s", path.Ext(e.Name), err, strings.TrimSpace(string(out)))
 		return nil, no(404, "nopicture")

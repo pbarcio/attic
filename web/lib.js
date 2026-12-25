@@ -1,0 +1,194 @@
+// What every page uses: building the page, asking the server, telling people something.
+
+/** Makes an element: h('a.btn', { href, onclick }, 'text', otherElement). There is no way to put HTML in as text, so nobody's file name can. */
+export function h(tag, props, ...kids) {
+  const [name, ...classes] = tag.split('.');
+  const el = document.createElement(name || 'div');
+  if (classes.length) el.className = classes.join(' ');
+  if (props instanceof Node || typeof props !== 'object' || props === null || Array.isArray(props)) { kids.unshift(props); props = {}; }
+  for (const [k, v] of Object.entries(props)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.classList.add(...v.split(' ').filter(Boolean));
+    else if (k === 'style') for (const [a, b] of Object.entries(v)) el.style.setProperty(a, b);
+    else if (k in el && k !== 'list' && k !== 'form' && typeof v !== 'string') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  add(el, kids);
+  return el;
+}
+export function add(el, kids) {
+  for (const k of kids.flat(9)) if (k !== null && k !== undefined && k !== false && k !== '') el.append(k);
+  return el;
+}
+
+const c = (x, y, r = 1.6) => ['circle', { cx: x, cy: y, r }];
+const ICONS = {
+  home: ['M3.5 11 12 4l8.5 7M6 9.5V20h12V9.5M10 20v-5.5h4V20'], folder: ['M3.5 6.5a1.5 1.5 0 0 1 1.5-1.5h4.2l2.2 2.5H19a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5v-11Z'],
+  page: ['M6.5 3.5H14l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5H6.5A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5ZM13.5 3.5v5h5M8.5 13h7M8.5 16.5h5'],
+  link: ['M9 12h6M10.5 7.5H8a4.5 4.5 0 0 0 0 9h2.5M13.5 7.5H16a4.5 4.5 0 0 1 0 9h-2.5'],
+  server: ['M5 4.5h14a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1ZM5 13.5h14a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1ZM7.5 7.5h.01M7.5 16.5h.01'],
+  trash: ['M4.5 6.5h15M9 6.5v-2a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6.5 6.5l.8 12.6a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4l.8-12.6'],
+  pulse: ['M3 12h4l2.5-6 4.5 12 2.5-6H21'], users: ['M2.5 19.5a6.5 6.5 0 0 1 13 0M16 5.2a3.5 3.5 0 0 1 0 6.6M18 14.2a6.5 6.5 0 0 1 3.5 5.3', c(9, 8.5, 3.5)], user: ['M4.5 20.5a7.5 7.5 0 0 1 15 0', c(12, 8, 4)],
+  gear: ['M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8', c(12, 12, 5), c(12, 12)],
+  search: ['m15.8 15.8 4.7 4.7', c(10.5, 10.5, 6.5)], up: ['M12 15V3m0 0-4 4m4-4 4 4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4'], down: ['M12 3.5v11.5M7.5 10.5l4.5 4.5 4.5-4.5M4.5 16.5v2a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-2'],
+  plus: ['M12 5.5v13M5.5 12h13'], more: ['', c(5, 12), c(12, 12), c(19, 12)], check: ['m4.5 12.5 5 5 10-11'], x: ['m6.5 6.5 11 11m0-11-11 11'], play: ['M8 5.2v13.6a.6.6 0 0 0 .9.5l10.8-6.8a.6.6 0 0 0 0-1L8.9 4.7a.6.6 0 0 0-.9.5Z'],
+  code: ['m8.5 7.5-5 4.5 5 4.5M15.5 7.5l5 4.5-5 4.5'], sheet: ['M4 4h16v16H4zM4 10h16M4 15h16M10 10v10'], image: ['M4.5 4.5h15v15h-15zM4.5 16l4.5-4.5 4 4 2.5-2.5 4 4', c(15.5, 8.5, 1.4)], box: ['M4 8.5h16V20H4zM3 4.5h18v4H3zM10 12.5h4'],
+  music: ['M9 17.5V5.5l10-2v12', c(6.5, 17.5, 2.5), c(16.5, 15.5, 2.5)], lock: ['M6 10.5h12a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-7.5a1 1 0 0 1 1-1ZM8 10.5V8a4 4 0 0 1 8 0v2.5'], eye: ['M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z', c(12, 12, 2.8)],
+  clock: ['M12 7.5V12l3.2 2', c(12, 12, 8.5)], star: ['m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z'], chev: ['m9.5 6 6 6-6 6'], left: ['m14.5 6-6 6 6 6'], grid: ['M4.5 4.5h6v6h-6zM13.5 4.5h6v6h-6zM4.5 13.5h6v6h-6zM13.5 13.5h6v6h-6z'], list: ['M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01'],
+  edit: ['M14.5 5.5l4 4L8.5 19.5h-4v-4l10-10ZM12 8l4 4'], copy: ['M15.5 8.5v-3a1.5 1.5 0 0 0-1.5-1.5H5.5A1.5 1.5 0 0 0 4 5.5V14a1.5 1.5 0 0 0 1.5 1.5h3M10 8.5h8.5a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5H10a1.5 1.5 0 0 1-1.5-1.5V10A1.5 1.5 0 0 1 10 8.5Z'],
+  move: ['M3.5 6.5A1.5 1.5 0 0 1 5 5h4.2l2.2 2.5H19A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5zM9 13.2h6M12.7 10.8l2.4 2.4-2.4 2.4'], out: ['M10 4.5H6.5A1.5 1.5 0 0 0 5 6v12a1.5 1.5 0 0 0 1.5 1.5H10M15.5 8l4 4-4 4M19.5 12H10'],
+  key: ['M11 13 19.5 4.5M16 8l2.5 2.5M13.5 10.5l1.7 1.7', c(8, 16, 4)], phone: ['M8 2.5h8A1.5 1.5 0 0 1 17.5 4v16a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 20V4A1.5 1.5 0 0 1 8 2.5ZM11 18.5h2'], back: ['M4.5 9.5h9a5 5 0 0 1 0 10H9M8 5.5l-4 4 4 4'], warn: ['M10.7 4.3 2.9 17.8a1.5 1.5 0 0 0 1.3 2.2h15.6a1.5 1.5 0 0 0 1.3-2.2L13.3 4.3a1.5 1.5 0 0 0-2.6 0ZM12 9.5v4M12 16.7v.01'],
+  light: ['M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4', c(12, 12, 4)], dark: ['M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z'], auto: ['M12 4v16M12 7l5 2M12 11l7 1.5M12 15l6 1', c(12, 12, 8)],
+};
+/** A small picture: lines on a field of 24 by 24, in the color of the text around it. */
+export function icon(name) {
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const [d, ...more] = ICONS[name] || ICONS.page;
+  for (const [tag, attrs] of [['path', { d }], ...more]) {
+    const el = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    svg.append(el);
+  }
+  if (name === 'more') svg.classList.add('dots');
+  return svg;
+}
+
+// ---- asking the server
+
+const WORDS = {
+  signin: 'Please sign in.', owner: 'Only the owner can do that.', gone: 'It isn’t there any more.', exists: 'There is something with that name already.', name: 'That name doesn’t work. It can’t have a / or \\ in it.',
+  inside: 'A folder can’t go into itself.', full: 'There isn’t enough room on the disk.', quota: 'You have used all the room you have here.', big: 'That is too much at once.', code: 'That code isn’t right.', wait: 'Too many tries. Please wait a quarter of an hour.',
+  again: 'That took too long. Please start again.', passkey: 'The passkey wasn’t accepted.', nopasskeys: 'Passkeys are turned off here.', provider: 'The sign-in service doesn’t answer.', refused: 'The sign-in service didn’t let you in.', unknown: 'Nobody here belongs to that account. Ask the owner for an invitation.',
+  linked: 'That account belongs to somebody here already.', other: 'That is somebody else.', disabled: 'Your account here is turned off.', invite: 'This invitation doesn’t work any more. Ask for a new one.', taken: 'Somebody has moved in already.', personname: 'Please enter a name.', lastway: 'That is the only way you can sign in. Add another one first.',
+  lastowner: 'There has to be at least one owner.', yourself: 'You can’t remove yourself.', confirm: 'Please show that it’s you.', broken: 'It didn’t arrive in one piece.', nopicture: 'There is no preview.', trouble: 'Something went wrong. The server’s log says what.', offline: 'The server can’t be reached.', busy: 'That is being worked on already.', cancelled: 'Cancelled.',
+};
+export class Trouble extends Error {
+  constructor(code, status = 0, params = {}) { super(WORDS[code] || 'Something went wrong.'); Object.assign(this, { code, status, params }); }
+}
+let confirmer = null; // account.js puts in what asks for the passkey again
+export const setConfirmer = (f) => { confirmer = f; };
+
+export async function api(method, path, body, more = {}) {
+  let res;
+  try {
+    res = await fetch(path, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), ...more });
+  } catch (e) { throw e.name === 'AbortError' ? e : new Trouble('offline'); }
+  const said = await res.json().catch(() => ({}));
+  if (res.ok) return said;
+  if (res.status === 401 && said.error === 'signin') dispatchEvent(new Event('attic:out'));
+  if (said.error === 'confirm' && confirmer) { await confirmer(); return api(method, path, body, more); }
+  throw new Trouble(said.error || 'trouble', res.status, said.params);
+}
+export const get = (p, more) => api('GET', p, undefined, more), post = (p, b) => api('POST', p, b), put = (p, b) => api('PUT', p, b), del = (p, b) => api('DELETE', p, b);
+export const where = (i) => `space=${i.space}&path=${encodeURIComponent(i.path)}`;
+
+// ---- numbers and dates
+
+export function size(n) {
+  if (n < 1000) return `${n} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let u = -1;
+  do { n /= 1000; u += 1; } while (n >= 999.5 && u < 3);
+  return `${n < 9.95 ? n.toFixed(1) : Math.round(n)} ${units[u]}`;
+}
+const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+export function when(sec) {
+  if (!sec) return '';
+  const d = new Date(sec * 1000), now = new Date(), ago = (now - d) / 1000, days = Math.round((day(now) - day(d)) / 864e5);
+  if (ago >= 0 && ago < 60) return 'Just now';
+  if (ago >= 0 && ago < 3600) return `${Math.floor(ago / 60)} min ago`;
+  if (days === 0) return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (days === 1) return 'Yesterday';
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() && { year: 'numeric' }) });
+}
+export const exact = (sec) => new Date(sec * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+export const many = (n, one, more = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : more}`;
+
+// ---- telling and asking
+
+let toastEnd;
+export function toast(text, { undo, bad } = {}) {
+  document.querySelector('.toast')?.remove();
+  const el = h('div.toast', { role: 'status', class: bad ? 'bad' : '' }, h('span', text), undo && h('button', { onclick: () => { el.remove(); undo(); } }, 'Undo'));
+  document.body.append(el);
+  clearTimeout(toastEnd);
+  toastEnd = setTimeout(() => el.remove(), undo || bad ? 7000 : 3500);
+}
+export const oops = (e) => { if (e?.name !== 'AbortError' && e?.code !== 'cancelled') { toast(e.message || String(e), { bad: true }); if (!(e instanceof Trouble)) console.error(e); } };
+/** For buttons: does it once at a time and says when it didn't work. */
+export const act = (f) => async (ev) => {
+  const b = ev?.currentTarget;
+  if (b?.disabled) return;
+  if (b && 'disabled' in b) b.disabled = true;
+  try { await f(ev); } catch (e) { oops(e); } finally { if (b && 'disabled' in b) b.disabled = false; }
+};
+
+/** A window in front of the page. close(value) ends it; what it returns is that value (undefined: closed without an answer). */
+export function dialog(title, fill, { wide, picture } = {}) {
+  return new Promise((done) => {
+    const before = document.activeElement;
+    const el = h('dialog.modal', { class: wide ? 'wide' : '' });
+    let value;
+    const close = (v) => { value = v; el.close(); };
+    el.addEventListener('close', () => { el.remove(); before?.focus?.(); done(value); });
+    el.addEventListener('mousedown', (e) => { if (e.target === el) close(); });
+    add(el, [h('div.modal-in', h('div.modal-head', picture, h('h3', title), h('button.icon-btn', { 'aria-label': 'Close', onclick: () => close() }, icon('x'))), fill(close))]);
+    document.body.append(el);
+    el.showModal();
+    el.querySelector('[autofocus]')?.focus();
+  });
+}
+export const sure = (title, text, yes, { danger } = {}) => dialog(title, (close) => [h('p.dialog-text', text),
+  h('div.modal-actions', h('button.btn.ghost', { onclick: () => close(false) }, 'Cancel'), h('button.btn', { class: danger ? 'danger' : 'primary', autofocus: true, onclick: () => close(true) }, yes))]);
+export function ask(title, { label, value = '', yes = 'Save', select } = {}) {
+  return dialog(title, (close) => {
+    const input = h('input', { value, autofocus: true, autocomplete: 'off', spellcheck: 'false', maxlength: '255' });
+    if (select) setTimeout(() => input.setSelectionRange(0, select));
+    return h('form', { onsubmit: (e) => { e.preventDefault(); if (input.value.trim()) close(input.value.trim()); } }, h('label.field', label && h('span', label), input),
+      h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: () => close() }, 'Cancel'), h('button.btn.primary', yes)));
+  });
+}
+
+/** A small menu at a button (or where the mouse is). items: [picture, text, what to do, danger] or null for a line. */
+export function menu(at, items) {
+  document.querySelector('.menu')?.remove();
+  const el = h('div.menu', { role: 'menu', popover: 'auto' }, items.filter((i) => i !== false).map((i) => (i ? h('button', { role: 'menuitem', class: i[3] ? 'danger' : '', onclick: () => { el.hidePopover(); act(i[2])(); } }, icon(i[0]), i[1]) : h('hr'))));
+  el.addEventListener('toggle', (e) => { if (e.newState === 'closed') el.remove(); });
+  document.body.append(el);
+  el.showPopover();
+  const r = at instanceof Element ? at.getBoundingClientRect() : { left: at.x, right: at.x, top: at.y, bottom: at.y }, w = el.offsetWidth, t = el.offsetHeight;
+  el.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, at instanceof Element ? r.right - w : r.left))}px`;
+  el.style.top = `${r.bottom + t + 8 > innerHeight ? Math.max(8, r.top - t - 4) : r.bottom + 4}px`;
+  el.querySelector('button')?.focus({ preventScroll: true });
+}
+
+export const empty = (pic, title, text, ...more) => h('div.empty', h('div.empty-icon', icon(pic)), h('b', title), text && h('p', text), ...more);
+export const spinner = () => h('div.spinner', { 'aria-label': 'Loading' });
+export const copyText = async (text) => { await navigator.clipboard.writeText(text); toast('Copied'); };
+
+// ---- what kind of file something is
+
+const KINDS = { image: ['image', 'jpg jpeg png gif webp avif heic heif bmp tif tiff svg'], video: ['play', 'mp4 mov m4v webm mkv avi'], audio: ['music', 'mp3 m4a aac ogg opus wav flac'], pdf: ['page', 'pdf'], sheet: ['sheet', 'xls xlsx ods csv tsv numbers'],
+  text: ['page', 'txt md markdown log rtf'], doc: ['page', 'doc docx odt pages'], slides: ['image', 'ppt pptx odp key'], code: ['code', 'js mjs ts json yml yaml toml ini conf sh py go rs c h cpp java css html htm xml sql php rb swift env dockerfile'], zip: ['box', 'zip tar gz tgz 7z rar bz2 xz dmg iso'] };
+const BY = Object.fromEntries(Object.entries(KINDS).flatMap(([k, [pic, list]]) => list.split(' ').map((e) => [e, [k, pic]])));
+export const ending = (name) => (name.includes('.', 1) ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '');
+export const kind = (i) => (i.folder ? ['folder', 'folder'] : BY[ending(i.name)] || ['other', 'page']);
+const PICTURED = new Set('jpg jpeg png gif webp avif heic heif tif tiff pdf'.split(' '));
+export const hasPicture = (i) => !i.folder && PICTURED.has(ending(i.name));
+const thumbUrl = (i, large) => `/api/thumb?${where(i)}&v=${i.time}-${i.size}${large ? '&large=1' : ''}`;
+export { thumbUrl };
+/** The small square in front of a name; for pictures it is the picture. */
+export function tile(i, big) {
+  const [k, pic] = kind(i), el = h(big ? 'div.cover' : 'span.ic', { class: `k-${k}` }, icon(pic));
+  if (big && !i.folder && ending(i.name)) el.append(h('span.ext', ending(i.name).slice(0, 5).toUpperCase()));
+  if (hasPicture(i)) {
+    const img = h('img', { loading: 'lazy', decoding: 'async', alt: '', src: i.picture || thumbUrl(i) });
+    img.addEventListener('load', () => el.classList.add('has-pic'));
+    img.addEventListener('error', () => img.remove());
+    el.append(img);
+  }
+  return el;
+}

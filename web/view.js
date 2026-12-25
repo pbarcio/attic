@@ -1,0 +1,97 @@
+// Looking at one file, with the ones before and after it, what is known about it and its earlier versions.
+import { h, icon, get, post, size, when, exact, kind, tile, where, thumbUrl, hasPicture, ending, act, sure, toast, spinner, menu, oops } from './lib.js';
+import { show } from './app.js';
+import { download, rename, star, trash, rawUrl, placeName, remember } from './files.js';
+
+const SHOWN = new Set('png jpg jpeg gif webp avif bmp'.split(' ')), TEXT_MAX = 512 * 1024;
+
+export function view(first, list) {
+  let i = first, version = null;
+  const bar = h('div.view-bar'), stage = h('div.stage'), info = h('aside.info', { hidden: remember('info') !== '1' || innerWidth < 900 }), el = h('dialog.view', { 'aria-label': 'File' }, bar, stage, info);
+  const near = (n) => list[list.indexOf(i) + n];
+  const step = (n) => { const x = near(n); if (x) { i = x; version = null; draw(); } };
+
+  function draw() {
+    const button = (pic, name, f, cls = '') => h('button.icon-btn', { 'aria-label': name, title: name, onclick: act(f), class: cls }, icon(pic));
+    bar.replaceChildren(button('left', 'Back', () => el.close()), h('div', h('b', i.name), h('small', version ? `Version of ${exact(version.time)}` : `${size(i.size)} · ${when(i.time)}`)),
+      !version && button('star', i.star ? 'No longer a favorite' : 'Favorite', async () => { await star(i); draw(); }, i.star ? 'starred' : ''),
+      button('down', 'Download', () => download([version ? { ...i, version: version.id } : i])),
+      button('eye', 'Details and versions', () => { info.hidden = !info.hidden; remember('info', info.hidden ? '0' : '1'); draw(); }, info.hidden ? '' : 'on'),
+      !version && button('more', 'More', (e) => menu(e.currentTarget ?? bar.lastChild, [
+        ['edit', 'Rename', async () => { const path = await rename(i); if (path) { i.path = path; i.name = path.split('/').pop(); draw(); } }],
+        ['trash', 'Move to trash', async () => { const gone = i, next = near(1) || near(-1); list.splice(list.indexOf(gone), 1); await trash([gone]); if (next) { i = next; draw(); } else el.close(); }, true]])));
+    bar.querySelectorAll('button').forEach((b) => b.setAttribute('type', 'button'));
+    for (const k of [...bar.childNodes]) if (k.nodeType === 3) k.remove(); // what wasn't there ("false")
+    el.classList.toggle('with-info', !info.hidden);
+    body();
+    if (!info.hidden) details();
+  }
+
+  function body() {
+    const it = version ? { ...i, version: version.id } : i, [k] = kind(i), src = rawUrl(it), mine = i;
+    const steps = [near(-1) && h('button.icon-btn.step.prev', { 'aria-label': 'Previous', onclick: () => step(-1) }, icon('left')), near(1) && h('button.icon-btn.step.next', { 'aria-label': 'Next', onclick: () => step(1) }, icon('chev'))].filter(Boolean);
+    const plain = (text, ...more) => h('div.plain', tile(version ? { name: i.name } : i, true), h('b', i.name), text && h('p', text), ...more);
+    const button = (pic, text, f, primary) => h('button.btn', { class: primary ? 'primary' : 'ghost', onclick: f }, icon(pic), text);
+    const get1 = () => button('down', `Download (${size(it.size)})`, () => download([it]), true);
+    let what;
+    if (k === 'image' && (SHOWN.has(ending(i.name)) || (hasPicture(i) && !version))) {
+      const original = SHOWN.has(ending(i.name)), small = !version && hasPicture(i) && ending(i.name) !== 'gif';
+      what = h('img.pic', { alt: i.name, src: small ? thumbUrl(i, true) : src });
+      let tried = !small;
+      what.addEventListener('error', () => { if (!tried && original) { tried = true; what.src = src; } else if (mine === i) stage.replaceChildren(plain('This picture can’t be shown here.', get1()), ...steps); });
+    } else if (k === 'video') what = h('video', { src, controls: true, playsinline: true, preload: 'metadata' });
+    else if (k === 'audio') what = h('div.plain', tile(i, true), h('b', i.name), h('audio', { src, controls: true, preload: 'metadata' }));
+    else if (k === 'pdf') { what = plain('', h('div.btns', button('eye', 'Open', () => window.open(src, '_blank', 'noopener'), true), button('down', 'Download', () => download([it])))); what.querySelector('.cover').classList.add('tall'); }
+    else if (k === 'code' || k === 'text' || ending(i.name) === 'csv' || i.size < 100000 && k === 'other') { what = spinner(); text(rawUrl(it, 'text=1'), mine, version, steps, plain, get1); }
+    else what = plain('There is no preview for this kind of file.', get1());
+    if (what.matches('video, audio')) what.addEventListener('error', () => { if (mine === i) stage.replaceChildren(plain('This browser can’t play it.', get1()), ...steps); });
+    stage.replaceChildren(what, ...steps);
+    // the next picture is there before somebody asks for it
+    const next = near(1);
+    if (next && !version && hasPicture(next) && kind(next)[0] === 'image') new Image().src = thumbUrl(next, true);
+  }
+
+  async function text(url, mine, v, steps, plain, get1) {
+    let show1;
+    try {
+      const res = await fetch(url, mine.size > TEXT_MAX ? { headers: { Range: `bytes=0-${TEXT_MAX - 1}` } } : {});
+      if (!res.ok) throw new Error(String(res.status));
+      const data = new Uint8Array(await res.arrayBuffer());
+      if (data.subarray(0, 8000).includes(0)) show1 = plain('There is no preview for this kind of file.', get1());
+      else show1 = h('pre', { tabIndex: 0 }, new TextDecoder().decode(data), mine.size > TEXT_MAX ? '\n\n… The file goes on. Download it to see all of it.' : '');
+    } catch { show1 = plain('It can’t be shown right now.', get1()); }
+    if (mine === i && v === version) stage.replaceChildren(show1, ...steps);
+  }
+
+  async function details() {
+    const mine = i;
+    const dl = h('dl', ...[['Where', placeName(i)], ['Size', `${size(i.size)} (${i.size.toLocaleString()} bytes)`], ['Changed', exact(i.time)]].flatMap(([a, b]) => [h('dt', a), h('dd', b)]));
+    info.replaceChildren(h('h3', 'Details'), dl, h('h3', 'Versions'));
+    let old = [];
+    try { old = (await get(`/api/versions?${where(i)}`)).items; } catch (e) { oops(e); }
+    if (mine !== i) return;
+    info.replaceChildren(h('h3', 'Details'), dl, h('h3', 'Versions'),
+      h('div.ver', h('div', 'Now', h('small', exact(i.time))), version && h('button.btn.ghost.small', { onclick: () => { version = null; draw(); } }, 'Show')),
+      ...old.map((v) => h('div.ver', h('div', exact(v.time), h('small', `${size(v.size)}${v.by ? ` · replaced by ${v.by}` : ''}`)),
+        version?.id === v.id ? h('span.badge', 'Shown') : h('button.icon-btn', { 'aria-label': 'Look at it', title: 'Look at it', onclick: () => { version = v; draw(); } }, icon('eye')),
+        h('button.icon-btn', { 'aria-label': 'Bring it back', title: 'Bring it back', onclick: act(async () => {
+          if (!await sure('Bring this version back?', 'The file as it is now stays as a version of its own.', 'Bring it back')) return;
+          await post(`/api/versions/${v.id}/restore`, {});
+          Object.assign(i, { size: v.size, time: v.time }); version = null; toast('It’s back'); draw(); show().catch(oops);
+        }) }, icon('back')))),
+      ...(old.length ? [] : [h('small', 'When this file is replaced, the old one is kept here for half a year.')]));
+  }
+
+  el.addEventListener('keydown', (e) => { if (e.target.closest('input, video, audio, pre')) return; if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1); });
+  let from = null;
+  stage.addEventListener('pointerdown', (e) => { from = e.pointerType === 'touch' && e.isPrimary && !e.target.closest('video, audio, pre, button') ? e : null; });
+  stage.addEventListener('pointerup', (e) => { if (!from) return; const x = e.clientX - from.clientX, y = e.clientY - from.clientY; from = null; if (Math.abs(x) > 60 && Math.abs(x) > Math.abs(y) * 1.5 && (visualViewport?.scale || 1) < 1.05) step(x > 0 ? -1 : 1); });
+  // the back button of the browser (or a swipe) closes it
+  history.pushState({ view: true }, '');
+  const back = () => el.close();
+  addEventListener('popstate', back);
+  el.addEventListener('close', () => { removeEventListener('popstate', back); if (history.state?.view) history.back(); el.remove(); });
+  document.body.append(el);
+  draw();
+  el.showModal();
+}

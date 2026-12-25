@@ -30,6 +30,9 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 3 && os.Args[1] == "cage" { // Attic calls itself with this, for the program that makes small pictures
+		log.Fatal(app.Cage(os.Args[2], os.Args[3], os.Args[4:]))
+	}
 	if os.Getenv("GOMEMLIMIT") == "" {
 		debug.SetMemoryLimit(96 << 20) // collects garbage more eagerly from here on; not a hard limit
 	}

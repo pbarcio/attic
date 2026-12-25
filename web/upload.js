@@ -1,0 +1,156 @@
+// Uploads: a queue that sends files in pieces, goes on after a break, and asks when a name is taken.
+import { h, icon, get, post, del, size, dialog, many, when, Trouble } from './lib.js';
+
+const queue = []; // { file, space, dir, folder, at, state: wait | run | done | bad | skipped, id, text }
+const AT_ONCE = 3;
+let panel = null, always = '', asking = Promise.resolve(), drawing = 0;
+
+export function chooseFiles(to, folder) {
+  const input = h('input', { type: 'file', multiple: true, webkitdirectory: !!folder });
+  input.addEventListener('change', () => send([...input.files].map((file) => ({ file, folder: (file.webkitRelativePath || '').split('/').slice(0, -1).join('/') })), to));
+  input.click();
+}
+
+/** What was dropped on the page, folders with everything in them. */
+export async function dropped(data) {
+  const out = [], entries = [...data.items].filter((i) => i.kind === 'file').map((i) => i.webkitGetAsEntry?.() || i.getAsFile());
+  const walk = async (e, folder) => {
+    if (e instanceof File) out.push({ file: e, folder });
+    else if (e?.isFile) out.push({ file: await new Promise((ok, no) => { e.file(ok, no); }), folder });
+    else if (e?.isDirectory) {
+      const reader = e.createReader(), inside = folder ? `${folder}/${e.name}` : e.name;
+      for (let part; (part = await new Promise((ok, no) => { reader.readEntries(ok, no); })).length;) for (const x of part) await walk(x, inside);
+    }
+  };
+  for (const e of entries) await walk(e, '');
+  return out;
+}
+
+export function send(list, to) {
+  const junk = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
+  for (const { file, folder } of list) if (!junk.has(file.name)) queue.push({ file, folder, space: to.space, dir: to.path, at: 0, state: 'wait' });
+  if (queue.length) { draw(); next(); }
+}
+
+function next() {
+  while (queue.filter((u) => u.state === 'run').length < AT_ONCE) {
+    const u = queue.find((x) => x.state === 'wait');
+    if (!u) break;
+    u.state = 'run';
+    run(u).then((ok) => { u.state = ok === 'skipped' ? ok : 'done'; }, (e) => { if (u.state !== 'skipped') { u.state = 'bad'; u.text = e.message; if (!(e instanceof Trouble)) console.error(e); } })
+      .finally(() => { draw(); next(); });
+  }
+  if (!queue.some((u) => u.state === 'run' || u.state === 'wait')) { always = ''; dispatchEvent(new Event('attic:changed')); dispatchEvent(new Event('attic:files')); }
+}
+
+const pause = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+const passing = (e) => e.code === 'offline' || e.status >= 500 && e.code !== 'full' && e.code !== 'quota' || e.code === 'broken' || e.code === 'busy';
+
+async function run(u) {
+  const { file } = u, ask = { space: u.space, path: u.dir, folder: u.folder, name: file.name, size: file.size, time: Math.round(file.lastModified / 1000), how: always || 'ask' };
+  const start = () => patient(u, () => post('/api/uploads', ask));
+  let s;
+  try { s = await start(); } catch (e) {
+    if (e.code !== 'exists') throw e;
+    ask.how = always || await taken(u, e.params);
+    if (ask.how === 'skip') return 'skipped';
+    s = await start();
+  }
+  Object.assign(u, { id: s.id, at: s.at, from: s.at, since: Date.now() });
+  while (u.at < file.size) {
+    if (u.state === 'skipped') throw new Trouble('cancelled');
+    await patient(u, async () => {
+      const at = u.at, body = await file.slice(at, at + s.piece).arrayBuffer();
+      const sum = crypto.subtle && [...new Uint8Array(await crypto.subtle.digest('SHA-256', body))].map((b) => b.toString(16).padStart(2, '0')).join('');
+      try { u.at = (await piece(u, `/api/uploads/${s.id}?at=${at}`, body, sum)).at; } catch (e) {
+        if (e.code === 'offset') u.at = e.params.at;
+        else { if (passing(e)) u.at = at; throw e; }
+      }
+    }, async () => { u.at = (await get(`/api/uploads/${s.id}`)).at; });
+    draw();
+  }
+  return patient(u, () => post(`/api/uploads/${s.id}/done`, {}));
+}
+
+/** Does something until it works, as long as the trouble is one that passes: no network, the server is restarting. */
+async function patient(u, f, before) {
+  for (let n = 0; ; n++) {
+    try { if (n && before) await before(); return await f(); } catch (e) {
+      if (!passing(e) || u.state === 'skipped') throw e;
+      u.text = 'Waiting for the connection'; draw();
+      await pause(Math.min(30000, 1000 * 2 ** n));
+      u.text = '';
+    }
+  }
+}
+
+/** Sends one piece. fetch can't say how far it is, this can. */
+const piece = (u, url, body, sum) => new Promise((ok, no) => {
+  const x = u.x = new XMLHttpRequest(), at = u.at;
+  x.open('PUT', url);
+  x.setRequestHeader('Content-Type', 'application/octet-stream');
+  if (sum) x.setRequestHeader('X-Piece-Sha256', sum);
+  x.responseType = 'json';
+  x.upload.onprogress = (e) => { u.at = at + e.loaded; draw(); };
+  x.onload = () => { if (x.status === 200 && x.response) ok(x.response); else { if (x.status === 401) dispatchEvent(new Event('attic:out')); no(new Trouble(x.response?.error || 'trouble', x.status, x.response?.params)); } };
+  x.onerror = () => no(new Trouble('offline'));
+  x.onabort = () => no(new Trouble('cancelled'));
+  x.send(body);
+});
+
+/** A name is taken: one question at a time, and the answer can be for all that follow. */
+function taken(u, there) {
+  const mine = asking.then(async () => {
+    if (always) return always;
+    const all = h('input.sw', { type: 'checkbox' });
+    const how = await dialog('There is a file with that name', (close) => [
+      h('p.dialog-text', h('b', u.file.name), there.folder ? ' is a folder there.' : ` is there already (${size(there.size)}, ${when(there.time)}). Yours has ${size(u.file.size)}.`),
+      queue.filter((x) => x.state === 'wait').length > 0 && h('label.opt', h('div', h('b', 'Do the same with all others')), all),
+      h('div.modal-actions', h('button.btn.ghost', { onclick: () => close('skip') }, 'Skip'), h('button.btn.ghost', { onclick: () => close('both') }, 'Keep both'), !there.folder && h('button.btn.primary', { onclick: () => close('replace') }, 'Replace')),
+      !there.folder && h('p.dialog-text', h('small', 'If you replace it, the old one stays as an earlier version.'))]) || 'skip';
+    if (all.checked) always = how;
+    return how;
+  });
+  asking = mine.catch(() => {});
+  return mine;
+}
+
+function cancel(u) {
+  u.state = 'skipped';
+  u.x?.abort();
+  if (u.id) del(`/api/uploads/${u.id}`).catch(() => {});
+  draw();
+}
+
+function draw() { drawing ||= requestAnimationFrame(() => { drawing = 0; paint(); }); }
+function paint() {
+  if (!queue.length) { panel?.el.remove(); panel = null; return; }
+  if (!panel) {
+    panel = { title: h('b'), sub: h('small'), bar: h('i'), list: h('div.uploads-list'), rows: new Map() };
+    panel.el = h('section.uploads', { 'aria-label': 'Uploads' }, h('div.uploads-head', h('div', panel.title, panel.sub), h('button.icon-btn', { 'aria-label': 'Show or hide the list', onclick: () => { panel.list.hidden = !panel.list.hidden; } }, icon('list')),
+      h('button.icon-btn', { 'aria-label': 'Close', onclick: close }, icon('x'))), h('div.bar', panel.bar), panel.list);
+    document.body.append(panel.el);
+  }
+  const live = queue.filter((u) => u.state !== 'skipped'), open = live.filter((u) => u.state === 'run' || u.state === 'wait'), bad = live.filter((u) => u.state === 'bad');
+  const all = live.reduce((n, u) => n + u.file.size, 0), at = live.reduce((n, u) => n + (u.state === 'done' ? u.file.size : u.at), 0);
+  const running = queue.filter((u) => u.state === 'run' && u.since), speed = running.reduce((n, u) => n + (u.at - u.from) / Math.max(1, (Date.now() - u.since) / 1000), 0), left = speed > 0 ? (all - at) / speed : 0;
+  panel.title.textContent = open.length ? `Uploading ${many(open.length, 'file')}` : bad.length ? `${many(bad.length, 'file')} didn’t arrive` : `${many(live.length, 'file')} uploaded`;
+  panel.sub.textContent = open.length ? `${size(at)} of ${size(all)}${left > 5 ? ` · about ${left > 5400 ? `${Math.round(left / 3600)} h` : left > 90 ? `${Math.round(left / 60)} min` : `${Math.ceil(left / 5) * 5} s`} left` : ''}` : '';
+  panel.bar.style.width = `${all ? (at / all) * 100 : 100}%`;
+  // the ones that are being worked on, that went wrong, and a few of the others: ten thousand rows help nobody
+  const rows = [...bad, ...queue.filter((u) => u.state === 'run'), ...queue.filter((u) => u.state === 'wait').slice(0, 20), ...queue.filter((u) => u.state === 'done').slice(-20).reverse()].slice(0, 60);
+  panel.list.replaceChildren(...rows.map((u) => h('div.up', h('div', h('b', { title: u.file.name }, u.file.name), h('small', { class: u.state === 'bad' ? 'bad' : '' }, u.text || (u.state === 'run' ? `${size(u.at)} of ${size(u.file.size)}` : size(u.file.size)))),
+    u.state === 'done' ? icon('check') : u.state === 'bad' ? h('button.icon-btn', { 'aria-label': 'Try again', onclick: () => { u.state = 'wait'; u.text = ''; draw(); next(); } }, icon('back')) : h('button.icon-btn', { 'aria-label': 'Cancel', onclick: () => cancel(u) }, icon('x')))));
+  if (!open.length && !bad.length) { clearTimeout(panel.end); panel.end = setTimeout(() => { if (!queue.some((u) => u.state === 'run' || u.state === 'wait' || u.state === 'bad')) { queue.length = 0; draw(); } }, 4000); }
+}
+async function close() {
+  const open = queue.filter((u) => u.state === 'run' || u.state === 'wait');
+  if (open.length) {
+    const yes = await dialog('Stop the uploads?', (end) => [h('p.dialog-text', `${many(open.length, 'file')} won’t be uploaded.`), h('div.modal-actions', h('button.btn.ghost', { onclick: () => end() }, 'Go on'), h('button.btn.danger', { onclick: () => end(true) }, 'Stop'))]);
+    if (!yes) return;
+    open.forEach(cancel);
+  }
+  queue.length = 0;
+  draw();
+}
+addEventListener('beforeunload', (e) => { if (queue.some((u) => u.state === 'run' || u.state === 'wait')) e.preventDefault(); });

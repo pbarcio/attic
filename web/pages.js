@@ -1,0 +1,61 @@
+// The smaller pages: home, favorites, recent, search, trash, activity.
+import { h, icon, get, post, del, size, when, exact, many, tile, empty, act, sure, toast, menu, kind } from './lib.js';
+import { me, to, show, refreshMe } from './app.js';
+import { listing, open, placeName, placeLink, remember } from './files.js';
+import { chooseFiles } from './upload.js';
+
+const VERB = { image: 'Look at it', video: 'Watch', audio: 'Listen', pdf: 'Read on', text: 'Read on' };
+
+export async function home() {
+  const [{ items: opened }, { items: recent }, { items: stars }] = await Promise.all([get('/api/opened'), get('/api/recent'), get('/api/favorites')]);
+  if (!recent.length && !opened.length) {
+    return h('div.hero', h('div.hero-top', h('div', h('div.eyebrow', `Hello ${me.name.split(' ')[0]}`), h('h1', 'Your attic is empty'), h('p', 'What you put in here is on your own server and nowhere else.'), h('button.btn.primary.pill', { onclick: () => chooseFiles({ space: 'mine', path: '' }) }, icon('up'), 'Upload files'))));
+  }
+  const [top, ...rest] = opened.length ? opened : recent, mini = (i) => h('button.mini', { onclick: act(() => open(i)) }, tile(i), h('div', h('b', i.name), h('small', `${placeName(i)} · ${when(i.at || i.time)}`)));
+  const section = (title, page, list) => list.length > 0 && h('section.section', h('div.row-head', h('h2', title), h('a', { href: to(page) }, 'All')), h('div.grid', list.slice(0, 12).map((i) => h('button.cell', { title: i.name, onclick: act(() => open(i, list)) }, tile(i, true), h('div.t', i.name), h('div.d', i.folder ? placeName(i) : `${size(i.size)} · ${when(page === 'recent' ? i.at : i.time)}`)))));
+  return [h('section.hero', h('div.hero-top', h('button', { 'aria-label': top.name, onclick: act(() => open(top)) }, tile(top, true)), h('div', h('div.eyebrow', opened.length ? 'Go on where you were' : 'Just arrived'), h('h1', top.name), h('p', `${placeName(top)} · ${opened.length ? 'opened' : 'added'} ${when(top.at).toLowerCase()}`),
+    h('div.btns', h('button.btn.primary.pill', { onclick: act(() => open(top)) }, icon(kind(top)[0] === 'video' || kind(top)[0] === 'audio' ? 'play' : 'eye'), VERB[kind(top)[0]] || 'Open'), h('a.btn.ghost.pill', { href: placeLink(top) }, icon('folder'), 'Its folder')))),
+  rest.length > 0 && h('div.hero-row', rest.slice(0, 3).map(mini))), section('Favorites', 'favorites', stars), section('New here', 'recent', recent)].filter(Boolean);
+}
+
+const lists = (title, address, nothing) => async () => {
+  const { items } = await get(address), grid = remember('view') === 'grid';
+  return [h('div.head', h('h1', title)), items.length ? listing(items, { grid, place: true }) : nothing()];
+};
+export const favorites = lists('Favorites', '/api/favorites', () => empty('star', 'No favorites yet', 'Choose “Favorite” in the menu of a file or folder, and it is always close by.'));
+export const recent = lists('Recent', '/api/recent', () => empty('clock', 'Nothing new', 'What is uploaded shows up here.'));
+
+export async function search(_, { q = '' }) {
+  if (!q.trim()) return empty('search', 'What are you looking for?', 'Part of a name is enough.');
+  const { items } = await get(`/api/search?q=${encodeURIComponent(q)}`);
+  return [h('div.head', h('div', h('h1', `“${q}”`), h('p', items.length === 200 ? 'The first 200' : items.length ? many(items.length, 'match', 'matches') : ''))), items.length ? listing(items, { place: true }) : empty('search', 'Nothing found', 'Try fewer or other words.')];
+}
+
+export async function trash() {
+  const { items } = await get('/api/trash'), now = Date.now() / 1000;
+  const back = async (list) => { await post('/api/trash/restore', { ids: list.map((i) => i.id) }); toast(list.length === 1 ? `“${list[0].name}” is back` : 'They’re back'); refreshMe(); await show(); };
+  const drop = async (list, all) => {
+    if (!await sure(all ? 'Empty the trash?' : 'Delete it for good?', all ? `${many(items.length, 'thing')} will be deleted for good, also what others threw away in Shared. Nobody can bring them back.` : `Nobody can bring “${list[0].name}” back.`, 'Delete for good', { danger: true })) return;
+    await del('/api/trash', all ? { all: true } : { ids: list.map((i) => i.id) });
+    refreshMe(); await show();
+  };
+  return [h('div.head', h('div', h('h1', 'Trash'), h('p', items.length ? `${size(items.reduce((n, i) => n + i.size, 0))}. Everything is deleted for good after 30 days.` : '')), items.length > 0 && h('button.btn.ghost', { onclick: act(() => drop(items, true)) }, icon('trash'), 'Empty the trash')),
+    items.length ? h('div.panel', items.map((i) => h('div.r.with-place', tile(i), h('div.n', h('div', h('span.name', { title: i.name }, i.name), h('small', `${placeName(i)} · ${size(i.size)}`))), h('span', { title: placeName(i) }, `${placeName(i)}${i.space === 'shared' ? ` · ${i.by}` : ''}`), h('span', size(i.size)), h('span', { title: `Thrown away ${exact(i.at)}` }, `${many(Math.max(0, Math.ceil((i.until - now) / 86400)), 'day')} left`),
+      h('button.icon-btn', { 'aria-label': `What to do with ${i.name}`, onclick: (e) => menu(e.currentTarget, [['back', 'Bring it back', () => back([i])], ['trash', 'Delete for good', () => drop([i]), true]]) }, icon('more')))))
+      : empty('trash', 'The trash is empty', 'What you delete stays here for 30 days.')].filter(Boolean);
+}
+
+const DID = { upload: ['up', 'uploaded'], folder: ['folder', 'made the folder'], move: ['move', 'moved'], copy: ['copy', 'copied'], trash: ['trash', 'threw away'], restore: ['back', 'brought back'], delete: ['trash', 'deleted for good'], version: ['clock', 'brought back an earlier version of'],
+  signin: ['key', 'signed in'], signoutall: ['out', 'signed out all other devices'], join: ['user', 'moved in'], recovery: ['warn', 'signed in with the recovery code'], recoverynew: ['key', 'made a new recovery code'], passkey: ['key', 'added a passkey'], link: ['key', 'connected the sign-in service'], invite: ['users', 'invited'], person: ['users', 'changed an account'], persongone: ['users', 'removed an account'] };
+export async function activity(_, { who = 'me' }) {
+  const all = who === 'all' && me.role === 'owner', box = h('div.panel');
+  let last = 0;
+  const line = (a) => {
+    const [pic, text] = DID[a.what] || ['pulse', a.what], name = a.path?.split('/').pop();
+    return h('div.up', icon(pic), h('div', h('b', { title: a.path }, `${a.you ? 'You' : a.who} ${text} ${a.private ? 'something of their own' : name ? `“${name}”` : a.what === 'invite' ? a.detail : ''}`), h('small', [exact(a.at), a.space && a.path && placeName(a), a.what === 'signin' && a.detail, ['signin', 'recovery', 'join'].includes(a.what) && a.ip].filter(Boolean).join(' · '))));
+  };
+  const more = h('button.btn.ghost', { style: { margin: '18px auto', display: 'flex' }, onclick: act(() => load()) }, 'Show more');
+  const load = async () => { const { items } = await get(`/api/activity?who=${all ? 'all' : 'me'}&before=${last}`); box.append(...items.map(line)); last = items.at(-1)?.id || 0; more.hidden = items.length < 100; };
+  await load();
+  return [h('div.head', h('h1', 'Activity'), me.role === 'owner' && h('div.seg', h('a', { href: to('activity'), class: all ? '' : 'on' }, 'Mine'), h('a', { href: to('activity', { who: 'all' }), class: all ? 'on' : '' }, 'Everybody'))), box, more];
+}
