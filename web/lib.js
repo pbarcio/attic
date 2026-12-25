@@ -70,7 +70,8 @@ const WORDS = {
   inside: 'A folder can’t go into itself.', full: 'There isn’t enough room on the disk.', quota: 'You have used all the room you have here.', big: 'That is too much at once.', code: 'That code isn’t right.', wait: 'Too many tries. Please wait a quarter of an hour.',
   again: 'That took too long. Please start again.', passkey: 'The passkey wasn’t accepted.', nopasskeys: 'Passkeys are turned off here.', provider: 'The sign-in service doesn’t answer.', refused: 'The sign-in service didn’t let you in.', unknown: 'Nobody here belongs to that account. Ask the owner for an invitation.',
   linked: 'That account belongs to somebody here already.', other: 'That is somebody else.', disabled: 'Your account here is turned off.', invite: 'This invitation doesn’t work any more. Ask for a new one.', taken: 'Somebody has moved in already.', personname: 'Please enter a name.', lastway: 'That is the only way you can sign in. Add another one first.',
-  lastowner: 'There has to be at least one owner.', yourself: 'You can’t remove yourself.', confirm: 'Please show that it’s you.', broken: 'It didn’t arrive in one piece.', nopicture: 'There is no preview.', trouble: 'Something went wrong. The server’s log says what.', offline: 'The server can’t be reached.', busy: 'That is being worked on already.', cancelled: 'Cancelled.', nopage: 'That isn’t a page Attic can open.', changed: 'Somebody else has changed this page.',
+  lastowner: 'There has to be at least one owner.', yourself: 'You can’t remove yourself.', confirm: 'Please show that it’s you.', broken: 'It didn’t arrive in one piece.', nopicture: 'There is no preview.', trouble: 'Something went wrong. The server’s log says what.', offline: 'The server can’t be reached.', busy: 'That is being worked on already.', cancelled: 'Cancelled.', closed: 'The server is closed. Open it first.', away: 'Servers can only be opened from home or over your VPN.', noservers: 'Servers are turned off here.', host: 'That address doesn’t work.', user: 'That login doesn’t work.', nologin: 'The server doesn’t take the key.', nosftp: 'The server has SSH, but no SFTP.', noserver: 'The server doesn’t answer.', nokey: 'The key can’t be read any more. Make a new one.', nofolder: 'The folder to begin in isn’t there.', notallowed: 'The login on that server may not look in there.', stranger: 'The server shows another fingerprint than before. Open it to see more.', folder: 'That is a folder.',
+  nopage: 'That isn’t a page Attic can open.', changed: 'Somebody else has changed this page.',
 };
 export class Trouble extends Error {
   constructor(code, status = 0, params = {}) { super(WORDS[code] || 'Something went wrong.'); Object.assign(this, { code, status, params }); }
@@ -188,11 +189,11 @@ const BY = Object.fromEntries(Object.entries(KINDS).flatMap(([k, [pic, list]]) =
 export const ending = (name) => (name.includes('.', 1) ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '');
 export const kind = (i) => (i.folder ? ['folder', 'folder'] : BY[ending(i.name)] || ['other', 'page']);
 const PICTURED = new Set('jpg jpeg png gif webp avif heic heif tif tiff pdf'.split(' '));
-export const hasPicture = (i) => !i.folder && PICTURED.has(ending(i.name));
-// Where a file is: somebody's own, an old version, or a thing in a share (i.share is the link then)
+export const hasPicture = (i) => !i.folder && !i.far && PICTURED.has(ending(i.name));
+// Where a file is: somebody's own, an old version, a thing in a share (i.share is the link then) or on another server (i.far)
 const inShare = (i) => `item=${i.item}&path=${encodeURIComponent(i.path)}`;
 export const thumbUrl = (i, large) => `${i.share ? `/api/s/${i.share}/thumb?${inShare(i)}` : `/api/thumb?${where(i)}`}&v=${i.time}-${i.size}${large ? '&large=1' : ''}`;
-export const rawUrl = (i, more = '') => (i.version ? `/api/versions/${i.version}?${more}` : `${i.share ? `/api/s/${i.share}/raw?${inShare(i)}` : `/api/raw?${where(i)}`}${more && `&${more}`}`);
+export const rawUrl = (i, more = '') => (i.far ? `/api/servers/${i.far}/raw?path=${encodeURIComponent(i.path)}${more && `&${more}`}` : i.version ? `/api/versions/${i.version}?${more}` : `${i.share ? `/api/s/${i.share}/raw?${inShare(i)}` : `/api/raw?${where(i)}`}${more && `&${more}`}`);
 export const save = (href) => { const a = h('a', { href, download: '' }); document.body.append(a); a.click(); a.remove(); };
 export const remember = (k, v) => { try { if (v === undefined) return localStorage.getItem(`attic_${k}`); localStorage.setItem(`attic_${k}`, v); } catch { /* a private window */ } return null; };
 /** The small square in front of a name; for pictures it is the picture. */

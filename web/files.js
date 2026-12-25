@@ -139,8 +139,15 @@ const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true
 const SORTS = { name: ['Name', byName], time: ['Changed', (a, b) => b.time - a.time], size: ['Size', (a, b) => b.size - a.size] };
 const BATCH = 150;
 
-/** Shows files as rows or as pictures, with everything one can do. place: say where each one is. resort: offers to sort. */
-export function listing(items, { grid, place, resort, sorted } = {}) {
+/** Puts a list in the order that was chosen last. */
+export function sorting(items) {
+  const sorted = SORTS[remember('sort')] ? remember('sort') : 'name';
+  items.sort((a, b) => !!b.folder - !!a.folder || (a.folder ? byName(a, b) : SORTS[sorted][1](a, b)));
+  return { items, sorted, resort: (k) => { remember('sort', k); show().catch(oops); } };
+}
+/** Shows files as rows or as pictures, with everything one can do. place: say where each one is. resort: offers to sort.
+ *  own: files that are somewhere else, and what one can do with those ({ bar, menu, open, still }). */
+export function listing(items, { grid, place, resort, sorted, own } = {}) {
   const sel = new Set(), els = new Map(), box = h(grid ? 'div.grid' : 'div.panel'), root = h('div'), bar = h('div.picked', { hidden: true });
   let last = -1, shown = 0;
   const mark = () => {
@@ -148,7 +155,7 @@ export function listing(items, { grid, place, resort, sorted } = {}) {
     root.classList.toggle('picking', sel.size > 0);
     bar.hidden = !sel.size;
     const some = [...sel];
-    if (some.length) bar.replaceChildren(h('b', `${some.length} selected`), ...[['link', 'Share', () => shareDialog(some)], ['down', 'Download', () => download(some)], ['move', 'Move', () => bring(some)], ['copy', 'Copy', () => bring(some, true)], ['trash', 'Trash', () => trash(some)]].map(([pic, name, f]) => h('button.btn', { 'aria-label': name, onclick: act(f) }, icon(pic), h('span', name))),
+    if (some.length) bar.replaceChildren(h('b', `${some.length} selected`), ...(own ? own.bar(some) : [['link', 'Share', () => shareDialog(some)], ['down', 'Download', () => download(some)], ['move', 'Move', () => bring(some)], ['copy', 'Copy', () => bring(some, true)], ['trash', 'Trash', () => trash(some)]]).map(([pic, name, f]) => h('button.btn', { 'aria-label': name, onclick: act(f) }, icon(pic), h('span', name))),
       h('button.icon-btn', { 'aria-label': 'Select nothing', onclick: () => { sel.clear(); mark(); } }, icon('x')));
   };
   const toggle = (i, shift) => {
@@ -158,21 +165,22 @@ export function listing(items, { grid, place, resort, sorted } = {}) {
     last = n;
     mark();
   };
-  const press = (i) => (e) => { if (sel.size || e.shiftKey || e.metaKey || e.ctrlKey) { e.preventDefault(); toggle(i, e.shiftKey); } else act(() => open(i, items))(); };
+  const press = (i) => (e) => { if (sel.size || e.shiftKey || e.metaKey || e.ctrlKey) { e.preventDefault(); toggle(i, e.shiftKey); } else act(() => (own?.open || open)(i, items))(); };
   const one = (i) => {
     const check = h('button.box', { role: 'checkbox', 'aria-checked': 'false', 'aria-label': `Select ${i.name}`, onclick: (e) => { e.stopPropagation(); toggle(i, e.shiftKey); } }, icon('check'));
-    const dots = h('button.icon-btn', { 'aria-label': `What to do with ${i.name}`, onclick: (e) => { e.stopPropagation(); itemMenu(e.currentTarget, i, place && items, () => toggle(i)); } }, icon('more'));
+    const dots = h('button.icon-btn', { 'aria-label': `What to do with ${i.name}`, onclick: (e) => { e.stopPropagation(); if (own) own.menu(e.currentTarget, i, items, () => toggle(i)); else itemMenu(e.currentTarget, i, place && items, () => toggle(i)); } }, icon('more'));
     const sign = (pic) => { const s = icon(pic); s.classList.add(pic === 'star' ? 'star' : 'linked'); return s; }, stared = [i.star && sign('star'), i.links && sign('link')];
     const el = grid
       ? h('div.cell', check, h('button', { style: { width: '100%' }, title: i.name, onclick: press(i) }, tile(i, true), h('div.t', i.name, stared), h('div.d', place ? placeName(i) : i.folder ? when(i.time) : `${size(i.size)} · ${when(i.time)}`)), dots)
       : h('div.r', { class: place ? 'with-place' : '' }, check, h('button.n', { title: i.name, onclick: press(i) }, tile(i), h('div', h('span.name', i.name), stared, h('small', place ? placeName(i) : i.folder ? when(i.time) : `${size(i.size)} · ${when(i.time)}`))),
         place && h('a.at', { href: placeLink(i), title: placeName(i) }, placeName(i)), h('span', i.folder ? '' : size(i.size)), h('span', { title: exact(i.time) }, when(i.time)), dots);
-    el.addEventListener('contextmenu', (e) => { if (e.target.closest('a')) return; e.preventDefault(); itemMenu({ x: e.clientX, y: e.clientY }, i, place && items, () => toggle(i)); });
+    el.addEventListener('contextmenu', (e) => { if (e.target.closest('a')) return; e.preventDefault(); const at = { x: e.clientX, y: e.clientY }; if (own) own.menu(at, i, items, () => toggle(i)); else itemMenu(at, i, place && items, () => toggle(i)); });
+    els.set(i, el);
+    if (own?.still) return el;
     el.draggable = true;
     el.addEventListener('dragstart', (e) => { dragged = sel.has(i) ? [...sel] : [i]; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', i.name); });
     el.addEventListener('dragend', () => { dragged = null; });
     if (i.folder) dropTarget(el, { space: i.space, path: i.path });
-    els.set(i, el);
     return el;
   };
   const more = h('div'), fill = () => { box.append(...items.slice(shown, shown + BATCH).map(one)); shown += BATCH; if (shown >= items.length) { watch.disconnect(); more.remove(); } };
@@ -220,8 +228,7 @@ addEventListener('attic:files', function again() { // not behind a window that i
 export async function page([space = 'mine', ...rest]) {
   if (!SPACES[space]) space = 'mine';
   const path = rest.join('/'), { items } = await get(`/api/files?${where({ space, path })}`);
-  const at = { space, path }, sorted = SORTS[remember('sort')] ? remember('sort') : 'name', grid = remember('view') === 'grid';
-  items.sort((a, b) => !!b.folder - !!a.folder || (a.folder ? byName(a, b) : SORTS[sorted][1](a, b)));
+  const at = { space, path }, { sorted } = sorting(items), grid = remember('view') === 'grid';
   const change = (k, v) => { remember(k, v); show().catch(oops); };
   const crumb = path && h('div.crumbs', crumbs(space, path));
   if (crumb) for (const a of crumb.querySelectorAll('a')) dropTarget(a, { space, path: a.dataset.drop });

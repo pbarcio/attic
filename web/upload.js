@@ -1,7 +1,7 @@
 // Uploads: a queue that sends files in pieces, goes on after a break, and asks when a name is taken.
 import { h, icon, get, post, del, size, dialog, many, when, brief, Trouble } from './lib.js';
 
-const queue = []; // { file, space, dir, folder, at, state: wait | run | done | bad | skipped, id, text }
+const queue = []; // { file, space, dir, folder, at, state: wait | run | done | bad | skipped, id, text }; what the server does by itself has a job
 const AT_ONCE = 3;
 let panel = null, always = '', asking = Promise.resolve(), drawing = 0;
 
@@ -42,12 +42,32 @@ export function send(list, to) {
   for (const { file, folder } of list) if (!junk.has(file.name)) queue.push({ file: to.seal ? to.seal(file) : file, folder, to, space: to.space, dir: to.path, at: 0, state: 'wait' });
   if (queue.length) { draw(); next(); }
 }
+/** Work that goes on on the server is shown here too: copying from another server, unpacking. */
+export async function watch(quiet) {
+  let list;
+  try { list = (await get('/api/jobs')).items; } catch (e) { if (e.code === 'signin') return; list = null; } // no connection: ask again
+  for (const j of list || []) {
+    let u = queue.find((x) => x.job === j.id);
+    const over = !['run', 'wait'].includes(j.state);
+    if (!u) { if (seen.has(j.id) || (quiet && over)) continue; seen.add(j.id); queue.push(u = { job: j.id, file: {}, to: {}, space: j.space, dir: j.path, what: j.what }); }
+    const was = u.state;
+    if (was === 'skipped') continue;
+    if (!u.since && j.state === 'run') Object.assign(u, { since: Date.now(), from: j.at });
+    Object.assign(u, { file: { name: j.title, size: j.size }, at: j.at, state: j.state === 'stopped' ? 'skipped' : j.state, note: j.of > 1 ? `${j.files.toLocaleString()} of ${many(j.of, 'file')}` : '', text: j.state === 'bad' ? new Trouble(j.error).message : j.state === 'done' && j.left ? `${many(j.left, 'thing')} couldn’t be taken along` : '' });
+    if (over && was !== u.state) { dispatchEvent(new Event('attic:changed')); dispatchEvent(new Event('attic:files')); }
+  }
+  draw();
+  clearTimeout(watching);
+  if (!list || queue.some((u) => u.job && (u.state === 'run' || u.state === 'wait'))) watching = setTimeout(watch, list ? 1000 : 5000);
+}
+const seen = new Set(), DOING = { fetch: ['Copying', 'Copied'], unpack: ['Unpacking', 'Unpacked'] };
+let watching = 0;
 /** Ends when nothing is on its way any more. */
 export const arrived = () => new Promise((ok) => { const look = () => { if (queue.some((u) => u.state === 'run' || u.state === 'wait')) setTimeout(look, 300); else ok(!queue.some((u) => u.state === 'bad')); }; look(); });
 
 function next() {
-  while (queue.filter((u) => u.state === 'run').length < AT_ONCE) {
-    const u = queue.find((x) => x.state === 'wait');
+  while (queue.filter((u) => u.state === 'run' && !u.job).length < AT_ONCE) {
+    const u = queue.find((x) => x.state === 'wait' && !x.job);
     if (!u) break;
     u.state = 'run';
     run(u).then((ok) => { u.state = ok === 'skipped' ? ok : 'done'; u.path = ok?.path; }, (e) => { if (u.state !== 'skipped') { u.state = 'bad'; u.text = e.message; if (!(e instanceof Trouble)) console.error(e); } })
@@ -161,6 +181,7 @@ function tops(list) {
 function cancel(u) {
   u.state = 'skipped';
   u.x?.abort();
+  if (u.job) del(`/api/jobs/${u.job}`).catch(() => {});
   if (u.id) del(`${u.base}/${u.id}`).catch(() => {});
   draw();
 }
@@ -169,7 +190,7 @@ function draw() { drawing ||= requestAnimationFrame(() => { drawing = 0; paint()
 function paint() {
   if (!queue.length && !picking) { panel?.el.remove(); panel = null; return; }
   if (!panel) {
-    panel = { share: h('button.btn.ghost.small', { hidden: true, onclick: () => { const d = queue.filter((u) => u.path !== undefined && u.state === 'done' && !u.to.seal); dispatchEvent(new CustomEvent('attic:share', { detail: tops(d) })); } }, 'Share'), title: h('b'), sub: h('small'), bar: h('i'), list: h('div.uploads-list', { hidden: innerWidth < 700 }) };
+    panel = { share: h('button.btn.ghost.small', { hidden: true, onclick: () => { const d = queue.filter((u) => u.path !== undefined && u.state === 'done' && !u.to.seal && !u.job); dispatchEvent(new CustomEvent('attic:share', { detail: tops(d) })); } }, 'Share'), title: h('b'), sub: h('small'), bar: h('i'), list: h('div.uploads-list', { hidden: innerWidth < 700 }) };
     panel.el = h('section.uploads', { 'aria-label': 'Uploads' }, h('div.uploads-head', h('span.done', icon('check')), h('div', panel.title, panel.sub), panel.share, h('button.icon-btn', { 'aria-label': 'Show or hide the list', onclick: () => { panel.list.hidden = !panel.list.hidden; } }, icon('list')),
       h('button.icon-btn', { 'aria-label': 'Close', onclick: close }, icon('x'))), h('div.bar', panel.bar), panel.list);
     document.body.append(panel.el);
@@ -180,19 +201,20 @@ function paint() {
   const all = live.reduce((n, u) => n + u.file.size, 0), at = live.reduce((n, u) => n + (u.state === 'done' ? u.file.size : u.at), 0);
   const running = queue.filter((u) => u.state === 'run' && u.since), speed = running.reduce((n, u) => n + (u.at - u.from) / Math.max(1, (Date.now() - u.since) / 1000), 0), left = speed > 0 ? (all - at) / speed : 0;
   panel.el.classList.toggle('arrived', !open.length && !bad.length);
-  panel.title.textContent = open.length ? `Uploading ${live.length > 1 ? many(open.length, 'file') : brief(live[0].file.name)}` : bad.length ? `${many(bad.length, 'file')} didn’t arrive` : live.length === 1 ? 'Uploaded' : `${many(live.length, 'file')} uploaded`;
-  panel.sub.textContent = open.length ? `${size(at)} of ${size(all)}${left > 5 ? ` · about ${left > 5400 ? `${Math.round(left / 3600)} h` : left > 90 ? `${Math.round(left / 60)} min` : `${Math.ceil(left / 5) * 5} s`} left` : ''}` : bad.length ? 'Tap the arrow to try again' : `${live.length === 1 ? `${brief(live[0].file.name)} · ` : ''}${size(all)}`;
-  panel.share.hidden = open.length > 0 || !live.some((u) => u.state === 'done' && !u.to.share && !u.to.seal);
+  const [doing, did] = live.every((u) => u.job && u.what === live[0].what) && DOING[live[0]?.what] || (live.some((u) => u.job) ? ['Bringing in', 'Arrived'] : ['Uploading', 'Uploaded']);
+  panel.title.textContent = open.length ? `${doing} ${live.length > 1 ? many(open.length, open[0].job ? 'thing' : 'file') : brief(live[0].file.name)}` : bad.length ? `${many(bad.length, bad[0].job ? 'thing' : 'file')} didn’t arrive` : live.length === 1 ? did : live.some((u) => u.job) ? `${many(live.length, 'thing')} arrived` : `${many(live.length, 'file')} uploaded`;
+  panel.sub.textContent = open.length ? `${size(at)} of ${size(all)}${left > 5 ? ` · about ${left > 5400 ? `${Math.round(left / 3600)} h` : left > 90 ? `${Math.round(left / 60)} min` : `${Math.ceil(left / 5) * 5} s`} left` : ''}` : bad.length ? (bad.every((u) => u.job) ? bad[0].text : 'Tap the arrow to try again') : `${live.length === 1 ? `${brief(live[0].file.name)} · ` : ''}${size(all)}`;
+  panel.share.hidden = open.length > 0 || !live.some((u) => u.state === 'done' && !u.to.share && !u.to.seal && !u.job);
   panel.bar.style.width = `${all ? (at / all) * 100 : 100}%`;
   // the ones that are being worked on, that went wrong, and a few of the others: ten thousand rows help nobody
   const rows = [...bad, ...queue.filter((u) => u.state === 'run'), ...queue.filter((u) => u.state === 'wait').slice(0, 20), ...queue.filter((u) => u.state === 'done').slice(-20).reverse()].slice(0, 60);
-  panel.list.replaceChildren(...rows.map((u) => h('div.up', h('div', h('b', { title: u.file.name }, u.file.name), h('small', { class: u.state === 'bad' ? 'bad' : '' }, u.text || (u.state === 'run' ? `${size(u.at)} of ${size(u.file.size)}` : size(u.file.size)))),
-    u.state === 'done' ? icon('check') : u.state === 'bad' ? h('button.icon-btn', { 'aria-label': 'Try again', onclick: () => { u.state = 'wait'; u.text = ''; draw(); next(); } }, icon('back')) : h('button.icon-btn', { 'aria-label': 'Cancel', onclick: () => cancel(u) }, icon('x')))));
+  panel.list.replaceChildren(...rows.map((u) => h('div.up', h('div', h('b', { title: u.file.name }, u.file.name), h('small', { class: u.state === 'bad' ? 'bad' : '' }, u.text || (u.state === 'run' ? `${u.note ? `${u.note} · ` : ''}${size(u.at)} of ${size(u.file.size)}` : u.job && u.state === 'wait' ? 'Waits for its turn' : size(u.file.size)))),
+    u.state === 'done' ? icon('check') : u.state === 'bad' && u.job ? icon('warn') : u.state === 'bad' ? h('button.icon-btn', { 'aria-label': 'Try again', onclick: () => { u.state = 'wait'; u.text = ''; draw(); next(); } }, icon('back')) : h('button.icon-btn', { 'aria-label': 'Cancel', onclick: () => cancel(u) }, icon('x')))));
   if (!open.length && !bad.length) { clearTimeout(panel.end); panel.end = setTimeout(() => { if (!queue.some((u) => u.state === 'run' || u.state === 'wait' || u.state === 'bad')) { queue.length = 0; draw(); } }, 9000); }
 }
 async function close() {
   picking?.remove(); picking = null;
-  const open = queue.filter((u) => u.state === 'run' || u.state === 'wait');
+  const open = queue.filter((u) => !u.job && (u.state === 'run' || u.state === 'wait'));
   if (open.length) {
     const yes = await dialog('Stop the uploads?', (end) => [h('p.dialog-text', `${many(open.length, 'file')} won’t be uploaded.`), h('div.modal-actions', h('button.btn.ghost', { onclick: () => end() }, 'Go on'), h('button.btn.danger', { onclick: () => end(true) }, 'Stop'))]);
     if (!yes) return;
@@ -201,4 +223,4 @@ async function close() {
   queue.length = 0;
   draw();
 }
-addEventListener('beforeunload', (e) => { if (queue.some((u) => u.state === 'run' || u.state === 'wait')) e.preventDefault(); });
+addEventListener('beforeunload', (e) => { if (queue.some((u) => !u.job && (u.state === 'run' || u.state === 'wait'))) e.preventDefault(); });

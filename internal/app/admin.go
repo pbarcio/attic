@@ -18,7 +18,7 @@ func (c *call) me() error {
 	if err := c.a.db.QueryRow("SELECT ntfy FROM people WHERE id = ?", c.p.ID).Scan(&topic); err != nil {
 		return err
 	}
-	return c.json(map[string]any{"topic": topic, "ntfy": c.a.cfg.Ntfy, "name": c.p.Name, "role": c.p.Role, "used": used, "quota": c.p.Quota, "free": max(free-spare, 0), "fresh": c.a.now().Unix()-c.s.Fresh < int64(freshFor.Seconds())})
+	return c.json(map[string]any{"topic": topic, "ntfy": c.a.cfg.Ntfy, "name": c.p.Name, "role": c.p.Role, "servers": c.p.Role == "owner" && c.a.cfg.Servers != "off", "used": used, "quota": c.p.Quota, "free": max(free-spare, 0), "fresh": c.a.now().Unix()-c.s.Fresh < int64(freshFor.Seconds())})
 }
 
 func (c *call) rename() error {

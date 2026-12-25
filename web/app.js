@@ -5,7 +5,8 @@ import * as pages from './pages.js';
 import * as account from './account.js';
 import { door } from './door.js';
 import * as shares from './shares.js';
-import { chooseFiles } from './upload.js';
+import { chooseFiles, watch } from './upload.js';
+import * as servers from './servers.js';
 
 let docs = null; // with the editor it is large, so it comes when it is needed
 const later = (what) => async (...a) => { docs ??= await import('./docs.js'); return docs[what](...a); };
@@ -24,15 +25,16 @@ export const go = (...where) => { location.hash = to(...where); };
 // page: [name in the menu, picture, what draws it, only for owners]
 const PAGES = {
   '': ['Home', 'home', pages.home], files: ['Files', 'folder', files.page], docs: ['Documents', 'page', later('overview')], page: ['Documents', 'page', later('page')], favorites: ['Favorites', 'star', pages.favorites], recent: ['Recent', 'clock', pages.recent], search: ['Search', 'search', pages.search],
-  shares: ['Shares', 'link', shares.page], trash: ['Trash', 'trash', pages.trash], activity: ['Activity', 'pulse', pages.activity], people: ['People', 'users', account.people, true], account: ['Account', 'user', account.account],
+  shares: ['Shares', 'link', shares.page], servers: ['Servers', 'server', servers.page, true], trash: ['Trash', 'trash', pages.trash], activity: ['Activity', 'pulse', pages.activity], people: ['People', 'users', account.people, true], account: ['Account', 'user', account.account],
 };
-const MENU = ['', 'files', 'docs', 'shares', 'favorites', null, 'activity', 'trash', 'people'];
+const MENU = ['', 'files', 'docs', 'shares', 'servers', 'favorites', null, 'activity', 'trash', 'people'];
 
+const mayGo = (k) => k !== null && (!PAGES[k][3] || me.role === 'owner') && (k !== 'servers' || me.servers);
 function menuLinks() {
   return MENU.map((k) => {
     if (k === null) return h('div.nav-sec', 'More');
-    const [name, pic, , owners] = PAGES[k];
-    return (!owners || me.role === 'owner') && h('a', { href: to(k), 'data-page': k }, icon(pic), name);
+    const [name, pic] = PAGES[k];
+    return mayGo(k) && h('a', { href: to(k), 'data-page': k }, icon(pic), name);
   });
 }
 function build() {
@@ -46,7 +48,7 @@ function build() {
       else if (there) history.back();
     }, 220);
   });
-  const more = (e) => menu(e.currentTarget, MENU.slice(4).filter((k) => k !== null && (!PAGES[k][3] || me.role === 'owner')).concat('account').map((k) => [PAGES[k][1], PAGES[k][0], () => go(k)]));
+  const more = (e) => menu(e.currentTarget, MENU.slice(4).filter(mayGo).concat('account').map((k) => [PAGES[k][1], PAGES[k][0], () => go(k)]));
   frame = { input, page: h('main.page'), nav: h('nav.nav', { 'aria-label': 'Menu' }), foot: h('div.foot') };
   document.body.replaceChildren(
     h('aside.sidebar', h('a.brand', { href: '#/' }, h('img', { src: '/logo.svg', alt: '' }), h('span', 'Attic')), frame.nav, frame.foot),
@@ -74,7 +76,7 @@ export async function show() {
   if (name === 'confirmed') { new BroadcastChannel('attic').postMessage('confirmed'); window.close(); }
   if (!status.signedIn || name === 'join' || name === 'confirmed') { frame = null; return door(status, name, rest, q); }
   if (name === 'signin') { history.replaceState(null, '', '#/account'); if (q.error) toast(new Trouble(q.error).message, { bad: true }); return show(); }
-  if (!frame) { build(); await refreshMe(); add(frame.nav, menuLinks()); }
+  if (!frame) { build(); await refreshMe(); add(frame.nav, menuLinks()); watch(true); }
   const page = PAGES[name] || ['Nothing here', 'x', () => empty('search', 'There is nothing here', 'This address leads nowhere.')], mine = ++turn;
   if (name !== 'page' && name !== 'docs') docs?.leave();
   document.title = name === 'page' ? `${(rest.at(-1) || '').replace(/\.md$/i, '')} · Attic` : name ? `${page[0]} · Attic` : 'Attic';
