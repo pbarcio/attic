@@ -1,14 +1,25 @@
 // Uploads: a queue that sends files in pieces, goes on after a break, and asks when a name is taken.
-import { h, icon, get, post, del, size, dialog, many, when, Trouble } from './lib.js';
+import { h, icon, get, post, del, size, dialog, many, when, brief, Trouble } from './lib.js';
 
 const queue = []; // { file, space, dir, folder, at, state: wait | run | done | bad | skipped, id, text }
 const AT_ONCE = 3;
 let panel = null, always = '', asking = Promise.resolve(), drawing = 0;
 
+let picking = null;
+/** Asks for files. The field has to be part of the page: Safari on the iPhone throws away one that isn't, and with it the answer. */
 export function chooseFiles(to, folder) {
-  const input = h('input', { type: 'file', multiple: true, webkitdirectory: !!folder });
-  input.addEventListener('change', () => send([...input.files].map((file) => ({ file, folder: (file.webkitRelativePath || '').split('/').slice(0, -1).join('/') })), to));
+  picking?.remove();
+  const input = picking = h('input', { type: 'file', multiple: true, webkitdirectory: !!folder, class: 'picker', tabIndex: -1, 'aria-hidden': 'true' });
+  const end = () => { input.remove(); if (picking === input) picking = null; draw(); };
+  input.addEventListener('cancel', end);
+  input.addEventListener('change', () => {
+    const list = [...input.files].map((file) => ({ file, folder: (file.webkitRelativePath || '').split('/').slice(0, -1).join('/') }));
+    end();
+    send(list, to);
+  });
+  document.body.append(input);
   input.click();
+  draw(); // behind the chooser. It is what one sees while the phone still gets the photos ready
 }
 
 /** What was dropped on the page, folders with everything in them. */
@@ -125,26 +136,30 @@ function cancel(u) {
 
 function draw() { drawing ||= requestAnimationFrame(() => { drawing = 0; paint(); }); }
 function paint() {
-  if (!queue.length) { panel?.el.remove(); panel = null; return; }
+  if (!queue.length && !picking) { panel?.el.remove(); panel = null; return; }
   if (!panel) {
     panel = { title: h('b'), sub: h('small'), bar: h('i'), list: h('div.uploads-list', { hidden: innerWidth < 700 }) };
-    panel.el = h('section.uploads', { 'aria-label': 'Uploads' }, h('div.uploads-head', h('div', panel.title, panel.sub), h('button.icon-btn', { 'aria-label': 'Show or hide the list', onclick: () => { panel.list.hidden = !panel.list.hidden; } }, icon('list')),
+    panel.el = h('section.uploads', { 'aria-label': 'Uploads' }, h('div.uploads-head', h('span.done', icon('check')), h('div', panel.title, panel.sub), h('button.icon-btn', { 'aria-label': 'Show or hide the list', onclick: () => { panel.list.hidden = !panel.list.hidden; } }, icon('list')),
       h('button.icon-btn', { 'aria-label': 'Close', onclick: close }, icon('x'))), h('div.bar', panel.bar), panel.list);
     document.body.append(panel.el);
   }
+  panel.el.classList.toggle('getting', !queue.length);
+  if (!queue.length) { panel.title.textContent = 'Getting your files ready…'; panel.sub.textContent = 'Large photos and videos take a moment'; panel.list.replaceChildren(); return; }
   const live = queue.filter((u) => u.state !== 'skipped'), open = live.filter((u) => u.state === 'run' || u.state === 'wait'), bad = live.filter((u) => u.state === 'bad');
   const all = live.reduce((n, u) => n + u.file.size, 0), at = live.reduce((n, u) => n + (u.state === 'done' ? u.file.size : u.at), 0);
   const running = queue.filter((u) => u.state === 'run' && u.since), speed = running.reduce((n, u) => n + (u.at - u.from) / Math.max(1, (Date.now() - u.since) / 1000), 0), left = speed > 0 ? (all - at) / speed : 0;
-  panel.title.textContent = open.length ? `Uploading ${many(open.length, 'file')}` : bad.length ? `${many(bad.length, 'file')} didn’t arrive` : `${many(live.length, 'file')} uploaded`;
-  panel.sub.textContent = open.length ? `${size(at)} of ${size(all)}${left > 5 ? ` · about ${left > 5400 ? `${Math.round(left / 3600)} h` : left > 90 ? `${Math.round(left / 60)} min` : `${Math.ceil(left / 5) * 5} s`} left` : ''}` : '';
+  panel.el.classList.toggle('arrived', !open.length && !bad.length);
+  panel.title.textContent = open.length ? `Uploading ${live.length > 1 ? many(open.length, 'file') : brief(live[0].file.name)}` : bad.length ? `${many(bad.length, 'file')} didn’t arrive` : live.length === 1 ? 'Uploaded' : `${many(live.length, 'file')} uploaded`;
+  panel.sub.textContent = open.length ? `${size(at)} of ${size(all)}${left > 5 ? ` · about ${left > 5400 ? `${Math.round(left / 3600)} h` : left > 90 ? `${Math.round(left / 60)} min` : `${Math.ceil(left / 5) * 5} s`} left` : ''}` : bad.length ? 'Tap the arrow to try again' : `${live.length === 1 ? `${brief(live[0].file.name)} · ` : ''}${size(all)}`;
   panel.bar.style.width = `${all ? (at / all) * 100 : 100}%`;
   // the ones that are being worked on, that went wrong, and a few of the others: ten thousand rows help nobody
   const rows = [...bad, ...queue.filter((u) => u.state === 'run'), ...queue.filter((u) => u.state === 'wait').slice(0, 20), ...queue.filter((u) => u.state === 'done').slice(-20).reverse()].slice(0, 60);
   panel.list.replaceChildren(...rows.map((u) => h('div.up', h('div', h('b', { title: u.file.name }, u.file.name), h('small', { class: u.state === 'bad' ? 'bad' : '' }, u.text || (u.state === 'run' ? `${size(u.at)} of ${size(u.file.size)}` : size(u.file.size)))),
     u.state === 'done' ? icon('check') : u.state === 'bad' ? h('button.icon-btn', { 'aria-label': 'Try again', onclick: () => { u.state = 'wait'; u.text = ''; draw(); next(); } }, icon('back')) : h('button.icon-btn', { 'aria-label': 'Cancel', onclick: () => cancel(u) }, icon('x')))));
-  if (!open.length && !bad.length) { clearTimeout(panel.end); panel.end = setTimeout(() => { if (!queue.some((u) => u.state === 'run' || u.state === 'wait' || u.state === 'bad')) { queue.length = 0; draw(); } }, 4000); }
+  if (!open.length && !bad.length) { clearTimeout(panel.end); panel.end = setTimeout(() => { if (!queue.some((u) => u.state === 'run' || u.state === 'wait' || u.state === 'bad')) { queue.length = 0; draw(); } }, 9000); }
 }
 async function close() {
+  picking?.remove(); picking = null;
   const open = queue.filter((u) => u.state === 'run' || u.state === 'wait');
   if (open.length) {
     const yes = await dialog('Stop the uploads?', (end) => [h('p.dialog-text', `${many(open.length, 'file')} won’t be uploaded.`), h('div.modal-actions', h('button.btn.ghost', { onclick: () => end() }, 'Go on'), h('button.btn.danger', { onclick: () => end(true) }, 'Stop'))]);

@@ -109,6 +109,10 @@ export const many = (n, one, more = `${one}s`) => `${n.toLocaleString()} ${n ===
 
 // ---- telling and asking
 
+/** A long name, shortened in the middle: the beginning and the ending say the most. */
+export const brief = (name, max = 34) => { const c = [...name]; return c.length <= max ? name : `${c.slice(0, max - 13).join('')}…${c.slice(-12).join('')}`; };
+export const touch = matchMedia('(pointer: coarse)').matches;
+
 let toastEnd;
 export function toast(text, { undo, bad } = {}) {
   document.querySelector('.toast')?.remove();

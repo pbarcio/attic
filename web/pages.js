@@ -1,5 +1,5 @@
 // The smaller pages: home, favorites, recent, search, trash, activity.
-import { h, icon, get, post, del, size, when, exact, many, tile, empty, act, sure, toast, menu, kind } from './lib.js';
+import { h, icon, get, post, del, size, when, exact, many, tile, empty, act, sure, toast, menu, kind, brief } from './lib.js';
 import { me, to, show, refreshMe } from './app.js';
 import { listing, open, placeName, placeLink, remember } from './files.js';
 import { chooseFiles } from './upload.js';
@@ -33,9 +33,9 @@ export async function search(_, { q = '' }) {
 
 export async function trash() {
   const { items } = await get('/api/trash'), now = Date.now() / 1000;
-  const back = async (list) => { await post('/api/trash/restore', { ids: list.map((i) => i.id) }); toast(list.length === 1 ? `“${list[0].name}” is back` : 'They’re back'); refreshMe(); await show(); };
+  const back = async (list) => { await post('/api/trash/restore', { ids: list.map((i) => i.id) }); toast(list.length === 1 ? `“${brief(list[0].name)}” is back` : 'They’re back'); refreshMe(); await show(); };
   const drop = async (list, all) => {
-    if (!await sure(all ? 'Empty the trash?' : 'Delete it for good?', all ? `${many(items.length, 'thing')} will be deleted for good, also what others threw away in Shared. Nobody can bring them back.` : `Nobody can bring “${list[0].name}” back.`, 'Delete for good', { danger: true })) return;
+    if (!await sure(all ? 'Empty the trash?' : 'Delete it for good?', all ? `${many(items.length, 'thing')} will be deleted for good, also what others threw away in Shared. Nobody can bring them back.` : `Nobody can bring “${brief(list[0].name, 60)}” back.`, 'Delete for good', { danger: true })) return;
     await del('/api/trash', all ? { all: true } : { ids: list.map((i) => i.id) });
     refreshMe(); await show();
   };

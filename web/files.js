@@ -1,5 +1,5 @@
 // Folders: showing them, choosing things in them, and everything one can do with a file.
-import { h, icon, add, get, post, size, when, exact, many, toast, act, dialog, ask, menu, empty, spinner, tile, where, oops } from './lib.js';
+import { h, icon, add, get, post, size, when, exact, many, toast, act, dialog, ask, menu, empty, spinner, tile, where, oops, brief, touch } from './lib.js';
 import { to, go, show, refreshMe } from './app.js';
 import { chooseFiles, dropped, send } from './upload.js';
 import { view } from './view.js';
@@ -42,7 +42,7 @@ export async function trash(items) {
   await post('/api/trash', { items: items.map(({ space, path }) => ({ space, path })) });
   await changed();
   const gone = new Set(items.map((i) => `${i.space}/${i.path}`));
-  toast(items.length === 1 ? `“${items[0].name}” is in the trash` : `${many(items.length, 'thing')} are in the trash`, { undo: act(async () => {
+  toast(items.length === 1 ? `“${brief(items[0].name)}” is in the trash` : `${many(items.length, 'thing')} are in the trash`, { undo: act(async () => {
     const { items: all } = await get('/api/trash'), ids = [];
     for (const t of all) if (gone.delete(`${t.space}/${t.path}`)) ids.push(t.id);
     await post('/api/trash/restore', { ids });
@@ -72,14 +72,14 @@ async function bring(items, copy) {
   if (!at) return;
   await post(copy ? '/api/copy' : '/api/move', { items: items.map(({ space, path }) => ({ space, path })), to: at });
   await changed();
-  toast(`${copy ? 'Copied' : 'Moved'} to ${at.path.split('/').pop() || SPACES[at.space]}`);
+  toast(`${copy ? 'Copied' : 'Moved'} to ${brief(at.path.split('/').pop()) || SPACES[at.space]}`);
 }
 const moveInto = async (items, at) => {
   const some = items.filter((i) => !(i.space === at.space && (i.path === at.path || up(i.path) === at.path)));
   if (!some.length) return;
   await post('/api/move', { items: some.map(({ space, path }) => ({ space, path })), to: at });
   await changed();
-  toast(`${some.length === 1 ? `“${some[0].name}”` : many(some.length, 'thing')} moved`);
+  toast(`${some.length === 1 ? `“${brief(some[0].name)}”` : many(some.length, 'thing')} moved`);
 };
 
 export function itemMenu(at, i, list, pickIt) {
@@ -227,6 +227,6 @@ export async function page([space = 'mine', ...rest]) {
         h('button.icon-btn', { 'aria-label': 'More', onclick: (e) => menu(e.currentTarget, [['up', 'Upload files', () => chooseFiles(at)], ['plus', 'New folder', () => newFolder(at)], items.length > 0 && ['down', 'Download everything', () => download([{ space, path, name: path.split('/').pop() || 'Attic', folder: true }])], null,
           ...Object.entries(SORTS).map(([k, [name]]) => [k === sorted ? 'check' : 'list', `Sort by ${name.toLowerCase()}`, () => change('sort', k)])]) }, icon('more')))),
     items.length ? listing(items, { grid, sorted, resort: (k) => change('sort', k) })
-      : empty('folder', path ? 'This folder is empty' : space === 'shared' ? 'Nothing is shared yet' : 'Your attic is empty', space === 'shared' && !path ? 'Everybody who lives here sees what is in this folder.' : 'Drag files here, or choose some.', h('button.btn.primary.pill', { onclick: () => chooseFiles(at) }, icon('up'), 'Upload files')),
+      : empty('folder', path ? 'This folder is empty' : space === 'shared' ? 'Nothing is shared yet' : 'Your attic is empty', space === 'shared' && !path ? 'Everybody who lives here sees what is in this folder.' : touch ? 'Photos, videos, documents: put in what you like.' : 'Drag files here, or choose some.', h('button.btn.primary.pill', { onclick: () => chooseFiles(at) }, icon('up'), 'Upload files')),
   ].filter(Boolean);
 }
