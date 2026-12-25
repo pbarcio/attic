@@ -11,13 +11,17 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"golang.org/x/crypto/ssh"
 
@@ -25,7 +29,7 @@ import (
 	"github.com/pbarcio/attic/internal/remote"
 )
 
-// Servers: looking at files on another server over SFTP, downloading them and copying them into Attic. Nothing over there can
+// Servers: looking at files on another server, over SFTP or in its shared folders (SMB), downloading them and copying them into Attic. Nothing over there can
 // be changed from here. Only an owner can do it, only from home (config.go), and opening one asks for the passkey again.
 
 const (
@@ -35,6 +39,8 @@ const (
 
 type server struct {
 	ID     int64  `json:"id"`
+	Kind   string `json:"kind"`  // sftp or smb
+	Login  string `json:"login"` // key, password or guest
 	Name   string `json:"name"`
 	Host   string `json:"host"`
 	Port   int    `json:"port"`
@@ -46,12 +52,13 @@ type server struct {
 	Open   bool   `json:"open"`
 	known  string
 	key    []byte
+	secret []byte // the password, encrypted
 }
 
-const serverRow = "id, name, host, port, user, dir, public, known, key, used"
+const serverRow = "id, kind, login, secret, name, host, port, user, dir, public, known, key, used"
 
 func (s *server) row() []any {
-	return []any{&s.ID, &s.Name, &s.Host, &s.Port, &s.User, &s.Dir, &s.Public, &s.known, &s.key, &s.Used}
+	return []any{&s.ID, &s.Kind, &s.Login, &s.secret, &s.Name, &s.Host, &s.Port, &s.User, &s.Dir, &s.Public, &s.known, &s.key, &s.Used}
 }
 
 // ---- the keys
@@ -88,6 +95,11 @@ func (a *App) vault() (cipher.AEAD, error) {
 	return cipher.NewGCM(block)
 }
 
+// passwordFor is what a password is tied to: it can't be sent to another server, or for somebody else, than it was typed in for.
+func (s server) passwordFor(person int64) []byte {
+	return fmt.Appendf(nil, "%d password %s %s %d %s", person, s.Kind, s.Host, s.Port, s.User)
+}
+
 // newKey makes a pair of keys. The private one leaves this function encrypted.
 func (a *App) newKey(person int64) (public string, private []byte, err error) {
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
@@ -113,12 +125,27 @@ func (a *App) newKey(person int64) (public string, private []byte, err error) {
 }
 
 func (a *App) login(person int64, s server) (remote.Login, error) {
-	l := remote.Login{Host: s.Host, Port: s.Port, User: s.User, Known: s.known}
+	l := remote.Login{SMB: s.Kind == "smb", Host: s.Host, Port: s.Port, User: s.User, Known: s.known}
+	if s.Login == "guest" {
+		l.User = ""
+		return l, nil
+	}
 	v, err := a.vault()
 	if err != nil {
 		return l, err
 	}
 	n := v.NonceSize()
+	if s.Login == "password" {
+		if len(s.secret) < n {
+			return l, no(409, "badlogin")
+		}
+		b, err := v.Open(nil, s.secret[:n], s.secret[n:], s.passwordFor(person))
+		if err != nil {
+			return l, no(409, "badlogin") // the file with the key for it is another one now: it has to be typed in again
+		}
+		l.Password = string(b)
+		return l, nil
+	}
 	if len(s.key) < n {
 		return l, no(409, "nokey")
 	}
@@ -220,9 +247,13 @@ func (a *App) lineFail(s server, err error) error {
 	case errors.As(err, &st):
 		return fail{Status: 409, Code: "stranger", Params: map[string]any{"mark": st.Mark, "known": remote.Mark(s.known)}}
 	case errors.Is(err, remote.ErrLogin):
-		return no(409, "nologin")
+		return no(409, map[string]string{"key": "nologin", "password": "badlogin", "guest": "noguest"}[s.Login])
+	case errors.Is(err, remote.ErrFiles) && s.Kind == "smb":
+		return no(409, "nosmb")
 	case errors.Is(err, remote.ErrFiles):
 		return no(409, "nosftp")
+	case errors.Is(err, remote.ErrReach) && strings.HasSuffix(strings.ToLower(s.Host), ".local"):
+		return no(502, "nolocal")
 	case errors.Is(err, remote.ErrReach):
 		return no(502, "noserver")
 	}
@@ -305,26 +336,101 @@ func (c *call) serverList() error {
 }
 
 type serverSaid struct {
-	Name, Host, User, Dir string
-	Port                  int
+	Kind, Login, Name, Host, User, Dir string
+	Port                               int
+	Password                           *string // not there: as it was
+	Connect                            bool    // only keep it if it can be opened, and open it
+	Trust                              string  // for that: the fingerprint somebody has seen
 }
 
-func (c *call) serverSaid() (q serverSaid, err error) {
-	if err := c.read(&q); err != nil {
-		return q, err
+// address takes apart what people know as an address: smb://tower/Media, sftp://sam@tower:2222, or \\tower\Media as Windows
+// writes it. A login or a folder that was said in a field of its own counts more.
+func (q *serverSaid) address() {
+	h, ok := strings.TrimSpace(q.Host), false
+	if strings.HasPrefix(h, `\\`) {
+		h = "smb://" + strings.ReplaceAll(h[2:], `\`, "/")
 	}
+	how, rest, whole := strings.Cut(h, "://")
+	if ok = whole || q.Kind == "smb"; !whole { // nothing else can be meant by 192.168.1.10/Media there
+		rest = h
+	} else if how = strings.ToLower(how); how == "smb" || how == "cifs" {
+		q.Kind = "smb"
+	} else if how == "sftp" || how == "ssh" {
+		q.Kind = "sftp"
+	} else {
+		return // some other kind of address: it is refused later
+	}
+	rest, dir, _ := strings.Cut(rest, "/")
+	if q.Dir = strings.TrimSpace(q.Dir); q.Dir == "" && ok {
+		if q.Dir, _ = url.PathUnescape(strings.Trim(dir, "/")); q.Dir != "" && q.Kind == "sftp" {
+			q.Dir = "/" + q.Dir
+		}
+	} else if !ok && dir != "" {
+		return
+	}
+	if at := strings.LastIndex(rest, "@"); at >= 0 && ok {
+		if user, _ := url.PathUnescape(rest[:at]); strings.TrimSpace(q.User) == "" {
+			q.User, _, _ = strings.Cut(user, ":") // a password doesn't belong into an address
+		}
+		rest = rest[at+1:]
+	}
+	if name, port, err := net.SplitHostPort(rest); err == nil {
+		if n, err := strconv.Atoi(port); err == nil {
+			q.Port, rest = n, name
+		}
+	}
+	q.Host = rest
+}
+
+// check puts in order what somebody has entered, and says what doesn't work about it.
+func (q serverSaid) check() (_ serverSaid, err error) {
 	odd := func(s string, more string) bool {
 		return s == "" || len(s) > 255 || strings.HasPrefix(s, "-") || strings.ContainsFunc(s, func(r rune) bool { return r <= 32 || r == 127 }) || strings.ContainsAny(s, more)
 	}
+	if len(q.Host) > 4000 {
+		return q, no(400, "host")
+	}
+	q.address()
+	switch q.Kind {
+	case "", "sftp":
+		q.Kind = "sftp"
+	case "smb":
+	default:
+		return q, no(400, "question")
+	}
+	smb := q.Kind == "smb"
+	if q.Login == "" {
+		if q.Login = "key"; smb {
+			q.Login = "password"
+		}
+	}
+	if !(q.Login == "password" || q.Login == "key" && !smb || q.Login == "guest" && smb) {
+		return q, no(400, "question")
+	}
 	q.Host, q.User, q.Dir = strings.Trim(strings.TrimSpace(q.Host), "[]"), strings.TrimSpace(q.User), strings.TrimSpace(q.Dir)
 	if q.Port == 0 {
-		q.Port = 22
+		if q.Port = 22; smb {
+			q.Port = 445
+		}
 	}
 	if odd(q.Host, "/@?#[]") || q.Port < 1 || q.Port > 65535 {
 		return q, no(400, "host")
 	}
-	if odd(q.User, "/:@") {
+	switch {
+	case q.Login == "guest":
+		q.User, q.Password = "", nil
+	case smb: // names there may have blanks, and a domain in front
+		if q.User == "" || len(q.User) > 255 || strings.ContainsAny(q.User, "/:") || strings.ContainsFunc(q.User, unicode.IsControl) {
+			return q, no(400, "user")
+		}
+	case odd(q.User, "/:@"):
 		return q, no(400, "user")
+	}
+	if q.Password != nil && (q.Login != "password" || *q.Password == "") {
+		q.Password = nil
+	}
+	if q.Password != nil && len(*q.Password) > 1024 {
+		return q, no(400, "long")
 	}
 	if q.Name = strings.Join(strings.Fields(q.Name), " "); q.Name == "" {
 		q.Name = q.Host
@@ -335,48 +441,190 @@ func (c *call) serverSaid() (q serverSaid, err error) {
 	if len(q.Dir) > 4000 || strings.ContainsRune(q.Dir, 0) {
 		return q, no(400, "name")
 	}
-	if q.Dir != "" {
+	if smb {
+		if q.Dir, err = remote.Clean(strings.ReplaceAll(q.Dir, `\`, "/")); err != nil {
+			return q, err
+		}
+	} else if q.Dir != "" {
 		q.Dir = path.Clean(q.Dir)
 	}
 	return q, nil
+}
+
+// secrets gives a server what it signs in with: a key of its own, or the password that was typed in.
+func (c *call) secrets(s *server, password *string) (err error) {
+	switch {
+	case s.Login == "key" && s.Public == "":
+		s.Public, s.key, err = c.a.newKey(c.p.ID)
+	case s.Login == "password" && password != nil:
+		v, err := c.a.vault()
+		if err != nil {
+			return err
+		}
+		nonce := make([]byte, v.NonceSize())
+		rand.Read(nonce)
+		s.secret = v.Seal(nonce, nonce, []byte(*password), s.passwordFor(c.p.ID))
+	case s.Login == "password" && len(s.secret) == 0:
+		return no(400, "needpassword")
+	}
+	if s.Login != "password" {
+		s.secret = []byte{}
+	}
+	if s.Login != "key" {
+		s.Public, s.key = "", []byte{}
+	}
+	return err
+}
+
+// tryOut connects with what isn't saved yet.
+func (c *call) tryOut(s *server, trust string) error {
+	l, err := c.a.login(c.p.ID, *s)
+	if err != nil {
+		return err
+	}
+	conn, err := remote.Dial(c.r.Context(), l, s.Dir)
+	var st remote.Stranger
+	if errors.As(err, &st) {
+		before := remote.Mark(l.Known)
+		if l.Known != "" { // it has shown nothing but that it is another one
+			l.Known = ""
+			if _, err = remote.Dial(c.r.Context(), l, s.Dir); !errors.As(err, &st) {
+				return c.a.lineFail(*s, err)
+			}
+		}
+		if trust == "" || trust != st.Mark {
+			return fail{Status: 409, Code: "stranger", Params: map[string]any{"mark": st.Mark, "known": before}}
+		}
+		s.known, l.Known = st.Key, st.Key
+		conn, err = remote.Dial(c.r.Context(), l, s.Dir)
+		if err == nil {
+			c.note("servertrust", "", "", s.Name)
+		}
+	}
+	if err != nil {
+		return c.a.lineFail(*s, err)
+	}
+	defer conn.Close()
+	return begins(conn)
+}
+
+// begins says whether the folder everything begins in is there.
+func begins(conn *remote.Conn) error {
+	switch _, err := conn.Stat(""); {
+	case err == nil:
+		return nil
+	case errors.Is(err, fs.ErrPermission):
+		return no(403, "notallowed")
+	case remote.Lost(err):
+		return no(502, "noserver")
+	}
+	return no(409, "nofolder")
+}
+
+// isOpen lets this browser look into a server for a while.
+func (c *call) isOpen(s server) error {
+	now := c.a.now()
+	c.a.lines.mu.Lock()
+	for k, at := range c.a.opened {
+		if now.Sub(at) > openFor {
+			delete(c.a.opened, k)
+		}
+	}
+	c.a.opened[c.openKey(s.ID)] = now
+	c.a.lines.mu.Unlock()
+	if _, err := c.a.db.Exec("UPDATE servers SET used = ? WHERE id = ?", now.Unix(), s.ID); err != nil {
+		return err
+	}
+	c.note("serveropen", "", "", s.Name)
+	return nil
+}
+
+// about is what is said about a server that was made or changed.
+func (s server) about() map[string]any {
+	return map[string]any{"id": s.ID, "public": s.Public, "kind": s.Kind, "login": s.Login, "name": s.Name, "host": s.Host, "port": s.Port, "user": s.User, "dir": s.Dir}
+}
+
+func (s *server) said(q serverSaid) {
+	s.Kind, s.Login, s.Name, s.Host, s.Port, s.User, s.Dir = q.Kind, q.Login, q.Name, q.Host, q.Port, q.User, q.Dir
 }
 
 func (c *call) serverNew() error {
 	if err := c.mayFar(); err != nil {
 		return err
 	}
-	q, err := c.serverSaid()
+	var q serverSaid
+	if err := c.read(&q); err != nil {
+		return err
+	}
+	q, err := q.check()
 	if err != nil {
 		return err
 	}
-	public, private, err := c.a.newKey(c.p.ID)
+	var s server
+	s.said(q)
+	if err := c.secrets(&s, q.Password); err != nil {
+		return err
+	}
+	if q.Connect {
+		if err := c.tryOut(&s, q.Trust); err != nil {
+			return err
+		}
+	}
+	res, err := c.a.db.Exec("INSERT INTO servers (person, kind, login, name, host, port, user, dir, public, key, secret, known, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", c.p.ID, s.Kind, s.Login, s.Name, s.Host, s.Port, s.User, s.Dir, s.Public, s.key, s.secret, s.known, c.a.now().Unix())
 	if err != nil {
 		return err
 	}
-	res, err := c.a.db.Exec("INSERT INTO servers (person, name, host, port, user, dir, public, key, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", c.p.ID, q.Name, q.Host, q.Port, q.User, q.Dir, public, private, c.a.now().Unix())
-	if err != nil {
-		return err
-	}
-	id, _ := res.LastInsertId()
+	s.ID, _ = res.LastInsertId()
 	c.note("server", "", "", q.Name)
-	return c.json(map[string]any{"id": id, "public": public})
+	if q.Connect {
+		if err := c.isOpen(s); err != nil {
+			return err
+		}
+	}
+	return c.json(s.about())
 }
 
 func (c *call) serverChange(s server) error {
-	q, err := c.serverSaid()
+	var q serverSaid
+	if err := c.read(&q); err != nil {
+		return err
+	}
+	q, err := q.check()
 	if err != nil {
 		return err
 	}
-	if q.Host != s.Host || q.Port != s.Port { // another server: somebody has to say yes to it again
+	if q.Host != s.Host || q.Port != s.Port || q.Kind != s.Kind { // another server: somebody has to say yes to it again
 		s.known = ""
 	}
-	_, err = c.a.db.Exec("UPDATE servers SET name = ?, host = ?, port = ?, user = ?, dir = ?, known = ? WHERE id = ?", q.Name, q.Host, q.Port, q.User, q.Dir, s.known, s.ID)
+	if q.Host != s.Host || q.Port != s.Port || q.Kind != s.Kind || q.User != s.User { // and type in the password for it
+		s.secret = nil
+	}
+	s.said(q)
+	if err := c.secrets(&s, q.Password); err != nil {
+		return err
+	}
+	if q.Connect {
+		if err := c.tryOut(&s, q.Trust); err != nil {
+			return err
+		}
+	}
+	if _, err = c.a.db.Exec("UPDATE servers SET kind = ?, login = ?, name = ?, host = ?, port = ?, user = ?, dir = ?, known = ?, public = ?, key = ?, secret = ? WHERE id = ?", s.Kind, s.Login, s.Name, s.Host, s.Port, s.User, s.Dir, s.known, s.Public, s.key, s.secret, s.ID); err != nil {
+		return err
+	}
 	c.a.hangUp(s.ID)
-	return err
+	if q.Connect {
+		if err := c.isOpen(s); err != nil {
+			return err
+		}
+	}
+	return c.json(s.about())
 }
 
 // serverKey makes a new key. The old one is gone for good.
 func (c *call) serverKey(s server) error {
+	if s.Login != "key" {
+		return no(400, "question")
+	}
 	public, private, err := c.a.newKey(c.p.ID)
 	if err != nil {
 		return err
@@ -428,22 +676,12 @@ func (c *call) serverOpen(s server) error {
 		return err
 	}
 	defer end()
-	if _, err := conn.Stat(""); err != nil {
-		return no(409, "nofolder")
-	}
-	now := c.a.now()
-	c.a.lines.mu.Lock()
-	for k, at := range c.a.opened {
-		if now.Sub(at) > openFor {
-			delete(c.a.opened, k)
-		}
-	}
-	c.a.opened[c.openKey(s.ID)] = now
-	c.a.lines.mu.Unlock()
-	if _, err := c.a.db.Exec("UPDATE servers SET used = ? WHERE id = ?", now.Unix(), s.ID); err != nil {
+	if err := begins(conn); err != nil {
 		return err
 	}
-	c.note("serveropen", "", "", s.Name)
+	if err := c.isOpen(s); err != nil {
+		return err
+	}
 	return c.json(map[string]any{"top": conn.Top()})
 }
 

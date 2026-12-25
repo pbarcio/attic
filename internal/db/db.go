@@ -88,6 +88,10 @@ CREATE TABLE shorts (
   share INTEGER REFERENCES shares(id) ON DELETE CASCADE, title TEXT NOT NULL, expires INTEGER NOT NULL, off INTEGER NOT NULL DEFAULT 0, opens INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
 CREATE INDEX shorts_person ON shorts (person);
 CREATE INDEX shorts_share ON shorts (share);
+`, `
+ALTER TABLE servers ADD COLUMN kind TEXT NOT NULL DEFAULT 'sftp';
+ALTER TABLE servers ADD COLUMN login TEXT NOT NULL DEFAULT 'key';
+ALTER TABLE servers ADD COLUMN secret BLOB NOT NULL DEFAULT x'';
 `}
 
 // Broken says whether the file itself is damaged.

@@ -1,5 +1,5 @@
-// Package remote looks at files on a server somewhere else, over SFTP. It can't change anything there: there is no function
-// in here that writes.
+// Package remote looks at files on a server somewhere else, over SFTP or in its shared folders (SMB). It can't change
+// anything there: there is no function in here that writes.
 package remote
 
 import (
@@ -24,11 +24,13 @@ import (
 
 // Login is where to go and who to be there.
 type Login struct {
-	Host  string
-	Port  int
-	User  string
-	Key   ssh.Signer
-	Known string // the server's own key, as it was when somebody said "yes, that is my server"; "": nobody has yet
+	SMB      bool // shared folders; else SFTP
+	Host     string
+	Port     int
+	User     string     // "" is a guest, which only shared folders know
+	Password string     // or the key, for SFTP
+	Key      ssh.Signer // nil: with the password
+	Known    string     // SFTP: the server's own key, as it was when somebody said "yes, that is my server"; "": nobody has yet
 }
 
 // Stranger is a server that shows another key than the one that is known, or one nobody has said yes to.
@@ -41,8 +43,8 @@ func (s Stranger) Error() string { return "the server's key is " + s.Mark }
 
 var (
 	ErrReach = errors.New("the server can't be reached")
-	ErrLogin = errors.New("the server doesn't take the key")
-	ErrFiles = errors.New("the server has no SFTP")
+	ErrLogin = errors.New("the server doesn't take the key or the password")
+	ErrFiles = errors.New("the server has no SFTP, or no shared folders")
 	ErrMany  = errors.New("too many files in one folder")
 )
 
@@ -56,10 +58,18 @@ const (
 // the kinds of keys a server may have, the best first
 var kinds = []string{ssh.KeyAlgoED25519, ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256}
 
+// side is one way to look at the files of a server. The paths are whole ones, beginning with "/".
+type side interface {
+	list(ctx context.Context, p string) ([]fs.FileInfo, error)
+	stat(ctx context.Context, p string) (fs.FileInfo, error)
+	open(p string) (io.ReadSeekCloser, error)
+	alive() error // asks the server something small
+	end()
+}
+
 // Conn is a connection. Several can use it at once.
 type Conn struct {
-	ssh  *ssh.Client
-	ftp  *sftp.Client
+	side
 	top  string
 	dead atomic.Bool
 }
@@ -81,8 +91,8 @@ func Mark(known string) string {
 
 // Dial connects. dir is the folder everything is looked at from; "" is where the login begins.
 func Dial(ctx context.Context, l Login, dir string) (*Conn, error) {
-	ctx, end := context.WithTimeout(ctx, patience)
-	defer end()
+	ctx, stopped := context.WithTimeout(ctx, patience)
+	defer stopped()
 	raw, err := (&net.Dialer{KeepAlive: 15 * time.Second}).DialContext(ctx, "tcp", net.JoinHostPort(l.Host, strconv.Itoa(l.Port)))
 	if err != nil {
 		return nil, errors.Join(ErrReach, err)
@@ -90,6 +100,31 @@ func Dial(ctx context.Context, l Login, dir string) (*Conn, error) {
 	raw.SetDeadline(time.Now().Add(patience))
 	stop := context.AfterFunc(ctx, func() { raw.SetDeadline(time.Unix(1, 0)) })
 	defer stop()
+	conn := &Conn{}
+	if l.SMB {
+		conn.side, conn.top, err = smbDial(ctx, raw, l, dir)
+	} else {
+		conn.side, conn.top, err = sftpDial(raw, l, dir)
+	}
+	if err != nil {
+		raw.Close()
+		return nil, err
+	}
+	if !stop() { // it took too long after all, and the connection is cut off already
+		conn.Close()
+		return nil, ErrReach
+	}
+	raw.SetDeadline(time.Time{})
+	go conn.watch(raw)
+	return conn, nil
+}
+
+type sftpSide struct {
+	ssh *ssh.Client
+	ftp *sftp.Client
+}
+
+func sftpDial(raw net.Conn, l Login, dir string) (side, string, error) {
 	want := kinds
 	if kind, _, _ := strings.Cut(l.Known, " "); kind == ssh.KeyAlgoRSA {
 		want = []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256}
@@ -97,7 +132,20 @@ func Dial(ctx context.Context, l Login, dir string) (*Conn, error) {
 		want = []string{kind}
 	}
 	var stranger *Stranger
-	cfg := &ssh.ClientConfig{User: l.User, Auth: []ssh.AuthMethod{ssh.PublicKeys(l.Key)}, ClientVersion: "SSH-2.0-Attic", HostKeyAlgorithms: want,
+	auth := []ssh.AuthMethod{ssh.Password(l.Password), ssh.KeyboardInteractive(func(_, _ string, ask []string, echo []bool) ([]string, error) {
+		out := make([]string, len(ask)) // some servers ask for the password this way
+		for i := range ask {
+			if echo[i] { // it wants to know something else
+				return nil, ErrLogin
+			}
+			out[i] = l.Password
+		}
+		return out, nil
+	})}
+	if l.Key != nil {
+		auth = []ssh.AuthMethod{ssh.PublicKeys(l.Key)}
+	}
+	cfg := &ssh.ClientConfig{User: l.User, Auth: auth, ClientVersion: "SSH-2.0-Attic", HostKeyAlgorithms: want,
 		HostKeyCallback: func(_ string, _ net.Addr, k ssh.PublicKey) error { // comes before the login: a stranger learns nothing
 			if got := line(k); got != l.Known {
 				stranger = &Stranger{Key: got, Mark: ssh.FingerprintSHA256(k)}
@@ -107,48 +155,61 @@ func Dial(ctx context.Context, l Login, dir string) (*Conn, error) {
 		}}
 	c, chans, reqs, err := ssh.NewClientConn(raw, l.Host, cfg)
 	if err != nil {
-		raw.Close()
 		switch {
 		case stranger != nil:
-			return nil, *stranger
+			return nil, "", *stranger
 		case l.Known != "" && strings.Contains(err.Error(), "no common algorithm for host key"):
-			return nil, Stranger{}
-		case strings.Contains(err.Error(), "unable to authenticate"):
-			return nil, errors.Join(ErrLogin, err)
+			return nil, "", Stranger{}
+		case strings.Contains(err.Error(), "unable to authenticate"), strings.Contains(err.Error(), "unexpected message type 51"): // the second: OpenSSH says no before it has asked anything
+			return nil, "", errors.Join(ErrLogin, err)
 		}
-		return nil, errors.Join(ErrReach, err)
+		return nil, "", errors.Join(ErrReach, err)
 	}
 	client := ssh.NewClient(c, chans, reqs)
 	ftp, err := sftp.NewClient(client, sftp.MaxConcurrentRequestsPerFile(32))
 	if err != nil {
 		client.Close()
-		return nil, errors.Join(ErrFiles, err)
+		return nil, "", errors.Join(ErrFiles, err)
 	}
-	conn := &Conn{ssh: client, ftp: ftp, top: dir}
 	if !path.IsAbs(dir) {
-		if conn.top, err = ftp.RealPath(path.Join(".", dir)); err != nil {
-			conn.Close()
-			return nil, errors.Join(ErrFiles, err)
+		if dir, err = ftp.RealPath(path.Join(".", dir)); err != nil {
+			client.Close()
+			return nil, "", errors.Join(ErrFiles, err)
 		}
 	}
-	if !stop() { // it took too long after all, and the connection is cut off already
-		conn.Close()
-		return nil, ErrReach
-	}
-	raw.SetDeadline(time.Time{})
-	go func() { client.Wait(); conn.dead.Store(true) }()
-	go conn.watch(raw)
-	return conn, nil
+	return &sftpSide{client, ftp}, dir, nil
 }
+
+func (s *sftpSide) list(ctx context.Context, p string) ([]fs.FileInfo, error) {
+	l, err := s.ftp.ReadDirContext(ctx, p)
+	return l, told(err)
+}
+func (s *sftpSide) stat(_ context.Context, p string) (fs.FileInfo, error) {
+	i, err := s.ftp.Stat(p)
+	return i, told(err)
+}
+func (s *sftpSide) open(p string) (io.ReadSeekCloser, error) {
+	f, err := s.ftp.Open(p)
+	if err != nil {
+		return nil, told(err)
+	}
+	return f, nil
+}
+func (s *sftpSide) alive() error {
+	_, _, err := s.ssh.SendRequest("keepalive@openssh.com", true, nil)
+	return err
+}
+func (s *sftpSide) end() { s.ftp.Close(); s.ssh.Close() }
 
 // watch asks now and then whether the server is still there. A connection that is gone without a word would hang for ever.
 func (c *Conn) watch(raw net.Conn) {
 	for !c.dead.Load() {
 		time.Sleep(stillThere)
 		cut := time.AfterFunc(stillThere, func() { raw.Close() })
-		_, _, err := c.ssh.SendRequest("keepalive@openssh.com", true, nil)
+		err := c.alive()
 		cut.Stop()
 		if err != nil {
+			c.dead.Store(true)
 			raw.Close()
 			return
 		}
@@ -162,7 +223,19 @@ func (c *Conn) Top() string { return c.top }
 func (c *Conn) Dead() bool { return c.dead.Load() }
 
 // Close ends the connection.
-func (c *Conn) Close() { c.dead.Store(true); c.ftp.Close(); c.ssh.Close() }
+func (c *Conn) Close() {
+	if !c.dead.Swap(true) {
+		c.end()
+	}
+}
+
+// heard passes an answer on, and notices when it means that the connection is gone.
+func (c *Conn) heard(err error) error {
+	if err != nil && Lost(err) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && !c.dead.Swap(true) {
+		c.end()
+	}
+	return err
+}
 
 // at is the whole path. p has been checked (Clean), so there is no ".." in it.
 func (c *Conn) at(p string) string { return path.Join(c.top, "/"+p) }
@@ -200,9 +273,9 @@ type Found struct {
 
 // List is what is in a folder. left is how many things can't be shown: links that lead nowhere, sockets, names no file here could have.
 func (c *Conn) List(ctx context.Context, dir string) (out []Found, left int, err error) {
-	list, err := c.ftp.ReadDirContext(ctx, c.at(dir))
+	list, err := c.list(ctx, c.at(dir))
 	if err != nil {
-		return nil, 0, told(err)
+		return nil, 0, c.heard(err)
 	}
 	if len(list) > folderMax {
 		return nil, 0, ErrMany
@@ -217,7 +290,7 @@ func (c *Conn) List(ctx context.Context, dir string) (out []Found, left int, err
 		}
 		f := Found{Link: i.Mode()&fs.ModeSymlink != 0}
 		if f.Link {
-			to, err := c.ftp.Stat(c.at(disk.Join(dir, i.Name())))
+			to, err := c.stat(ctx, c.at(disk.Join(dir, i.Name())))
 			if err != nil {
 				left++
 				continue
@@ -243,9 +316,9 @@ func (n named) Name() string { return n.name }
 
 // Stat looks at one thing.
 func (c *Conn) Stat(p string) (disk.Entry, error) {
-	i, err := c.ftp.Stat(c.at(p))
+	i, err := c.stat(context.Background(), c.at(p))
 	if err != nil {
-		return disk.Entry{}, told(err)
+		return disk.Entry{}, c.heard(err)
 	}
 	if !i.IsDir() && !i.Mode().IsRegular() {
 		return disk.Entry{}, fs.ErrNotExist
@@ -292,7 +365,8 @@ func (c *Conn) walk(ctx context.Context, dir string, each func(disk.Entry) error
 
 // File is a file on the server. It reads ahead, and starts over when somebody jumps.
 type File struct {
-	f   *sftp.File
+	c   *Conn
+	f   io.ReadSeekCloser
 	buf *bufio.Reader
 	at  int64
 	end int64
@@ -307,22 +381,25 @@ func (c *Conn) Open(p string) (*File, disk.Entry, error) {
 	if e.Dir {
 		return nil, e, fs.ErrInvalid
 	}
-	f, err := c.ftp.Open(c.at(p))
+	f, err := c.open(c.at(p))
 	if err != nil {
-		return nil, e, told(err)
+		return nil, e, c.heard(err)
 	}
-	return &File{f: f, end: e.Size}, e, nil
+	return &File{c: c, f: f, end: e.Size}, e, nil
 }
 
 func (f *File) Read(b []byte) (int, error) {
 	if f.buf == nil {
 		if _, err := f.f.Seek(f.at, io.SeekStart); err != nil {
-			return 0, err
+			return 0, f.c.heard(err)
 		}
 		f.buf = bufio.NewReaderSize(f.f, readAhead)
 	}
 	n, err := f.buf.Read(b)
 	f.at += int64(n)
+	if err != nil && err != io.EOF {
+		f.c.heard(err)
+	}
 	return n, err
 }
 
@@ -348,6 +425,8 @@ func (f *File) Close() error { return f.f.Close() }
 func told(err error) error {
 	var s *sftp.StatusError
 	switch {
+	case err == nil:
+		return nil
 	case errors.As(err, &s) && s.FxCode() == sftp.ErrSSHFxPermissionDenied:
 		return fs.ErrPermission
 	case errors.As(err, &s) && s.FxCode() == sftp.ErrSSHFxNoSuchFile:

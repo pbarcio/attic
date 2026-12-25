@@ -32,6 +32,7 @@ Read this first when going on. The plan is in PLAN.md; every step there ends up 
 
 ## Step 4: servers and connections
 - [x] Servers over SFTP (`internal/remote`, `servers.go`): look, download, ZIP, copy to Attic. Only reading, and the line for the server says so there too. A key of its own for every server, a pinned fingerprint, only from home, opened with the passkey. Tried with a real OpenSSH
+- [x] Shared folders (SMB 2 and 3, `internal/remote/smb.go`) and passwords for SFTP, connected to like in Apple's Files: address, name and password or guest, and only what works is kept. Tried with a real Samba (`tools/samba.sh`); not yet with Windows or a Mac
 - [x] Work that goes on by itself (`jobs.go`), shown where uploads are shown
 - [x] "From another drive": the exports of Google, Dropbox and Apple; ZIP files are unpacked on the server (`unpack.go`)
 - [x] Keys for apps (`keys.go`): look, change or share; everything or one folder; only from home; with an end

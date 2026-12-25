@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -29,6 +30,7 @@ type elsewhere struct {
 	mu     sync.Mutex
 	host   ssh.Signer
 	takes  string       // the line somebody pasted into authorized_keys
+	pass   string       // it takes a password too
 	breaks atomic.Int64 // the next connection breaks after so many bytes; 0: it doesn't
 	tried  atomic.Int64 // how often somebody got as far as showing a key
 }
@@ -93,6 +95,20 @@ func (e *elsewhere) serve(c net.Conn) {
 		}
 		return nil, fmt.Errorf("no")
 	}}
+	if e.pass != "" {
+		cfg.PasswordCallback = func(m ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
+			e.tried.Add(1)
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			if m.User() == "sam" && string(p) == e.pass {
+				return nil, nil
+			}
+			return nil, fmt.Errorf("no")
+		}
+		cfg.KeyboardInteractiveCallback = func(ssh.ConnMetadata, ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) { // as OpenSSH does it without PAM
+			return nil, fmt.Errorf("no")
+		}
+	}
 	e.mu.Lock()
 	cfg.AddHostKey(e.host)
 	e.mu.Unlock()
@@ -305,7 +321,7 @@ func TestServerIsClosedForOthers(t *testing.T) {
 	if bytes.Contains(key, []byte("PRIVATE")) || len(key) < 60 {
 		t.Errorf("the key is stored as %q", key)
 	}
-	if l := sam.must("GET", "/api/servers", nil); strings.Contains(string(l.raw), "key") || strings.Contains(string(l.raw), "known") {
+	if l := sam.must("GET", "/api/servers", nil); strings.Contains(string(l.raw), `"key":`) || strings.Contains(string(l.raw), "PRIVATE") || strings.Contains(string(l.raw), "known") {
 		t.Errorf("the list has %s", l.raw)
 	}
 	if st, err := os.Stat(filepath.Join(h.dir, "data/servers.key")); err != nil || st.Mode().Perm() != 0o600 {
@@ -358,6 +374,133 @@ func TestServerIsAnotherOne(t *testing.T) {
 	sam.refused(409, "stranger", "POST", at+"/open", map[string]any{})
 	sam.must("PUT", at, map[string]any{"name": "Home", "host": "127.0.0.1", "port": 1, "user": "sam"})
 	sam.refused(502, "noserver", "POST", at+"/open", map[string]any{})
+}
+
+func TestServerWithPassword(t *testing.T) {
+	h := newHouse(t)
+	sam := h.owner("Sam")
+	e := newElsewhere(t)
+	e.pass = "correct horse"
+	e.put("a.txt", "a")
+	q := map[string]any{"login": "password", "host": fmt.Sprintf("sftp://sam@127.0.0.1:%d", e.port())}
+	sam.refused(400, "needpassword", "POST", "/api/servers", q)
+	q["password"] = "wrong"
+	made := sam.must("POST", "/api/servers", q)
+	if made.m["public"] != "" || made.m["user"] != "sam" || made.m["host"] != "127.0.0.1" || made.m["port"] != float64(e.port()) || made.m["kind"] != "sftp" {
+		t.Errorf("it is %s", made.raw)
+	}
+	at := fmt.Sprintf("/api/servers/%v", made.m["id"])
+	mark := ssh.FingerprintSHA256(e.host.PublicKey())
+	a := sam.send("POST", at+"/open", map[string]any{})
+	if a.m["error"] != "stranger" || e.tried.Load() != 0 {
+		t.Errorf("the password went to a server nobody knows: %d %s", a.status, a.raw)
+	}
+	sam.refused(409, "badlogin", "POST", at+"/open", map[string]any{"trust": mark})
+	q["password"] = e.pass
+	sam.must("PUT", at, q)
+	sam.must("POST", at+"/open", map[string]any{"trust": mark})
+	if n := names(sam.must("GET", at+"/files", nil)); n != "a.txt" {
+		t.Errorf("there is %s", n)
+	}
+	sam.refused(400, "question", "POST", at+"/key", map[string]any{})
+
+	// it is encrypted, and nobody gets to see it
+	var secret []byte
+	h.a.db.QueryRow("SELECT secret FROM servers").Scan(&secret)
+	if len(secret) < 20 || bytes.Contains(secret, []byte("horse")) {
+		t.Errorf("the password is stored as %q", secret)
+	}
+	if l := sam.must("GET", "/api/servers", nil); strings.Contains(string(l.raw), "horse") || strings.Contains(string(l.raw), "secret") {
+		t.Errorf("the list has %s", l.raw)
+	}
+	// a new name for it needs no password, another server or another login does: the password must not go there
+	delete(q, "password")
+	q["name"] = "Tower"
+	sam.must("PUT", at, q)
+	sam.must("POST", at+"/open", map[string]any{})
+	for _, x := range []map[string]any{{"host": "localhost", "port": e.port(), "user": "sam"}, {"host": "127.0.0.1", "port": 1, "user": "sam"}, {"host": "127.0.0.1", "port": e.port(), "user": "alex"}, {"kind": "smb", "host": "127.0.0.1", "port": e.port(), "user": "sam"}} {
+		x["login"] = "password"
+		sam.refused(400, "needpassword", "PUT", at, x)
+	}
+	// nor does it, when somebody writes another address into the database
+	h.a.db.Exec("UPDATE servers SET host = 'localhost'")
+	h.a.hangUp(1)
+	tried := e.tried.Load()
+	sam.refused(409, "badlogin", "POST", at+"/open", map[string]any{"trust": mark})
+	if e.tried.Load() != tried {
+		t.Error("the password went to another server")
+	}
+	// all in one: nothing is kept that doesn't work
+	count := func() (n int) { h.a.db.QueryRow("SELECT COUNT(*) FROM servers").Scan(&n); return }
+	x := map[string]any{"login": "password", "host": "127.0.0.1", "port": e.port(), "user": "sam", "password": "wrong", "connect": true}
+	sam.refused(409, "stranger", "POST", "/api/servers", x)
+	x["trust"] = mark
+	sam.refused(409, "badlogin", "POST", "/api/servers", x)
+	x["password"], x["dir"] = e.pass, "/nowhere"
+	sam.refused(409, "nofolder", "POST", "/api/servers", x)
+	if n := count(); n != 1 {
+		t.Errorf("%d servers", n)
+	}
+	delete(x, "dir")
+	other := fmt.Sprintf("/api/servers/%v", sam.must("POST", "/api/servers", x).m["id"])
+	if n := names(sam.must("GET", other+"/files", nil)); n != "a.txt" {
+		t.Errorf("there is %s", n)
+	}
+	x["password"] = "wrong"
+	sam.refused(409, "badlogin", "PUT", other, x)
+	sam.must("GET", other+"/files", nil) // still as it was
+	x["host"], x["trust"] = "localhost", ""
+	sam.refused(409, "stranger", "PUT", other, x)
+	sam.must("DELETE", other, nil)
+
+	// from the password to a key
+	k := sam.must("PUT", at, map[string]any{"host": "127.0.0.1", "port": e.port(), "user": "sam"})
+	h.a.db.QueryRow("SELECT secret FROM servers").Scan(&secret)
+	if !strings.HasPrefix(k.m["public"].(string), "ssh-") || len(secret) != 0 {
+		t.Errorf("now it has %s and %q", k.raw, secret)
+	}
+}
+
+func TestServerAddress(t *testing.T) {
+	for _, x := range []struct {
+		in   serverSaid
+		want serverSaid
+		no   string
+	}{
+		{serverSaid{Host: "tower", User: "sam"}, serverSaid{Kind: "sftp", Login: "key", Host: "tower", Port: 22, User: "sam"}, ""},
+		{serverSaid{Host: "sftp://sam@tower:2222/srv/x%20y", Login: "password"}, serverSaid{Kind: "sftp", Login: "password", Host: "tower", Port: 2222, User: "sam", Dir: "/srv/x y"}, ""},
+		{serverSaid{Host: "smb://192.168.1.10/Media/Films/", Login: "guest", User: "x"}, serverSaid{Kind: "smb", Login: "guest", Host: "192.168.1.10", Port: 445, Dir: "Media/Films"}, ""},
+		{serverSaid{Host: "SMB://sam:secret@tower", Kind: "sftp"}, serverSaid{Kind: "smb", Login: "password", Host: "tower", Port: 445, User: "sam"}, ""},
+		{serverSaid{Host: `\\TOWER\Media`, User: `HOME\sam smith`}, serverSaid{Kind: "smb", Login: "password", Host: "TOWER", Port: 445, User: `HOME\sam smith`, Dir: "Media"}, ""},
+		{serverSaid{Host: "tower.local:4450", Kind: "smb", Login: "guest"}, serverSaid{Kind: "smb", Login: "guest", Host: "tower.local", Port: 4450}, ""},
+		{serverSaid{Host: "sam@tower/Media", Kind: "smb"}, serverSaid{Kind: "smb", Login: "password", Host: "tower", Port: 445, User: "sam", Dir: "Media"}, ""},
+		{serverSaid{Host: "[fd12::1]", User: "sam"}, serverSaid{Kind: "sftp", Login: "key", Host: "fd12::1", Port: 22, User: "sam"}, ""},
+		{serverSaid{Host: "fd12::1", Kind: "smb", Login: "guest"}, serverSaid{Kind: "smb", Login: "guest", Host: "fd12::1", Port: 445}, ""},
+		{serverSaid{Host: "https://tower", User: "sam"}, serverSaid{}, "host"},
+		{serverSaid{Host: "tower/Media", User: "sam"}, serverSaid{}, "host"},
+		{serverSaid{Host: "sam@tower", User: "sam"}, serverSaid{}, "host"},
+		{serverSaid{Host: "smb://", Login: "guest"}, serverSaid{}, "host"},
+		{serverSaid{Host: "smb://tower/../x", Login: "guest"}, serverSaid{}, "name"},
+		{serverSaid{Host: "smb://tower"}, serverSaid{}, "user"},
+		{serverSaid{Host: "smb://tower", Login: "key", User: "sam"}, serverSaid{}, "question"},
+		{serverSaid{Host: "tower", Login: "guest"}, serverSaid{}, "question"},
+		{serverSaid{Host: "tower", Kind: "ftp", User: "sam"}, serverSaid{}, "question"},
+	} {
+		got, err := x.in.check()
+		var f fail
+		if x.no != "" {
+			if !errors.As(new(App).asFail(nil, err), &f) || f.Code != x.no {
+				t.Errorf("%+v: %v, not %s", x.in, err, x.no)
+			}
+			continue
+		}
+		if x.want.Name == "" {
+			x.want.Name = got.Name
+		}
+		if err != nil || got != x.want {
+			t.Errorf("%+v is %+v, %v", x.in, got, err)
+		}
+	}
 }
 
 func TestServerBreaksOff(t *testing.T) {
