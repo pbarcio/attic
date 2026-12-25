@@ -34,6 +34,8 @@ func TestLinks(t *testing.T) {
 		"[a]() [b](  c.md  ) [open](x":                     "c.md | x",
 		"``` not a fence ``` [a](b.md)\n[c](d.md)":         "b.md | d.md",
 		"no links ] ( here":                                "",
+		"a[^1] b\n\n[^1]: see [c](d.md) x.md":              "d.md",
+		"![p](x/y.png#right \"T =300x\")":                  "!x/y.png#right",
 	} {
 		if got := dests(text); got != want {
 			t.Errorf("%q: %q, not %q", text, got, want)
@@ -91,8 +93,8 @@ func TestRewrite(t *testing.T) {
 		"![Bread](Bread.md) `[Bread](Bread.md)`":                            "![Bread](Käse%20%5Balt%5D.md) `[Bread](Bread.md)`",
 		"[Bread](Bread/Rye.md) [Bread](Other.md)":                           "[Bread](Bread/Rye.md) [Bread](Other.md)",
 		"[![Bread](Bread.md)](Bread.md)":                                    "[![Bread](Käse%20%5Balt%5D.md)](Käse%20%5Balt%5D.md)",
-		"[Bread]: Bread.md":                                                 "[Bread]: Käse%20%5Balt%5D.md",
-		"Bread](Bread.md)":                                                  "Bread](Käse%20%5Balt%5D.md)",
+		"![x](Bread.md#right)":                                              "![x](Käse%20%5Balt%5D.md#right)", "[Bread]: Bread.md": "[Bread]: Käse%20%5Balt%5D.md",
+		"Bread](Bread.md)": "Bread](Käse%20%5Balt%5D.md)",
 	} {
 		if got := Rewrite(in, "D", "D", move("D/Bread.md", "D/Käse [alt].md")); got != want {
 			t.Errorf("%s: %s", in, got)
@@ -109,6 +111,9 @@ func TestRewrite(t *testing.T) {
 func TestPlain(t *testing.T) {
 	text := "---\nicon: 🍞\ntags: x\n---\n# **Bread** and [butter](b.md)\n\n- [x] done\n> [!NOTE] quiet\n\n| a | b |\n|---|:-:|\n| 1 | 2 |\n\n```js\nlet x\n```\n![A pic](x.png \"t\") \\*star\\*"
 	if got := Plain(text); got != "Bread and butter done quiet a b 1 2 let x A pic *star*" {
+		t.Errorf("%q", got)
+	}
+	if got := Plain("[TOC]\n\nOne[^1].\n\n<details open>\n<summary>More</summary>\n\nInside\n\n</details>\n\n[^1]: Note"); got != "One . More Inside Note" && got != "One. More Inside Note" {
 		t.Errorf("%q", got)
 	}
 	if Icon(text) != "🍞" || Icon("icon: x") != "" || Icon("---\nicon: \"🧀\"\n---") != "🧀" {

@@ -4,7 +4,7 @@ Pages are for what you write: notes, instructions, plans. They can have pages be
 
 ## Writing
 
-- `/` on an empty line shows everything you can put in: headings, tables, checklists, notes, code, diagrams, formulas, pictures.
+- `/` on an empty line shows everything you can put in: headings, tables, checklists, notes, code, diagrams, formulas, pictures, sections that fold, footnotes, a table of contents.
 - `[[` links to another page, `[[Page#` to a heading on it, and `[[#` to a heading on this page. When a page gets another name the link follows, and shows the new name too. Words of your own stay as they are.
 - Pictures and files can be dragged in or pasted. They are kept next to the page.
 - What you know from Markdown works while you type: `#` for a heading, `-` for a list, `[ ]` for a task, `**bold**`.
@@ -24,6 +24,7 @@ Everything is saved while you write. Without a connection a draft stays in the b
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> | The block once more |
 | <kbd>Ctrl</kbd> <kbd>F</kbd> | Find; with <kbd>Alt</kbd>, find and replace. Pressed twice it is the search of the browser |
 | <kbd>Ctrl</kbd> <kbd>/</kbd> | Write as Markdown, and back |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F</kbd> | Only the text on the screen; <kbd>Esc</kbd> to go back |
 
 On a Mac it is <kbd>⌘</kbd> instead of <kbd>Ctrl</kbd>.
 
@@ -32,6 +33,16 @@ On a Mac it is <kbd>⌘</kbd> instead of <kbd>Ctrl</kbd>.
 With the mouse on a paragraph, a heading or a point of a list, a handle appears beside it. Drag it to move the block, also into a list or out of one. Press it for what else can be done: turn it into something else, put it there twice, delete it. If several blocks are chosen, it is about all of them. On a phone the same menu is behind the dots above the keyboard.
 
 Under a heading, everything up to the next one of its size can be folded away: with the small arrow after it, or all at once in the menu of the page. Which parts are folded is only remembered on your own device. The page itself doesn’t change.
+
+## Sections, footnotes, contents
+
+- **A section that folds** hides what not everybody needs to read: a line that is always there, and under it anything you like, once it is opened. In the menu of its handle you choose whether it is open or closed at first. This is part of the page, for all who read it.
+- **A footnote** gets its number by itself, in the order of the text. With the mouse on the number, or with a press on it, you see what it says. The arrow after the note leads back.
+- **A table of contents** always shows the headings the page has at the moment.
+
+## Pictures
+
+Choose a picture, and a bar appears over it. With it the picture gets one of four sizes, stands at the left or at the right with the text beside it, or in the middle, and has a caption and a description for those who can’t see it. At its corner it can be pulled to any size.
 
 ## Tables
 
@@ -53,6 +64,12 @@ A link that leads nowhere is red. Press it, and Attic offers to write the page. 
 
 The line between the list and the page can be dragged; two clicks on it put it back. Diagrams, tables and code take all the room there is, and the button at the corner of a diagram shows it as large as the window. “Text over the full width” in the menu of a page lets the text do the same.
 
+“Only the text on the screen” in the menu of a page takes everything else away. “How much is written” counts words, letters and how long it takes to read; if some of the text is chosen, it is about that part.
+
+## Taking it with you
+
+“Save as PDF or Word, print” in the menu of a page makes a PDF with page numbers, or a Word file with real headings, tables, footnotes and formulas. You choose the size of the paper and of the text, whether there is a table of contents, and whether the pages below come along.
+
 ## When two people write
 
 Attic isn’t made for typing on the same page at the same moment. If somebody has changed the page while you were writing, Attic says so and keeps both: you choose whose goes on.
@@ -61,9 +78,25 @@ Attic isn’t made for typing on the same page at the same moment. If somebody h
 
 “History” in the menu of a page shows what it was, who changed it, and what is different. Any earlier version can be brought back.
 
-## Templates and collections
+## Collections
 
-The top folders in Documents are collections, such as House or Work. Pages in the collection Templates are offered when you make a new page.
+The top folders in Documents are collections, such as House or Work.
+
+## Templates
+
+Pages in the collection Templates are offered when you make a new page. “Save as template” in the menu of a page puts a copy of it there.
+
+What is in double braces is filled in when a page is made:
+
+| In the template | On the new page |
+| --- | --- |
+| `{{title}}` | The name of the page |
+| `{{date}}`, `{{time}}`, `{{day}}`, `{{month}}`, `{{year}}` | Today, now, the day of the week and so on |
+| `{{yyyy-mm-dd}}` | The date in this form, good for names of pages |
+| `{{name}}` | Your name |
+| `{{Place}}` | Anything else is asked for |
+| `{{When: date}}` | Asked for, as a date |
+| `{{State: open / done}}` | Asked for, with these to choose from |
 
 ## They are files
 

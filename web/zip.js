@@ -44,3 +44,24 @@ export async function unzip(file) {
   }
   return out;
 }
+
+// ---- and writes small ones
+
+const TABLE = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+const sum = (data) => { let c = 0xffffffff; for (const b of data) c = TABLE[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+/** Makes a ZIP out of [[path, text or bytes, already small?], …]. It is all in memory: only for what is small. */
+export async function zipped(files, type = 'application/zip') {
+  const out = [], list = [], d = new Date(), time = d.getHours() << 11 | d.getMinutes() << 5 | d.getSeconds() >> 1, day = d.getFullYear() - 1980 << 9 | d.getMonth() + 1 << 5 | d.getDate();
+  let at = 0;
+  const head = (sign, size, fill) => { const v = new DataView(new ArrayBuffer(size)); v.setUint32(0, sign, true); fill(v); return new Uint8Array(v.buffer); };
+  for (const [path, what, small] of files) {
+    const data = typeof what === 'string' ? new TextEncoder().encode(what) : what, name = new TextEncoder().encode(path), pack = !small && data.length > 200 && 'CompressionStream' in globalThis;
+    const packed = pack ? new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()) : data, crc = sum(data), start = at;
+    const same = (v, o) => { v.setUint16(o, 20, true); v.setUint16(o + 2, 0x800, true); v.setUint16(o + 4, pack ? 8 : 0, true); v.setUint16(o + 6, time, true); v.setUint16(o + 8, day, true); v.setUint32(o + 10, crc, true); v.setUint32(o + 14, packed.length, true); v.setUint32(o + 18, data.length, true); v.setUint16(o + 22, name.length, true); };
+    out.push(head(0x04034b50, 30, (v) => same(v, 4)), name, packed);
+    at += 30 + name.length + packed.length;
+    list.push(head(0x02014b50, 46, (v) => { v.setUint16(4, 20, true); same(v, 6); v.setUint32(42, start, true); }), name);
+  }
+  const size = list.reduce((n, x) => n + x.length, 0);
+  return new Blob([...out, ...list, head(0x06054b50, 22, (v) => { v.setUint16(8, files.length, true); v.setUint16(10, files.length, true); v.setUint32(12, size, true); v.setUint32(16, at, true); })], { type });
+}

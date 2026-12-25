@@ -18,7 +18,7 @@ export function check(name, src) {
   if (same !== src.replace(/^\ufeff/, '')) { let i = 0; while (same[i] === src[i]) i++; fail(`${name}: untouched, but different at ${i}`, JSON.stringify(src.slice(Math.max(0, i - 80), i + 80)), JSON.stringify(same.slice(Math.max(0, i - 80), i + 80))); }
   p.doc.forEach((n) => {
     blocks++;
-    const one = p.doc.type.create(null, n), s = write(one, { from: new WeakMap(), head: '', before: '', count: -1 }), back = read(s).doc;
+    const one = p.doc.type.create(null, n), s = write(one, { from: new WeakMap(), head: '', before: '', count: -1 }), back = read(s, true).doc;
     if (!alike(back, one) && !(n.type.name === 'paragraph' && !n.childCount)) fail(`${name}: ${n.type.name}`, `${p.from.get(n)?.src}\n${JSON.stringify(n.toJSON()).slice(0, 1200)}`, `${s}\n${JSON.stringify(back.toJSON()).slice(0, 1200)}`);
   });
 }
@@ -36,13 +36,17 @@ const cases = {
   html: '<details>\n<summary>S</summary>\n\nInside\n\n</details>\n\n<!-- note -->\n\na <span class="x">b</span> c <br> d <kbd>K</kbd>\n\n<br>\n\nend',
   empty: 'a\n\n\\\n\nb\n\n&nbsp;\n\nc\\\nd\n\n\\\n',
   lines: 'one\ntwo\nthree\n\nfour  \nfive\n\nSetext\n======\n\nOther\n---\n\n***\n\n# A # B #\n\n#hashtag\n\n1986\\. A year\n\n\\- no list\n\n+1 for it\n\n\\+ x',
+  folds: '<details>\n<summary>More &amp; more</summary>\n\nInside **bold**\n\n- a\n\n<details open>\n<summary>Deeper</summary>\n\n```html\n</details>\n```\n\n</details>\n\n</details>\n\n<details><summary>One line</summary>\n\nText\n</details>\n\n<details>\n<summary><b>Bold</b></summary>\n\nstays as it is\n\n</details>\n\n<details>\n<summary>Not closed</summary>\n\ntext\n\n- <details>\n  <summary>In a list</summary>\n\n  Text\n\n  </details>',
+  notes: 'One[^1] and two[^big-one], none[^x], a [link][^1] and [^1](x).\n\n[^1]: The first.\n[^big-one]: Second with `code`\n\n    and a second paragraph\n\n    - and a list\n\nText after\n\n[^3]:\n    Text below\n\n[^4]:\n\n<details>\n<summary></summary>\n\n</details>',
+  toc: '[TOC]\n\n[[toc]]\n\n[[_TOC_]]\n\nNot [TOC] here\n\n\\[TOC\\]\n\n- [TOC]',
+  pictures: '![a cat](cat.png#right "Our cat, 2024 =300x")\n\n![](x.png#left)![b](y%20z.png#center "=x20")\n\n![c](z.png#top)\n\nIn ![d](<a b.png#right>) text',
   head: '---\nicon: 🍞\ntags: [a, b]\n---\n\n# Bread\n\nText',
   odd: '\n\n\n  indented a bit\n\n\n\ntwo empty lines above\n   \nend   \n\n\n',
   windows: 'a\r\nb\r\n\r\n- x\r\n- y\r\n', bom: '\ufeff# Title\n', nothing: '', onlyhead: '---\na: b\n---', spaces: '** no ** a**b**c **"x"**y *a*b* <notatag> &amp; &copy; \\& AT&T a&b;',
   names: 'Use \\<name\\> and <your-name> here, [x] or [^1], a\\_b, __init__ and **a**b**c**, x = "a|b", ~5 or ~~~, ===, == a ==',
 };
 /** What has to be found in a text: a reader that skips something writes it back as it was, so the checks above wouldn't notice. */
-const finds = [['![](a.png)', 'image', 1], ['![](a.png "=300x200")![b](b.png)', 'image', 2], ['- ![](a.png)', 'image', 1], ['a\\\n![](a.png)', 'image', 1], ['$x$', 'formula', 1], ['| ![](a.png) |\n| --- |\n| ![](b.png) |', 'image', 2], ['one\\\n1. two', 'numbers', 1], ['one\\\n1\\. two', 'numbers', 0]];
+const finds = [['![](a.png)', 'image', 1], ['![](a.png "=300x200")![b](b.png)', 'image', 2], ['- ![](a.png)', 'image', 1], ['a\\\n![](a.png)', 'image', 1], ['$x$', 'formula', 1], ['| ![](a.png) |\n| --- |\n| ![](b.png) |', 'image', 2], ['one\\\n1. two', 'numbers', 1], ['one\\\n1\\. two', 'numbers', 0], [cases.folds, 'fold', 4], [cases.folds, 'raw', 3], [cases.notes, 'note', 3], [cases.notes, 'footnote', 4], ['x[^1]', 'note', 0], [cases.toc, 'toc', 4], ['\\[TOC\\]', 'toc', 0]];
 for (const [src, name, n] of finds) { let c = 0; read(src).doc.descendants((x) => { if (x.type.name === name) c++; }); if (c !== n) fail(`${name} in ${JSON.stringify(src)}`, String(n), String(c)); }
 
 for (const [k, v] of Object.entries(cases)) check(k, v);

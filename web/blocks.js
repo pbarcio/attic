@@ -2,6 +2,7 @@
 import * as P from '/vendor/prose.js';
 import { schema, toMarkdown, headings } from './markdown.js';
 import { turns } from './editor.js';
+import { unfold, openAtFirst } from './parts.js';
 import { h, icon, menu, copyText } from './lib.js';
 
 const N = schema.nodes, { Decoration, DecorationSet, Plugin, PluginKey } = P;
@@ -60,11 +61,12 @@ export function flip(view, pos) {
 export const isFolded = (state, pos) => !!folding.getState(state)?.at.includes(pos);
 export const anyFolded = (state) => !!folding.getState(state)?.at.length;
 /** Every part folded, or none. */
-export const flipAll = (view) => { const { doc } = view.state, tr = view.state.tr.setMeta(folding, { all: anyFolded(view.state) ? [] : starts(doc).filter((p, i) => doc.child(i).type === N.heading) }); view.dispatch(anyFolded(view.state) ? tr : tr.setSelection(P.Selection.atStart(doc))); };
+export const flipAll = (view) => { const { doc } = view.state, tr = view.state.tr.setMeta(folding, { all: anyFolded(view.state) ? [] : starts(doc).filter((p, i) => doc.child(i).type === N.heading) }); view.dispatch(anyFolded(view.state) ? tr : tr.setSelection(P.Selection.findFrom(doc.resolve(0), 1, true) || P.Selection.atStart(doc))); };
 /** Unfolds whatever hides a place. */
 export const reveal = (view, pos) => {
   const at = folding.getState(view.state)?.at || [], i = view.state.doc.resolve(Math.min(pos, view.state.doc.content.size)).index(0), all = at.filter((p) => !inIt(view.state, p, i));
   if (all.length !== at.length) view.dispatch(view.state.tr.setMeta(folding, { all }));
+  unfold(view, pos);
 };
 export const refold = (view, names) => { const all = headings(view.state.doc).filter((x) => names.includes(x.slug)).map((x) => x.pos); if (all.length) view.dispatch(view.state.tr.setMeta(folding, { all })); };
 /** The names of the headings that are folded, to have them so again. */
@@ -76,12 +78,14 @@ export const foldedNames = (state) => { const at = folding.getState(state)?.at |
 function blockAt(view, y, parent = view.state.doc, base = 0) {
   let found = null;
   parent.forEach((node, off) => {
+    if (node.type === N.summary) return; // it belongs to its section
     const el = view.nodeDOM(base + off), r = el instanceof Element && el.getBoundingClientRect();
     if (r?.height && (r.top <= y || !found)) found = { pos: base + off, node, el, r };
   });
   if (!found) return null;
   const { node, pos } = found;
   if (isList(node)) return blockAt(view, y, node, pos + 1) || found;
+  if (node.type === N.fold) { const b = blockAt(view, y, node, pos + 1); return b && y >= b.r.top - 4 && y <= b.r.bottom + 4 ? b : found; }
   let deeper = null;
   if (node.type === N.item) node.forEach((n, off) => { if (isList(n)) { const r = view.nodeDOM(pos + 1 + off)?.getBoundingClientRect(); if (r?.height && y >= r.top) deeper = blockAt(view, y, n, pos + 2 + off); } }); // a list inside of it has points of its own
   return deeper || found;
@@ -90,7 +94,7 @@ function blockAt(view, y, parent = view.state.doc, base = 0) {
 export function blockOf(state) {
   const { $from } = state.selection;
   let d = $from.depth;
-  while (d > 1 && $from.node(d).type !== N.item) d--;
+  while (d > 1 && $from.node(d).type !== N.item && !($from.node(d - 1).type === N.fold && $from.index(d - 1))) d--;
   return d ? $from.before(d) : $from.pos;
 }
 /** Where a block ends, with what is folded under it. */
@@ -98,7 +102,7 @@ const wholeEnd = (state, pos) => { const { doc } = state; if (!isFolded(state, p
 /** What goes along with a block: what is folded under it, and everything that is selected with it. */
 function together(state, pos) {
   const $pos = state.doc.resolve(pos), d = $pos.depth, i = $pos.index(), { $from, $to, empty } = state.selection, same = !empty && $from.depth >= d && $to.depth >= d && $from.start(d) === $pos.start() && $to.start(d) === $pos.start();
-  const a = same ? $from.index(d) : i, b = same ? $to.index(d) : i, many = a < b && i >= a && i <= b;
+  const a = same ? Math.max($pos.parent.type === N.fold ? 1 : 0, $from.index(d)) : i, b = same ? $to.index(d) : i, many = a < b && i >= a && i <= b;
   if (!many) return { from: pos, to: wholeEnd(state, pos) };
   const at = (k) => $pos.posAtIndex(k);
   return { from: at(a), to: d ? at(b + 1) : wholeEnd(state, at(b)) };
@@ -131,7 +135,7 @@ const nudge = (by) => (state, go) => {
   const { from, to } = together(state, blockOf(state)), hidden = folding.getState(state)?.hidden, $a = state.doc.resolve(by < 0 ? from : to);
   let i = $a.index() - (by < 0 ? 1 : 0);
   while (by < 0 && !$a.depth && i > 0 && hidden?.has(i)) i--;
-  if (i < 0 || i >= $a.parent.childCount) return false;
+  if (i < ($a.parent.type === N.fold ? 1 : 0) || i >= $a.parent.childCount) return false;
   const tr = go && carry(state, from, to, $a.posAtIndex(i), by > 0);
   if (tr) go(tr.scrollIntoView());
   return true;
@@ -150,8 +154,8 @@ export function blockMenu(view, at, pos, env, done) {
   menu(at, [
     ...(kinds.length ? [['redo', 'Turn into', () => { menu(at, kinds.map(([pic, title, run]) => [pic, title, () => { into(true); run(view); if (one) view.dispatch(view.state.tr.setSelection(P.Selection.near(view.state.selection.$from))); view.focus(); }])); }]] : []),
     ['plus', 'Add below', () => { const tr = view.state.tr.insert(to, node.type === N.item ? N.item.create({ done: node.attrs.done === null ? null : false }, N.paragraph.create()) : N.paragraph.create()); view.dispatch(tr.setSelection(P.Selection.near(tr.doc.resolve(to + 1))).scrollIntoView()); view.focus(); }],
-    ['copy', 'Duplicate', go(twice)], ...($pos.index() ? [['up2', 'Move up', go(nudge(-1))]] : []), ...(to < $pos.end() ? [['down2', 'Move down', go(nudge(1))]] : []), null,
-    ...(head ? [['fold', isFolded(view.state, pos) ? 'Unfold' : 'Fold', () => flip(view, pos)]] : []), ...(name && env.linkTo ? [['link', 'Copy a link to it', () => copyText(env.linkTo(name))]] : []),
+    ['copy', 'Duplicate', go(twice)], ...($pos.index() > ($pos.parent.type === N.fold ? 1 : 0) ? [['up2', 'Move up', go(nudge(-1))]] : []), ...(to < $pos.end() ? [['down2', 'Move down', go(nudge(1))]] : []), null,
+    ...(node.type === N.fold ? [['fold', node.attrs.open ? 'Closed at first' : 'Open at first', () => openAtFirst(view, pos)]] : []), ...(head ? [['fold', isFolded(view.state, pos) ? 'Unfold' : 'Fold', () => flip(view, pos)]] : []), ...(name && env.linkTo ? [['link', 'Copy a link to it', () => copyText(env.linkTo(name))]] : []),
     ['code', 'Copy as Markdown', () => { const what = doc.slice(from, to).content; return copyText(toMarkdown(what.firstChild.type === N.item ? P.Fragment.from($pos.parent.type.create($pos.parent.attrs, what)) : what)); }], null,
     ['trash', 'Delete', () => { const tr = cutOut(view.state.tr, from, to); view.dispatch(tr.setSelection(P.Selection.near(tr.doc.resolve(Math.min(from, tr.doc.content.size)))).scrollIntoView()); view.focus(); }, true],
   ]);
@@ -175,7 +179,7 @@ export const handles = (env) => new Plugin({ view(view) {
   };
   const show = (b) => {
     now = b;
-    const item = b.node.type === N.item, first = item ? b.el.querySelector('p, h1, h2, h3, h4, h5, h6') || b.el : b.el, line = item || (b.node.isTextblock && !b.node.type.spec.code) ? parseFloat(getComputedStyle(first).lineHeight) || 26 : 40, dot = item && b.node.attrs.done === null;
+    const item = b.node.type === N.item, fold = b.node.type === N.fold, first = item ? b.el.querySelector('p, h1, h2, h3, h4, h5, h6') || b.el : fold ? b.el.querySelector('.summary') : b.el, line = item || fold || (b.node.isTextblock && !b.node.type.spec.code) ? parseFloat(getComputedStyle(first).lineHeight) || 26 : 40, dot = item && b.node.attrs.done === null;
     place(grip, b.r.left - (dot ? 46 : 27), first.getBoundingClientRect().top + (line - 26) / 2);
   };
   const move = (e) => {

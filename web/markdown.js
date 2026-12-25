@@ -19,6 +19,7 @@ const MARKS = { strong: ['**', 'strong', 'b'], em: ['*', 'em', 'i'], strike: ['~
 const KINDS = { note: 'note', info: 'note', important: 'note', abstract: 'note', summary: 'note', tip: 'tip', hint: 'tip', idea: 'tip', success: 'success', check: 'success', done: 'success', warning: 'warning', caution: 'warning', attention: 'warning', danger: 'warning', error: 'warning' };
 export const KIND = (k) => KINDS[k.toLowerCase()] || 'note';
 
+const SIDE = /^(left|center|right)$/;
 export const schema = new Schema({
   nodes: {
     doc: { content: 'block+' },
@@ -31,14 +32,19 @@ export const schema = new Schema({
     math: { content: 'text*', marks: '', group: 'block', code: true, defining: true, parseDOM: [{ tag: 'div[data-math]', preserveWhitespace: 'full' }], toDOM: () => ['div', { 'data-math': '' }, 0] },
     raw: { content: 'text*', marks: '', group: 'block', code: true, defining: true, parseDOM: [{ tag: 'div[data-raw]', preserveWhitespace: 'full' }], toDOM: () => ['div', { 'data-raw': '', class: 'raw' }, 0] },
     rule: { group: 'block', parseDOM: [{ tag: 'hr' }], toDOM: () => ['hr'] },
+    fold: { attrs: { open: { default: false } }, content: 'summary block+', group: 'block', defining: true, parseDOM: [{ tag: 'div[data-fold]', getAttrs: (d) => ({ open: d.dataset.fold === 'open' }) }], toDOM: (n) => ['div', { class: 'folding', 'data-fold': n.attrs.open ? 'open' : '' }, ['div', 0]] },
+    summary: { content: 'text*', marks: '', defining: true, parseDOM: [{ tag: 'div[data-summary]' }, { tag: 'summary' }], toDOM: () => ['div', { 'data-summary': '', class: 'summary' }, 0] },
+    footnote: { attrs: { id: {} }, content: 'block+', group: 'block', defining: true, parseDOM: [{ tag: 'div[data-footnote]', getAttrs: (d) => ({ id: d.dataset.footnote }) }], toDOM: (n) => ['div', { class: 'footnote', 'data-footnote': n.attrs.id }, 0] },
+    toc: { attrs: { src: { default: '[TOC]' } }, group: 'block', atom: true, selectable: true, parseDOM: [{ tag: 'div[data-toc]', getAttrs: (d) => ({ src: d.dataset.toc }) }], toDOM: (n) => ['div', { 'data-toc': n.attrs.src }] },
     bullets: { attrs: { tight: { default: true } }, content: 'item+', group: 'block', parseDOM: [{ tag: 'ul' }], ...text('ul') },
     numbers: { attrs: { start: { default: 1 }, tight: { default: true } }, content: 'item+', group: 'block', parseDOM: [{ tag: 'ol', getAttrs: (d) => ({ start: d.start || 1 }) }], toDOM: (n) => ['ol', n.attrs.start === 1 ? {} : { start: n.attrs.start }, 0] },
     item: { attrs: { done: { default: null } }, content: 'block+', defining: true, parseDOM: [{ tag: 'li', getAttrs: (d) => { const b = d.querySelector(':scope > input[type=checkbox], :scope > p > input[type=checkbox], :scope > label input[type=checkbox]'); return { done: b ? b.checked : d.dataset.done ? d.dataset.done === 'yes' : null }; } }], toDOM: (n) => ['li', n.attrs.done === null ? {} : { 'data-done': n.attrs.done ? 'yes' : 'no' }, 0] },
     ...tableSpecs,
     text: { group: 'inline' },
-    image: { inline: true, group: 'inline', draggable: true, attrs: { src: {}, alt: { default: '' }, title: { default: '' }, width: { default: null }, height: { default: null } },
-      parseDOM: [{ tag: 'img', getAttrs: (d) => ({ src: d.dataset.src || d.getAttribute('src') || '', alt: d.alt || '', title: d.title || '', width: +d.dataset.width || null, height: null }) }], toDOM: (n) => ['img', { 'data-src': n.attrs.src, alt: n.attrs.alt, title: n.attrs.title || null, 'data-width': n.attrs.width }] },
+    image: { inline: true, group: 'inline', draggable: true, attrs: { src: {}, alt: { default: '' }, title: { default: '' }, width: { default: null }, height: { default: null }, side: { default: '' } },
+      parseDOM: [{ tag: 'img', getAttrs: (d) => ({ src: d.dataset.src || d.getAttribute('src') || '', alt: d.alt || '', title: d.title || '', width: +d.dataset.width || null, height: null, side: SIDE.test(d.dataset.side) ? d.dataset.side : '' }) }], toDOM: (n) => ['img', { 'data-src': n.attrs.src, alt: n.attrs.alt, title: n.attrs.title || null, 'data-width': n.attrs.width, 'data-side': n.attrs.side || null }] },
     formula: { inline: true, group: 'inline', atom: true, attrs: { tex: { default: '' } }, parseDOM: [{ tag: 'span[data-tex]', getAttrs: (d) => ({ tex: d.dataset.tex }) }], toDOM: (n) => ['span', { 'data-tex': n.attrs.tex }] },
+    note: { inline: true, group: 'inline', atom: true, attrs: { id: {} }, parseDOM: [{ tag: 'sup[data-note]', getAttrs: (d) => ({ id: d.dataset.note }), priority: 60 }], toDOM: (n) => ['sup', { class: 'fn', 'data-note': n.attrs.id }] },
     html: { inline: true, group: 'inline', atom: true, attrs: { src: {} }, parseDOM: [{ tag: 'span[data-html]', getAttrs: (d) => ({ src: d.dataset.html }) }], toDOM: (n) => ['span', { 'data-html': n.attrs.src, class: 'raw' }, n.attrs.src] },
     br: { inline: true, group: 'inline', selectable: false, linebreakReplacement: true, parseDOM: [{ tag: 'br' }], toDOM: () => ['br'] },
   },
@@ -120,6 +126,59 @@ md.block.ruler.before('fence', 'callout', (s, from, to, silent) => {
   return true;
 }, { alt: ['paragraph', 'blockquote', 'list'] });
 
+/** <details> with a <summary>: a part that can be folded away. Only when the lines are as GitHub needs them, and the summary has no HTML in it. */
+const unhtml = (s) => (/<|&(?!(?:amp|lt|gt|quot|#39);)/.test(s) ? null : s.replace(/&(amp|lt|gt|quot|#39);/g, (_, x) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" })[x]).trim());
+md.block.ruler.before('html_block', 'fold', (s, from, to, silent) => {
+  if (s.sCount[from] - s.blkIndent >= 4) return false;
+  const m = /^<details(\s+open(?:="[^"]*")?)?\s*>\s*(?:<summary>(.*)<\/summary>\s*)?$/i.exec(line(s, from));
+  if (!m) return false;
+  let at = from + 1, title = m[2];
+  if (title === undefined) { title = at < to ? /^<summary>(.*)<\/summary>\s*$/i.exec(line(s, at))?.[1] : undefined; at++; }
+  if (title === undefined || (title = unhtml(title)) === null || at >= to || line(s, at).trim()) return false;
+  let end = at, depth = 1, fence1 = '';
+  for (; end < to; end++) {
+    const l = line(s, end), f = /^(`{3,}|~{3,})/.exec(l)?.[1];
+    if (fence1) { if (f?.startsWith(fence1)) fence1 = ''; } else if (f) fence1 = f; else if (/^<details[\s>]/i.test(l)) depth++; else if (/^<\/details>\s*$/i.test(l) && !--depth) break;
+  }
+  if (end >= to) return false;
+  if (silent) return true;
+  const max = s.lineMax, parent = s.parentType;
+  Object.assign(s.push('fold_open', '', 1), { info: title, meta: { open: !!m[1] }, map: [from, end + 1], block: true });
+  s.lineMax = end; s.parentType = 'callout';
+  s.md.block.tokenize(s, at, end);
+  s.push('fold_close', '', -1);
+  s.lineMax = max; s.parentType = parent; s.line = end + 1;
+  return true;
+}, { alt: ['paragraph', 'blockquote', 'list'] });
+/** [^1]: what stands in a footnote. Lines that go on with it are four spaces further in. (After markdown-it-footnote.) */
+md.block.ruler.before('reference', 'footnote', (s, from, to, silent) => {
+  const start = s.bMarks[from] + s.tShift[from], m = /^\[\^([^\]\s]+)\]:/.exec(s.src.slice(start, s.eMarks[from]));
+  if (!m || s.sCount[from] - s.blkIndent >= 4) return false;
+  if (silent) return true;
+  (s.env.notes ??= new Set()).add(m[1]);
+  const open = Object.assign(s.push('footnote_open', '', 1), { info: m[1], block: true }), { [from]: mark } = s.bMarks, { [from]: shift } = s.tShift, { [from]: count } = s.sCount, parent = s.parentType, begin = start + m[0].length, initial = count + m[0].length;
+  let pos = begin, offset = initial;
+  for (; pos < s.eMarks[from]; pos++) { if (s.src[pos] === '\t') offset += 4 - (offset % 4); else if (s.src[pos] === ' ') offset++; else break; }
+  s.tShift[from] = pos - begin; s.sCount[from] = offset - initial; s.bMarks[from] = begin;
+  s.blkIndent += 4; s.parentType = 'footnote';
+  if (s.sCount[from] < s.blkIndent) s.sCount[from] += s.blkIndent;
+  s.md.block.tokenize(s, from, to, true);
+  s.blkIndent -= 4; s.parentType = parent;
+  s.tShift[from] = shift; s.sCount[from] = count; s.bMarks[from] = mark;
+  open.map = [from, s.line];
+  s.push('footnote_close', '', -1);
+  return true;
+}, { alt: ['paragraph', 'reference'] });
+/** [^1] is one only if there is such a footnote. env.any: a piece of a page is read, and the footnote may be elsewhere. */
+md.inline.ruler.before('link', 'note', (s, silent) => {
+  const m = /^\[\^([^\]\s]+)\](?!\()/.exec(s.src.slice(s.pos, s.posMax));
+  if (!m || !(s.env.any || s.env.notes?.has(m[1]))) return false;
+  if (!silent) s.push('note', '', 0).content = m[1];
+  s.pos += m[0].length;
+  return true;
+});
+const TOC = /^(\[toc\]|\[\[_?toc_?\]\])$/i;
+
 const HTML = {}; // <b> and </b> and so on, to the mark they stand for
 for (const [name, [, ...tags]] of Object.entries(MARKS)) for (const t of tags) if (t) HTML[t] = name;
 const str = (t, marks) => (t ? schema.text(t, marks) : null);
@@ -137,10 +196,12 @@ function inline(tokens) {
       case 'code_inline': out.push(str(t.content, M.code.create().addToSet(marks))); break;
       case 'link_open': on(M.link.create({ href: t.attrGet('href') || '', title: t.attrGet('title') || '' })); break;
       case 'link_close': off(M.link); break;
+      case 'note': out.push(N.note.create({ id: t.content }, null, marks)); break;
       case 'formula': out.push(N.formula.create({ tex: t.content }, null, marks)); break;
       case 'image': {
         const title = t.attrGet('title') || '', m = /^(.*?)\s*=(\d*)x(\d*)$/.exec(title);
-        out.push(N.image.create({ src: t.attrGet('src') || '', alt: t.content, title: m ? m[1] : title, width: +m?.[2] || null, height: +m?.[3] || null }, null, marks.filter((x) => x.type === M.link)));
+        const [, src, side] = /^(.*?)(?:#(left|center|right))?$/s.exec(t.attrGet('src') || ''); // photo.jpg#right: which side it is on
+        out.push(N.image.create({ src, side: side || '', alt: t.content, title: m ? m[1] : title, width: +m?.[2] || null, height: +m?.[3] || null }, null, marks.filter((x) => x.type === M.link)));
         break;
       }
       case 'html_inline': {
@@ -171,13 +232,15 @@ function blocks(tokens, from, to) {
     const t = tokens[i], end = t.nesting === 1 ? close(i) : i, inside = () => { const b = blocks(tokens, i + 1, end); return b.length ? b : [N.paragraph.create()]; };
     let node;
     switch (t.type) {
-      case 'paragraph_open': { const kids = tokens[i + 1].children; node = N.paragraph.create(null, nothing(kids) ? [] : inline(kids)); break; }
+      case 'paragraph_open': { const kids = tokens[i + 1].children; node = TOC.test(tokens[i + 1].content) ? N.toc.create({ src: tokens[i + 1].content }) : N.paragraph.create(null, nothing(kids) ? [] : inline(kids)); break; }
       case 'heading_open': node = N.heading.create({ level: +t.tag[1] }, inline(tokens[i + 1].children)); break;
       case 'fence': node = N.pre.create({ lang: t.info.trim() }, plainText(t.content.replace(/\n$/, ''))); break;
       case 'code_block': node = N.pre.create(null, plainText(t.content.replace(/\n$/, ''))); break;
       case 'math': node = N.math.create(null, plainText(t.content)); break;
       case 'html_block': node = /^\s*<br\s*\/?>\s*$/i.test(t.content) ? N.paragraph.create() : N.raw.create(null, plainText(t.content.replace(/\n+$/, ''))); break;
       case 'hr': node = N.rule.create(); break;
+      case 'fold_open': node = N.fold.create(t.meta, [N.summary.create(null, plainText(t.info)), ...inside()]); break;
+      case 'footnote_open': node = N.footnote.create({ id: t.info }, inside()); break;
       case 'callout_open': node = N.callout.create({ kind: t.info }, inside()); break;
       case 'blockquote_open': {
         const first = tokens[i + 1]?.type === 'paragraph_open' && tokens[i + 2], m = first && /^\[!([a-z]+)\][+-]?[ \t]*(.*)(?:\n|$)/i.exec(first.content);
@@ -223,10 +286,10 @@ function blocks(tokens, from, to) {
 
 const HEAD = /^---[ \t]*\n(?:[\s\S]*?\n)?---[ \t]*(?:\n|$)/;
 
-/** Reads a page. What comes back knows where every block came from; write() needs it. */
-export function read(source) {
+/** Reads a page. What comes back knows where every block came from; write() needs it. piece1: it is only a part of one. */
+export function read(source, piece1 = false) {
   const crlf = /\r\n/.test(source) && !/[^\r]\n/.test(source), src = source.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n'), head = HEAD.exec(src)?.[0] || '', body = src.slice(head.length);
-  const tokens = md.parse(body, {}), lines = body.split('\n'), parts = [];
+  const tokens = md.parse(body, { any: piece1 }), lines = body.split('\n'), parts = [];
   let at = 0;
   const cut = (a, b) => lines.slice(a, b).join('\n'), fill = (to) => { // lines no block came out of: definitions of links
     let a = at;
@@ -248,7 +311,7 @@ export function read(source) {
   fill(lines.length);
   const from = new WeakMap();
   parts.forEach((p, i) => from.set(p.node, { i, src: cut(p.a, p.b), after: i + 1 < parts.length ? `\n${cut(p.b, parts[i + 1].a)}${parts[i + 1].a > p.b ? '\n' : ''}` : (p.b < lines.length ? `\n${cut(p.b)}` : '') }));
-  return { doc: N.doc.create(null, parts.length ? parts.map((p) => p.node) : [N.paragraph.create()]), head, from, crlf, lines: parts.map((p) => p.a + (head.match(/\n/g) || []).length), before: parts.length ? cut(0, parts[0].a) + (parts[0].a ? '\n' : '') : '', count: parts.length };
+  return { doc: N.doc.create(null, parts.length ? parts.map((p) => p.node) : [N.paragraph.create()]), head, from, crlf, airy: parts.some((p, i) => i && p.node.type === N.footnote && parts[i - 1].node.type === N.footnote && p.a > parts[i - 1].b), lines: parts.map((p) => p.a + (head.match(/\n/g) || []).length), before: parts.length ? cut(0, parts[0].a) + (parts[0].a ? '\n' : '') : '', count: parts.length };
 }
 
 // ---- writing
@@ -312,7 +375,8 @@ function line1(node, how, table) {
     } else if (type === N.br) out += table ? '<br>' : '\\\n';
     else if (type === N.formula) out += `$${attrs.tex}$`;
     else if (type === N.html) out += attrs.src;
-    else if (type === N.image) out += `![${attrs.alt.replace(/[[\]\\]/g, '\\$&')}](${target(attrs.src)}${quoted([attrs.title, (attrs.width || attrs.height) && `=${attrs.width || ''}x${attrs.height || ''}`].filter(Boolean).join(' '))})`;
+    else if (type === N.note) out += `[^${attrs.id}]`;
+    else if (type === N.image) out += `![${attrs.alt.replace(/[[\]\\]/g, '\\$&')}](${target(attrs.src + (attrs.side && `#${attrs.side}`))}${quoted([attrs.title, (attrs.width || attrs.height) && `=${attrs.width || ''}x${attrs.height || ''}`].filter(Boolean).join(' '))})`;
   });
   while (open.length) out += tag(open.pop(), true);
   return out.replace(/(\\\n)+$/, '');
@@ -326,6 +390,7 @@ function many(node, how, tight) {
   node.forEach((n, _, i) => { const before = i && node.child(i - 1), s = block(n, how, before && before.type === n.type ? out.at(-1).trimStart() : ''); out.push(i ? (tight && close(n, before) ? '\n' : '\n\n') + s : s); });
   return out.join('');
 }
+const bare = (n) => n.type === N.paragraph && !n.childCount;
 /** One block as Markdown. before: the block of the same kind right before it; two lists in a row need different signs, or they become one. */
 function block(n, how, before = '') {
   switch (n.type) {
@@ -340,6 +405,9 @@ function block(n, how, before = '') {
     case N.math: return `$$\n${n.textContent}\n$$`;
     case N.raw: return n.textContent;
     case N.rule: return '---';
+    case N.toc: return n.attrs.src;
+    case N.fold: return `<details${n.attrs.open ? ' open' : ''}>\n<summary>${n.firstChild.textContent.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])}</summary>\n\n${n.childCount === 2 && bare(n.child(1)) ? '' : `${many(n.copy(n.content.cut(n.firstChild.nodeSize)), how)}\n\n`}</details>`;
+    case N.footnote: return n.childCount === 1 && bare(n.firstChild) ? `[^${n.attrs.id}]:` : `[^${n.attrs.id}]: ${indent(many(n, how), '    ')}`;
     case N.bullets: case N.numbers: {
       const { tight, start } = n.attrs, out = [], other = n.type === N.bullets ? before.startsWith('-') : /^\d+\./.test(before);
       n.forEach((item, _, i) => {
@@ -368,7 +436,7 @@ const done = new WeakMap();
 function careful(n, before) {
   const key = !before && done.get(n);
   if (key) return key;
-  const again = (s) => { try { const d = read(s).doc; return d.childCount === 1 ? d.firstChild : null; } catch { return null; } };
+  const again = (s) => { try { const d = read(s, true).doc; return d.childCount === 1 ? d.firstChild : null; } catch { return null; } };
   let best = null;
   for (const how of [{}, { hard: true }, { html: true }, { hard: true, html: true }]) {
     const s = block(n, how, before), r = again(s);
@@ -388,7 +456,7 @@ export function write(doc, page, rows = []) {
   let out = '', last = null, seen = 0, row = 0;
   list.forEach((n, i) => {
     const was = from.get(n), before = i && list[i - 1].type === n.type && (n.type === N.bullets || n.type === N.numbers) ? careful(list[i - 1]) : '', s = was ? was.src : careful(n, before);
-    if (i) out += last && was && was.i === last.i + 1 ? last.after : '\n\n'; else if (was?.i === 0) out += page.before;
+    if (i) out += last && was && was.i === last.i + 1 ? last.after : n.type === N.footnote && list[i - 1].type === N.footnote && !page.airy ? '\n' : '\n\n'; else if (was?.i === 0) out += page.before;
     row += lines(out.slice(seen)); seen = out.length;
     rows.push(row);
     out += s;
@@ -404,7 +472,7 @@ export function write(doc, page, rows = []) {
 /** A page that is new, as text. */
 export const fresh = (nodes, head = '') => write(N.doc.create(null, nodes), { from: new WeakMap(), head, before: '', count: -1 });
 /** A piece of Markdown, for pasting. */
-export const piece = (s) => read(s).doc.content;
+export const piece = (s) => read(s, true).doc.content;
 export const toMarkdown = (nodes) => { const out = []; nodes.forEach((n) => out.push(n.isBlock && n.type !== N.item && !n.type.spec.tableRole?.match(/row|cell/) ? careful(n) : n.isInline ? line1(N.paragraph.create(null, n), {}) : n.textContent)); return out.join('\n\n'); };
 
 // ---- the head of a file: a few settings between two lines of ---
@@ -419,7 +487,7 @@ export function headSet(head, key, value) {
 /** The headings of a page: [{ level, text, pos, slug }]. The slug is what a link to one is called, as GitHub and others have it: "The plan!" is #the-plan, a second one #the-plan-1. */
 export function headings(doc) {
   const out = [], name = slugger();
-  doc.forEach((n, pos) => { if (n.type === N.heading && n.textContent.trim()) out.push({ level: n.attrs.level, text: n.textContent, pos, slug: name(n.textContent) }); });
+  doc.descendants((n, pos) => { if (n.type === N.heading && n.textContent.trim()) out.push({ level: n.attrs.level, text: n.textContent, pos, slug: name(n.textContent) }); return n.type === N.fold; });
   return out;
 }
 export const slugger = () => { const seen = new Map(); return (text) => { const s = text.trim().toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, '').replace(/\s/g, '-'), n = seen.get(s) ?? -1; seen.set(s, n + 1); return n < 0 ? s : `${s}-${n + 1}`; }; };

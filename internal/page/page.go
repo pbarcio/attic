@@ -66,7 +66,7 @@ func Links(text string) []Link {
 	return out
 }
 
-var define = regexp.MustCompile(`^ {0,3}\[[^\]\n]+\]:[ \t]*`)
+var define = regexp.MustCompile(`^ {0,3}\[[^\]^\n][^\]\n]*\]:[ \t]*`) // not a footnote, which begins with [^
 
 func inLine(text string, at, end int, out []Link) []Link {
 	for i := at; i < end; i++ {
@@ -292,6 +292,7 @@ func Icon(text string) string {
 var (
 	links = regexp.MustCompile(`!?\[((?:[^\]\\]|\\.)*)\]\((?:<[^>\n]*>|[^)\s]*)(?:\s+"[^"\n]*")?\)`)
 	lines = regexp.MustCompile("(?m)^[ \t>]*(?:#{1,6}[ \t]+|[-*+][ \t]+(?:\\[[ xX]\\][ \t]+)?|\\d+[.)][ \t]+|```.*$|~~~.*$|\\|?[ \t]*:?-{3,}:?[-|: \t]*$|:::.*$|\\[![A-Za-z]+\\][ \t]*|\\\\$)")
+	extra = regexp.MustCompile(`(?i)</?details[^>\n]*>|<summary>(.*?)</summary>|\[\^[^\]\s]+\]:?|(?m:^[ \t]*\[_?toc_?\]\]?[ \t]*$)`) // folded parts, footnotes, the list of contents
 	marks = strings.NewReplacer("**", "", "~~", "", "==", "", "`", "", "|", " ", "&nbsp;", " ", "<br>", " ", "\\", "")
 )
 
@@ -299,6 +300,7 @@ var (
 func Plain(text string) string {
 	text = text[len(head.FindString(text)):]
 	text = links.ReplaceAllString(text, "$1")
+	text = extra.ReplaceAllString(text, "$1 ")
 	text = lines.ReplaceAllString(text, "")
 	return strings.Join(strings.Fields(marks.Replace(text)), " ")
 }

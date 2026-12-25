@@ -84,10 +84,10 @@ Rule for all of it: a page stays plain Markdown that other programs can read. No
 - [x] 3 A real Markdown mode: colors, line numbers, the page beside it
 - [x] 4 Tables: drag rows and columns, sort, paste from Excel and Google Sheets
 - [x] 5 Links to a heading, a look at a page when the mouse is over its link, a list of links that lead nowhere
-- [ ] 6 Sections that fold, footnotes, a table of contents in the page
-- [ ] 7 Pictures: caption, left/center/right, dragged to a size
-- [ ] 8 Export: PDF with page numbers and clean breaks, Word
-- [ ] 9 Templates that fill in the date, the title and what they ask for
-- [ ] 10 Word count, and only the text on the screen
+- [x] 6 Sections that fold, footnotes, a table of contents in the page
+- [x] 7 Pictures: caption, left/center/right, dragged to a size
+- [x] 8 Export: PDF with page numbers and clean breaks, Word
+- [x] 9 Templates that fill in the date, the title and what they ask for
+- [x] 10 Word count, and only the text on the screen
 - [ ] 11 Comments on a passage
 - [ ] 12 Tags and properties, to filter and search by

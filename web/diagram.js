@@ -10,7 +10,7 @@ addEventListener('message', (e) => {
   if (!w) return;
   waiting.delete(e.data.id);
   // as a picture nothing in it can run, whatever it is
-  if (typeof e.data.svg === 'string') w.ok({ url: URL.createObjectURL(new Blob([e.data.svg], { type: 'image/svg+xml' })), width: +e.data.width || 0, height: +e.data.height || 0 }); else w.no(new Error(String(e.data.error)));
+  if (typeof e.data.svg === 'string') { const blob = new Blob([e.data.svg], { type: 'image/svg+xml' }); w.ok({ blob, url: URL.createObjectURL(blob), width: +e.data.width || 0, height: +e.data.height || 0 }); } else w.no(new Error(String(e.data.error)));
   if (!waiting.size) idle = setTimeout(() => { frame?.remove(); frame = null; }, 30000);
 });
 function ask(code, dark) {
@@ -28,7 +28,7 @@ function ask(code, dark) {
     setTimeout(() => { if (waiting.delete(id)) no(new Error('The diagram took too long.')); }, 20000);
   });
 }
-/** The picture of a diagram: { url, width, height } */
+/** The picture of a diagram: { url, blob, width, height } */
 export function diagram(code, dark) {
   const key = `${dark}${code}`;
   if (!done.has(key)) {
