@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -346,4 +347,36 @@ func TestIndexWhileMoving(t *testing.T) {
 	if h.a.db.QueryRow("SELECT count(*) FROM files WHERE space = 'sam' AND path = ?", at).Scan(&n); n != 1 {
 		t.Error("it isn't where it is")
 	}
+}
+
+// The pictures in a page don't push everything else off the first page. What somebody put there on purpose stays.
+func TestPicturesOfPagesAreNoNews(t *testing.T) {
+	h := newHouse(t)
+	sam := h.owner("Sam")
+	sam.page("Bread", "Documents", "![crust](Bread/crust.png)")
+	sam.page("Rye", "Documents/Bread", "dark")
+	sam.upload("mine", "Documents/Bread", "crust.png", "png", "")
+	sam.upload("mine", "Documents/Bread", "left over.pdf", "pdf", "")
+	sam.upload("mine", "Documents", "loose.pdf", "pdf", "")
+	sam.must("POST", "/api/folders", map[string]any{"space": "mine", "path": "", "name": "Trip"})
+	sam.upload("mine", "", "Trip.md", "![map](Trip/map.png)", "")
+	sam.upload("mine", "Trip", "map.png", "png", "")
+	sam.upload("mine", "Trip", "ticket.pdf", "pdf", "")
+	sam.upload("mine", "", "photo.jpg", "jpg", "")
+	h.a.readPages()
+	for _, p := range []string{"Documents/Bread.md", "Documents/Bread/crust.png", "Trip/map.png", "Trip/ticket.pdf"} {
+		sam.must("POST", "/api/opened", map[string]any{"space": "mine", "path": p})
+	}
+	has := func(address, want string) {
+		got := strings.Fields(strings.ReplaceAll(names(sam.must("GET", address, nil)), ",", " "))
+		slices.Sort(got)
+		if g := strings.Join(got, " "); g != want {
+			t.Errorf("%s: %s, not %s", address, g, want)
+		}
+	}
+	has("/api/recent", "Bread.md Rye.md Trip.md loose.pdf photo.jpg ticket.pdf")
+	has("/api/opened", "Bread.md ticket.pdf")
+	has("/api/search?q=crust", "crust.png") // it can still be found
+	sam.must("POST", "/api/favorites", map[string]any{"space": "mine", "path": "Documents/Bread/crust.png", "on": true})
+	has("/api/favorites", "crust.png") // and be a favorite
 }

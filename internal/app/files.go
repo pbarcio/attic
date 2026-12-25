@@ -444,12 +444,17 @@ func (c *call) search() error {
 	return c.items(q+" ORDER BY f.folded LIKE ? DESC, f.folder DESC, f.mtime DESC LIMIT 200", append(args, words[0]+"%")...)
 }
 
+// What belongs to a page isn't news of its own: its pictures and files are in the folder beside it. Outside of the documents
+// that folder may hold other things as well, so there only what the page shows or links to counts.
+const ownThing = ` AND NOT EXISTS (SELECT 1 FROM pages g WHERE g.space = f.space AND g.path = f.dir || '.md' AND substr(f.folded, -3) <> '.md'
+	AND (f.path LIKE 'Documents/%' OR EXISTS (SELECT 1 FROM page_links l WHERE l.page = g.id AND l.path = f.path)))`
+
 func (c *call) recent() error {
-	return c.items("SELECT "+itemRow+", f.added, "+starred+" FROM files f WHERE f.space IN (?, ?) AND f.folder = 0 ORDER BY f.added DESC, f.mtime DESC LIMIT 60", c.p.ID, c.p.Slug, c.a.shared(c.p))
+	return c.items("SELECT "+itemRow+", f.added, "+starred+" FROM files f WHERE f.space IN (?, ?) AND f.folder = 0"+ownThing+" ORDER BY f.added DESC, f.mtime DESC LIMIT 60", c.p.ID, c.p.Slug, c.a.shared(c.p))
 }
 
 func (c *call) openedList() error {
-	return c.items("SELECT "+itemRow+", o.at, "+starred+" FROM opened o JOIN files f ON f.space = o.space AND f.path = o.path WHERE o.person = ? AND o.space IN (?, ?) ORDER BY o.at DESC LIMIT 8", c.p.ID, c.p.ID, c.p.Slug, c.a.shared(c.p))
+	return c.items("SELECT "+itemRow+", o.at, "+starred+" FROM opened o JOIN files f ON f.space = o.space AND f.path = o.path WHERE o.person = ? AND o.space IN (?, ?)"+ownThing+" ORDER BY o.at DESC LIMIT 8", c.p.ID, c.p.ID, c.p.Slug, c.a.shared(c.p))
 }
 
 func (c *call) favorites() error {

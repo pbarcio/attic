@@ -72,7 +72,7 @@ var opGroups = []opGroup{
 		{id: "thumbnail", call: "GET /api/thumb", title: "A small picture of a picture or a PDF", in: []string{inSpace, inPath, `large string 1 for one that fills a screen`, `v string Anything: then the answer may be kept for a week`}, file: "image/webp", errors: "nopicture folder"},
 		{id: "zip", call: "GET /api/zip", title: "Files and folders as one ZIP", about: "It is made while it is sent, so nobody knows beforehand how large it gets.", in: []string{inSpace, `path! []string What; it can be there several times = "Reports"`}, file: "application/zip"},
 		{id: "searchFiles", call: "GET /api/search", title: "Find files and folders by their name", about: "Up to 200. Capital letters and accents make no difference. For what is written in pages see [searchPages](#searchPages).", in: []string{`q! string A few words; parts of words are enough = "invoice 2026"`}, answer: []string{`items! []Item What was found`}},
-		{id: "recentFiles", call: "GET /api/recent", title: "What came last", answer: []string{`items! []Item Up to 60 files, the last one first`}},
+		{id: "recentFiles", call: "GET /api/recent", title: "What came last", about: "Pages are in it, the pictures and files in them aren’t.", answer: []string{`items! []Item Up to 60 files, the last one first`}},
 		{id: "favorites", call: "GET /api/favorites", title: "Your favorites", answer: []string{`items! []Item Folders first`}},
 	}},
 	{"Large files, in pieces", "For files of many gigabytes, or a connection that breaks. An upload that was interrupted goes on where it stopped, for a week: begin it again with the same words, and the answer says how far it is.", []op{
