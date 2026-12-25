@@ -6,15 +6,16 @@ var routes = []route{
 	{method: "GET", path: "/api/status", who: anyone, do: (*call).status},
 
 	// coming in
-	{method: "POST", path: "/api/setup", who: anyone, do: (*call).setupCode},
-	{method: "POST", path: "/api/invited", who: anyone, do: (*call).inviteLook},
-	{method: "POST", path: "/api/join/start", who: anyone, do: (*call).joinStart},
-	{method: "POST", path: "/api/join/finish", who: anyone, do: (*call).joinFinish},
-	{method: "POST", path: "/api/auth/passkey/start", who: anyone, do: (*call).keyStart},
-	{method: "POST", path: "/api/auth/passkey/finish", who: anyone, do: (*call).keyFinish},
-	{method: "POST", path: "/api/auth/provider", who: anyone, do: (*call).providerStart},
-	{method: "GET", path: "/api/auth/provider/back", who: anyone, do: (*call).providerBack},
-	{method: "POST", path: "/api/auth/recovery", who: anyone, do: (*call).recover},
+	{method: "POST", path: "/api/demo", who: anyone, do: (*call).demoStart},
+	{method: "POST", path: "/api/setup", who: anyone, real: true, do: (*call).setupCode},
+	{method: "POST", path: "/api/invited", who: anyone, real: true, do: (*call).inviteLook},
+	{method: "POST", path: "/api/join/start", who: anyone, real: true, do: (*call).joinStart},
+	{method: "POST", path: "/api/join/finish", who: anyone, real: true, do: (*call).joinFinish},
+	{method: "POST", path: "/api/auth/passkey/start", who: anyone, real: true, do: (*call).keyStart},
+	{method: "POST", path: "/api/auth/passkey/finish", who: anyone, real: true, do: (*call).keyFinish},
+	{method: "POST", path: "/api/auth/provider", who: anyone, real: true, do: (*call).providerStart},
+	{method: "GET", path: "/api/auth/provider/back", who: anyone, real: true, do: (*call).providerBack},
+	{method: "POST", path: "/api/auth/recovery", who: anyone, real: true, do: (*call).recover},
 
 	// somebody's own account
 	{method: "GET", path: "/api/me", who: person, key: mayLook, wide: true, do: (*call).me},
@@ -24,11 +25,11 @@ var routes = []route{
 	{method: "DELETE", path: "/api/devices", who: person, do: (*call).devicesOut},
 	{method: "DELETE", path: "/api/devices/{id}", who: person, do: (*call).deviceOut},
 	{method: "GET", path: "/api/ways", who: person, do: (*call).ways},
-	{method: "POST", path: "/api/passkeys/start", who: person, fresh: true, do: (*call).keyAddStart},
-	{method: "POST", path: "/api/passkeys/finish", who: person, fresh: true, do: (*call).keyAddFinish},
-	{method: "DELETE", path: "/api/passkeys/{id}", who: person, fresh: true, do: (*call).keyDrop},
-	{method: "DELETE", path: "/api/provider", who: person, fresh: true, do: (*call).unlink},
-	{method: "POST", path: "/api/recovery", who: person, fresh: true, do: (*call).recoveryNew},
+	{method: "POST", path: "/api/passkeys/start", who: person, real: true, fresh: true, do: (*call).keyAddStart},
+	{method: "POST", path: "/api/passkeys/finish", who: person, real: true, fresh: true, do: (*call).keyAddFinish},
+	{method: "DELETE", path: "/api/passkeys/{id}", who: person, real: true, fresh: true, do: (*call).keyDrop},
+	{method: "DELETE", path: "/api/provider", who: person, real: true, fresh: true, do: (*call).unlink},
+	{method: "POST", path: "/api/recovery", who: person, real: true, fresh: true, do: (*call).recoveryNew},
 	{method: "GET", path: "/api/activity", who: person, do: (*call).activity},
 
 	// files
@@ -99,7 +100,7 @@ var routes = []route{
 	{method: "DELETE", path: "/api/shares/{id}", who: person, key: mayShare, wide: true, do: (*call).shareDrop},
 	{method: "GET", path: "/api/shares/{id}/qr", who: person, key: mayShare, wide: true, do: (*call).shareQR},
 	{method: "POST", path: "/api/shares/{id}/sealed", who: person, do: (*call).sealNew},
-	{method: "PUT", path: "/api/notify", who: person, do: (*call).notifyChange},
+	{method: "PUT", path: "/api/notify", who: person, real: true, do: (*call).notifyChange},
 
 	// and for whoever has one. These are the only ones the address for share links knows
 	{method: "POST", path: "/api/s/{token}", who: anyone, share: true, do: (*call).shareOpen},

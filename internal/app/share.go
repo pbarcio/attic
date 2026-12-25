@@ -454,6 +454,9 @@ func (c *call) shareBy() (*share, error) {
 	} else if err != nil {
 		return nil, err
 	}
+	if err := c.demoLink(h.p.ID); err != nil {
+		return nil, err
+	}
 	return h, c.a.over(h)
 }
 

@@ -72,7 +72,7 @@ const WORDS = {
   linked: 'That account belongs to somebody here already.', other: 'That is somebody else.', disabled: 'Your account here is turned off.', invite: 'This invitation doesn’t work any more. Ask for a new one.', taken: 'Somebody has moved in already.', personname: 'Please enter a name.', lastway: 'That is the only way you can sign in. Add another one first.',
   lastowner: 'There has to be at least one owner.', yourself: 'You can’t remove yourself.', confirm: 'Please show that it’s you.', broken: 'It didn’t arrive in one piece.', nopicture: 'There is no preview.', trouble: 'Something went wrong. The server’s log says what.', offline: 'The server can’t be reached.', busy: 'That is being worked on already.', cancelled: 'Cancelled.', nozip: 'That isn’t a ZIP file Attic can read.', locked: 'This ZIP file has a password. Unpack it on your computer.', bomb: 'This ZIP file would become enormous. Attic doesn’t unpack it.',
   closed: 'The server is closed. Open it first.', away: 'Servers can only be opened from home or over your VPN.', noservers: 'Servers are turned off here.', host: 'That address doesn’t work.', user: 'That login doesn’t work.', nologin: 'The server doesn’t take the key.', nosftp: 'The server has SSH, but no SFTP.', noserver: 'The server doesn’t answer.', nokey: 'The key can’t be read any more. Make a new one.', nofolder: 'The folder to begin in isn’t there.', notallowed: 'The login on that server may not look in there.', stranger: 'The server shows another fingerprint than before. Open it to see more.', folder: 'That is a folder.',
-  scope: 'The key isn’t allowed to do that.', nopage: 'That isn’t a page Attic can open.', changed: 'Somebody else has changed this page.',
+  demo: 'That doesn’t work in the demo.', demolink: 'Links of the demo only work where they were made.', crowd: 'The demo is full. Please try again in an hour.', scope: 'The key isn’t allowed to do that.', nopage: 'That isn’t a page Attic can open.', changed: 'Somebody else has changed this page.',
 };
 export class Trouble extends Error {
   constructor(code, status = 0, params = {}) { super(WORDS[code] || 'Something went wrong.'); Object.assign(this, { code, status, params }); }
@@ -197,10 +197,13 @@ export const thumbUrl = (i, large) => `${i.share ? `/api/s/${i.share}/thumb?${in
 export const rawUrl = (i, more = '') => (i.far ? `/api/servers/${i.far}/raw?path=${encodeURIComponent(i.path)}${more && `&${more}`}` : i.version ? `/api/versions/${i.version}?${more}` : `${i.share ? `/api/s/${i.share}/raw?${inShare(i)}` : `/api/raw?${where(i)}`}${more && `&${more}`}`);
 export const save = (href) => { const a = h('a', { href, download: '' }); document.body.append(a); a.click(); a.remove(); };
 export const remember = (k, v) => { try { if (v === undefined) return localStorage.getItem(`attic_${k}`); localStorage.setItem(`attic_${k}`, v); } catch { /* a private window */ } return null; };
+/** What something is called where it stands by itself: a page has a title, not a file name. */
+const isPage = (i) => !i.folder && !i.far && !i.share && /^Documents\/.*\.md$/i.test(i.path || '');
+export const titled = (i) => (isPage(i) ? i.name.replace(/\.md$/i, '') : i.name);
 /** The small square in front of a name; for pictures it is the picture. */
 export function tile(i, big) {
-  const [k, pic] = kind(i), el = h(big ? 'div.cover' : 'span.ic', { class: `k-${k}` }, icon(pic));
-  if (big && !i.folder && ending(i.name)) el.append(h('span.ext', ending(i.name).slice(0, 5).toUpperCase()));
+  const page = isPage(i), [k, pic] = page ? ['page', 'page'] : kind(i), el = h(big ? 'div.cover' : 'span.ic', { class: `k-${k}` }, page && i.icon ? h('span.emo', i.icon) : icon(pic));
+  if (big && !i.folder && !page && ending(i.name)) el.append(h('span.ext', ending(i.name).slice(0, 5).toUpperCase()));
   if (hasPicture(i) && !i.until) { // (what is in the trash has none)
     const img = h('img', { loading: 'lazy', decoding: 'async', alt: '', src: i.picture || thumbUrl(i) });
     img.addEventListener('load', () => el.classList.add('has-pic'));

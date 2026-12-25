@@ -290,7 +290,7 @@ func (c *call) activity() error {
 		}
 		line := map[string]any{"id": id, "at": at, "who": name, "you": whose == c.p.ID, "what": what, "detail": detail, "ip": ip, "via": via}
 		switch {
-		case space == Shared:
+		case isShared(space):
 			line["space"], line["path"] = "shared", path
 		case space == c.p.Slug:
 			line["space"], line["path"] = "mine", path

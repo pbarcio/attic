@@ -1,5 +1,5 @@
 // The smaller pages: home, favorites, recent, search, trash, activity.
-import { h, icon, get, post, del, size, when, exact, many, tile, empty, act, sure, toast, menu, kind, brief, remember } from './lib.js';
+import { h, icon, get, post, del, size, when, exact, many, tile, titled, empty, act, sure, toast, menu, kind, brief, remember } from './lib.js';
 import { me, to, show, refreshMe } from './app.js';
 import { listing, open, placeName, placeLink } from './files.js';
 import { chooseFiles } from './upload.js';
@@ -11,9 +11,9 @@ export async function home() {
   if (!recent.length && !opened.length) {
     return h('div.hero', h('div.hero-top', h('div', h('div.eyebrow', `Hello ${me.name.split(' ')[0]}`), h('h1', 'Your attic is empty'), h('p', 'What you put in here is on your own server and nowhere else.'), h('button.btn.primary.pill', { onclick: () => chooseFiles({ space: 'mine', path: '' }) }, icon('up'), 'Upload files'))));
   }
-  const [top, ...rest] = opened.length ? opened : recent, mini = (i) => h('button.mini', { onclick: act(() => open(i)) }, tile(i), h('div', h('b', i.name), h('small', `${placeName(i)} · ${when(i.at || i.time)}`)));
-  const section = (title, page, list) => list.length > 0 && h('section.section', h('div.row-head', h('h2', title), h('a', { href: to(page) }, 'All')), h('div.grid', list.slice(0, 12).map((i) => h('button.cell', { title: i.name, onclick: act(() => open(i, list)) }, tile(i, true), h('div.t', i.name), h('div.d', i.folder ? placeName(i) : `${size(i.size)} · ${when(page === 'recent' ? i.at : i.time)}`)))));
-  return [h('section.hero', h('div.hero-top', h('button', { 'aria-label': top.name, onclick: act(() => open(top)) }, tile(top, true)), h('div', h('div.eyebrow', opened.length ? 'Go on where you were' : 'Just arrived'), h('h1', top.name), h('p', `${placeName(top)} · ${opened.length ? 'opened' : 'added'} ${when(top.at).toLowerCase()}`),
+  const [top, ...rest] = opened.length ? opened : recent, mini = (i) => h('button.mini', { onclick: act(() => open(i)) }, tile(i), h('div', h('b', titled(i)), h('small', `${placeName(i)} · ${when(i.at || i.time)}`)));
+  const section = (title, page, list) => list.length > 0 && h('section.section', h('div.row-head', h('h2', title), h('a', { href: to(page) }, 'All')), h('div.grid', list.slice(0, 12).map((i) => h('button.cell', { title: i.name, onclick: act(() => open(i, list)) }, tile(i, true), h('div.t', titled(i)), h('div.d', i.folder ? placeName(i) : `${size(i.size)} · ${when(page === 'recent' ? i.at : i.time)}`)))));
+  return [h('section.hero', h('div.hero-top', h('button', { 'aria-label': top.name, onclick: act(() => open(top)) }, tile(top, true)), h('div', h('div.eyebrow', opened.length ? 'Go on where you were' : 'Just arrived'), h('h1', titled(top)), h('p', `${placeName(top)} · ${opened.length ? 'opened' : 'added'} ${when(top.at).toLowerCase()}`),
     h('div.btns', h('button.btn.primary.pill', { onclick: act(() => open(top)) }, icon(kind(top)[0] === 'video' || kind(top)[0] === 'audio' ? 'play' : 'eye'), VERB[kind(top)[0]] || 'Open'), h('a.btn.ghost.pill', { href: placeLink(top) }, icon('folder'), 'Its folder')))),
   rest.length > 0 && h('div.hero-row', rest.slice(0, 3).map(mini))), section('Favorites', 'favorites', stars), section('New here', 'recent', recent)].filter(Boolean);
 }

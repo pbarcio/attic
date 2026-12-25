@@ -100,7 +100,13 @@ func New(cfg Config, web fs.FS) (*App, error) {
 	if err := d.QueryRow("SELECT count(*) FROM people").Scan(&n); err != nil {
 		return nil, err
 	}
-	if n == 0 {
+	if err := a.demoReady(); err != nil {
+		d.Close()
+		return nil, err
+	}
+	if cfg.Demo {
+		a.log.Printf("This is a demo: what is in it is deleted after %d hours", int(demoFor.Hours()))
+	} else if n == 0 {
 		a.newSetupCode()
 	}
 	return a, nil

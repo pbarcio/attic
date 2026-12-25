@@ -1,0 +1,30 @@
+# Security
+
+## Telling us about a hole
+
+Please don’t open an issue for it. Use “Report a vulnerability” under Security on GitHub: only the people who look after Attic see that. You get an answer within a week. Say what you did, what happened, and which version it was (it is at the bottom of the page “Account”).
+
+Only the newest version gets fixes.
+
+## What Attic promises
+
+- Nobody without an account sees more than what a share link was made for.
+- Nobody sees the files of somebody else, owners included. (Whoever runs the server can: the files are on their disk.)
+- A key for an app can do what it was made for, and nothing else.
+- A file or a page from somebody else can’t do anything in your browser.
+- The program that makes previews of files from others can’t reach anything else, where the system has Landlock.
+- Sealed links can’t be read by the server.
+
+## How it is built
+
+- Every address is in one list, `internal/app/routes.go`, with who may use it, and everything goes through one door (`door.go`). Tests go through that list as somebody who isn’t signed in, as somebody else, and with every kind of key. A new address that is open to everybody fails the tests until somebody has added it on purpose.
+- Files are reached through Go’s `os.Root`, which doesn’t follow anything out of a person’s folder.
+- The website has no HTML out of strings, a strict Content Security Policy with Trusted Types, and loads nothing from elsewhere.
+- Sign-in is by passkey or OpenID Connect. There are no passwords for people.
+- The container runs without root, with a read-only system and no rights of its own.
+
+## What it doesn’t do
+
+- It doesn’t encrypt files on the disk. Use an encrypted disk for that.
+- It doesn’t look for viruses.
+- It doesn’t protect against whoever runs the server, except for sealed links.

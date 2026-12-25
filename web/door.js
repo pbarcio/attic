@@ -45,6 +45,7 @@ function recovery() {
 export function door(status, name, rest, q) {
   document.title = 'Attic';
   if (name === 'confirmed') return card(h('h1', 'Thank you'), h('p', 'You can close this window.'));
+  if (status.demo) return card(h('h1', 'Look around'), h('p', `You get an Attic of your own with a few things in it. Try everything: nobody else sees it, and after ${status.demo} hours it is gone.`), h('button.btn.primary.wide-btn', { onclick: act(async () => { await post('/api/demo', {}); await inside(); }) }, icon('home'), 'Open the demo'));
   if (status.setup) return setup(status);
   if (name === 'join' && rest[0]) return join(status, rest[0]);
   if (name === 'recovery') return recovery();

@@ -93,7 +93,7 @@ func (c *call) trash() error {
 }
 
 func (c *call) trashList() error {
-	rows, err := c.a.db.Query("SELECT id, space, path, name, folder, size, created, by FROM trash WHERE space IN (?, ?) ORDER BY created DESC, name LIMIT 1000", c.p.Slug, Shared)
+	rows, err := c.a.db.Query("SELECT id, space, path, name, folder, size, created, by FROM trash WHERE space IN (?, ?) ORDER BY created DESC, name LIMIT 1000", c.p.Slug, c.a.shared(c.p))
 	if err != nil {
 		return err
 	}
@@ -121,7 +121,7 @@ func (c *call) trashList() error {
 // inTrash finds something in the trash, if whoever asks may.
 func (c *call) inTrash(id string) (*disk.Space, string, error) {
 	var key, p string
-	if err := c.a.db.QueryRow("SELECT space, path FROM trash WHERE id = ? AND space IN (?, ?)", id, c.p.Slug, Shared).Scan(&key, &p); err != nil {
+	if err := c.a.db.QueryRow("SELECT space, path FROM trash WHERE id = ? AND space IN (?, ?)", id, c.p.Slug, c.a.shared(c.p)).Scan(&key, &p); err != nil {
 		return nil, "", err
 	}
 	s, err := c.a.disk.Space(key)
@@ -168,7 +168,7 @@ func (c *call) trashEmpty() error {
 		return err
 	}
 	if q.All {
-		rows, err := c.a.db.Query("SELECT id FROM trash WHERE space IN (?, ?)", c.p.Slug, Shared)
+		rows, err := c.a.db.Query("SELECT id FROM trash WHERE space IN (?, ?)", c.p.Slug, c.a.shared(c.p))
 		if err != nil {
 			return err
 		}
@@ -225,7 +225,7 @@ func (c *call) versions() error {
 
 func (c *call) version() (s *disk.Space, p string, mtime int64, err error) {
 	var key string
-	if err = c.a.db.QueryRow("SELECT space, path, mtime FROM versions WHERE id = ? AND space IN (?, ?)", c.r.PathValue("id"), c.p.Slug, Shared).Scan(&key, &p, &mtime); err != nil {
+	if err = c.a.db.QueryRow("SELECT space, path, mtime FROM versions WHERE id = ? AND space IN (?, ?)", c.r.PathValue("id"), c.p.Slug, c.a.shared(c.p)).Scan(&key, &p, &mtime); err != nil {
 		return
 	}
 	s, err = c.a.disk.Space(key)
@@ -353,7 +353,11 @@ func (a *App) scanAll() {
 
 // Work does what has to be done by itself, until stop is closed.
 func (a *App) Work(stop <-chan struct{}) {
-	tick := time.NewTicker(time.Hour)
+	every := time.Hour
+	if a.cfg.Demo {
+		every = 10 * time.Minute
+	}
+	tick := time.NewTicker(every)
 	defer tick.Stop()
 	wait := time.NewTimer(30 * time.Second)
 	for n := 0; ; n++ {
@@ -363,11 +367,15 @@ func (a *App) Work(stop <-chan struct{}) {
 		case <-wait.C:
 		case <-tick.C:
 		}
+		a.demoTidy()
 		var people int
 		if a.db.QueryRow("SELECT count(*) FROM people").Scan(&people); people == 0 {
 			continue
 		}
 		a.tidy()
+		if a.cfg.Demo {
+			continue
+		}
 		if err := a.copyDB(); err != nil {
 			a.log.Printf("copying the database: %v", err)
 		}

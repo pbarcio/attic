@@ -28,6 +28,7 @@ type Config struct {
 	NoPasskeys bool
 	Servers    string         // from where servers can be opened: home, anywhere, off
 	Home       []netip.Prefix // what else counts as home
+	Demo       bool           // everybody gets an Attic of their own for a few hours (demo.go)
 }
 
 func env(name, otherwise string) string {
@@ -41,7 +42,10 @@ func env(name, otherwise string) string {
 func FromEnv() (Config, error) {
 	c := Config{Port: env("PORT", "8080"), SharePort: env("SHARE_PORT", ""), Ntfy: strings.TrimRight(env("NTFY_URL", "https://ntfy.sh"), "/"), Files: env("FILES_DIR", "/files"), Data: env("DATA_DIR", "/data"),
 		OIDCIssuer: env("OIDC_ISSUER", ""), OIDCID: env("OIDC_CLIENT_ID", ""), OIDCSecret: env("OIDC_CLIENT_SECRET", ""), OIDCName: env("OIDC_NAME", "Single sign-on"),
-		NoPasskeys: env("PASSKEYS", "on") == "off", Servers: env("SERVERS", "home")}
+		NoPasskeys: env("PASSKEYS", "on") == "off", Servers: env("SERVERS", "home"), Demo: env("DEMO", "off") == "on"}
+	if c.Demo { // nothing that leads out, and no way in but the front door
+		c.Servers, c.OIDCIssuer, c.OIDCID = "off", "", ""
+	}
 	if c.Servers != "home" && c.Servers != "anywhere" && c.Servers != "off" {
 		return c, errors.New("SERVERS is home, anywhere or off")
 	}

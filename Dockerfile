@@ -1,10 +1,10 @@
-FROM golang:1.27-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/pbarcio/attic/internal/app.Version=$VERSION" -o /attic .
+ARG VERSION=dev TARGETOS TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X github.com/pbarcio/attic/internal/app.Version=$VERSION" -o /attic .
 
 FROM alpine:3.25
 # vips makes the small pictures: of photos (also the iPhone's), and of the first page of a PDF

@@ -29,6 +29,7 @@ type route struct {
 	who          who
 	share        bool   // also for the address that knows nothing but share links
 	fresh        bool   // asks for the passkey again if that was a while ago
+	real         bool   // nothing for the demo
 	key          string // what a key for an app has to be allowed to do (keys.go); "": keys can't use it at all
 	wide         bool   // looks beyond one folder: nothing for a key that is only for one
 	dav          bool   // for programs that speak WebDAV: only with a key, never with a cookie
@@ -82,7 +83,7 @@ func (c *call) space(name string) (*disk.Space, error) {
 	case "mine":
 		return c.a.disk.Space(c.p.Slug)
 	case "shared":
-		return c.a.disk.Space(Shared)
+		return c.a.disk.Space(c.a.shared(c.p))
 	}
 	return nil, no(400, "space")
 }
@@ -102,7 +103,7 @@ func (c *call) where(space, p string) (*disk.Space, string, error) {
 
 // spaceName is the other way round: what the person asking calls a space.
 func (c *call) spaceName(key string) string {
-	if key == Shared {
+	if isShared(key) {
 		return "shared"
 	}
 	return "mine"
@@ -201,7 +202,10 @@ func (a *App) guard(rt route) http.Handler {
 			if rt.who == owner && c.p.Role != "owner" {
 				return no(403, "owner")
 			}
-			if rt.fresh && a.now().Sub(time.Unix(c.s.Fresh, 0)) > freshFor {
+			if rt.real && a.cfg.Demo {
+				return no(403, "demo")
+			}
+			if rt.fresh && !a.cfg.Demo && a.now().Sub(time.Unix(c.s.Fresh, 0)) > freshFor {
 				return no(403, "confirm")
 			}
 			return rt.do(c)

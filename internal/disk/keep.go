@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -335,4 +336,18 @@ func (s *Space) Leftovers(kind string) ([]Entry, error) {
 		}
 	}
 	return out, err
+}
+
+// Erase deletes the whole folder of a guest of the demo, for good. mark is how the names of guests begin: anybody else's folder is refused.
+func (d *Disk) Erase(key, mark string) error {
+	if _, err := Name(key); err != nil || mark == "" || !(strings.HasPrefix(key, mark) || strings.HasPrefix(key, "Shared-"+mark)) {
+		return ErrName
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if s := d.open[key]; s != nil {
+		s.root.Close()
+		delete(d.open, key)
+	}
+	return d.top.RemoveAll(key)
 }

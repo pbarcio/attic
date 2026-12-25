@@ -1,5 +1,5 @@
 // Folders: showing them, choosing things in them, and everything one can do with a file.
-import { h, icon, add, get, post, size, when, exact, many, toast, act, dialog, ask, menu, empty, spinner, tile, where, oops, brief, touch, rawUrl, save, remember } from './lib.js';
+import { h, icon, add, get, post, size, when, exact, many, toast, act, dialog, ask, menu, empty, spinner, tile, where, oops, brief, touch, rawUrl, save, remember, titled } from './lib.js';
 import { to, go, show, refreshMe } from './app.js';
 import { chooseFiles, dropped, send } from './upload.js';
 import { view } from './view.js';
@@ -173,8 +173,8 @@ export function listing(items, { grid, place, resort, sorted, own } = {}) {
     const dots = h('button.icon-btn', { 'aria-label': `What to do with ${i.name}`, onclick: (e) => { e.stopPropagation(); if (own) own.menu(e.currentTarget, i, items, () => toggle(i)); else itemMenu(e.currentTarget, i, place && items, () => toggle(i)); } }, icon('more'));
     const sign = (pic) => { const s = icon(pic); s.classList.add(pic === 'star' ? 'star' : 'linked'); return s; }, stared = [i.star && sign('star'), i.links && sign('link')];
     const el = grid
-      ? h('div.cell', check, h('button', { style: { width: '100%' }, title: i.name, onclick: press(i) }, tile(i, true), h('div.t', i.name, stared), h('div.d', place ? placeName(i) : i.folder ? when(i.time) : `${size(i.size)} · ${when(i.time)}`)), dots)
-      : h('div.r', { class: place ? 'with-place' : '' }, check, h('button.n', { title: i.name, onclick: press(i) }, tile(i), h('div', h('span.name', i.name), stared, h('small', place ? placeName(i) : i.folder ? when(i.time) : `${size(i.size)} · ${when(i.time)}`))),
+      ? h('div.cell', check, h('button', { style: { width: '100%' }, title: i.name, onclick: press(i) }, tile(i, true), h('div.t', place ? titled(i) : i.name, stared), h('div.d', place ? placeName(i) : i.folder ? when(i.time) : `${size(i.size)} · ${when(i.time)}`)), dots)
+      : h('div.r', { class: place ? 'with-place' : '' }, check, h('button.n', { title: i.name, onclick: press(i) }, tile(i), h('div', h('span.name', place ? titled(i) : i.name), stared, h('small', place ? placeName(i) : i.folder ? when(i.time) : `${size(i.size)} · ${when(i.time)}`))),
         place && h('a.at', { href: placeLink(i), title: placeName(i) }, placeName(i)), h('span', i.folder ? '' : size(i.size)), h('span', { title: exact(i.time) }, when(i.time)), dots);
     el.addEventListener('contextmenu', (e) => { if (e.target.closest('a')) return; e.preventDefault(); const at = { x: e.clientX, y: e.clientY }; if (own) own.menu(at, i, items, () => toggle(i)); else itemMenu(at, i, place && items, () => toggle(i)); });
     els.set(i, el);

@@ -39,5 +39,15 @@ Read this first when going on. The plan is in PLAN.md; every step there ends up 
 - [x] The help (`web/help/*.md`, shown by `help.js`), with all addresses for scripts; a test compares it with `routes.go`
 - [ ] Writing on servers, if it is wanted
 
+## Step 5: for others
+- [x] Help inside the program (`web/help/*.md`); tests check its links, its addresses and its settings against the code
+- [x] "This server" for owners (`system.go`, `system.js`): is it set up well? A proxy nobody trusts is the usual mistake
+- [x] A whole copy of the database every day, seven are kept; news when somebody signs in on a new device
+- [x] Demo (`DEMO=on`, `demo.go`): everybody gets an Attic of their own for three hours. Only in folders that were empty when it first started
+- [x] README, license, SECURITY.md, `docker-compose.yml`, Unraid template, licenses of what is built in (`tools/licenses.sh`)
+- [x] GitHub Actions: tests for pull requests, an image for each tag `v*` (never run so far)
+- [ ] The first public release: making the repository public, and a tag
+- [ ] A public demo server, which Apple needs for the review of the app
+
 ## Then
-Steps 5 and 6 of PLAN.md.
+Step 6 of PLAN.md: the app.

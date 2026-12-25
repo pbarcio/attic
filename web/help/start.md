@@ -16,3 +16,7 @@ Attic keeps your files, pages and share links on a server you or somebody you kn
 - [Running Attic](running.md): the first start, settings, the proxy in front, backups, updates
 - [Servers](servers.md): grabbing a file from another server
 - [The addresses for scripts](api.md)
+
+## What is in it
+
+Attic is free software under the MIT license. Thanks to the people behind [ProseMirror, Mermaid, Temml and markdown-it](/vendor/LICENSES.txt), the [Go packages](/vendor/LICENSES-GO.txt), the program libvips for the previews, and the font [Plus Jakarta Sans](/fonts/OFL.txt).

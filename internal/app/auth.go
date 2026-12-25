@@ -21,6 +21,9 @@ func (c *call) status() error {
 	first := c.a.setup != ""
 	c.a.setupMu.Unlock()
 	out := map[string]any{"setup": first, "signedIn": c.p != nil, "passkeys": !c.a.cfg.NoPasskeys, "version": Version}
+	if c.a.cfg.Demo {
+		out["demo"], out["passkeys"] = int(demoFor.Hours()), false
+	}
 	if c.a.oidc != nil {
 		out["provider"] = c.a.cfg.OIDCName
 	}

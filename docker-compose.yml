@@ -1,0 +1,29 @@
+# Attic. Make the folders first:  mkdir files data && sudo chown 1000:1000 files data
+# Then:  docker compose up -d && docker logs attic   (the log has the code for the first person)
+services:
+  attic:
+    image: ghcr.io/pbarcio/attic:latest
+    # build: .                     # to build it yourself
+    container_name: attic
+    restart: unless-stopped
+    user: "1000:1000"              # whoever the files should belong to
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 200
+    ports:
+      - "127.0.0.1:8080:8080"      # something that does https has to stand in front
+    environment:
+      PUBLIC_URL: https://attic.example.com
+      TRUSTED_PROXIES: 172.16.0.0/12
+      TZ: Etc/UTC
+      # SHARE_URL: https://share.example.com   # an address that knows nothing but share links …
+      # SHARE_PORT: "8081"                     # … and a port for it
+      # OIDC_ISSUER: https://id.example.com    # a sign-in service, if you have one
+      # OIDC_CLIENT_ID: ""
+      # OIDC_CLIENT_SECRET: ""
+      # OIDC_NAME: Pocket ID
+    volumes:
+      - ./files:/files             # everybody's files, as they are
+      - ./data:/data               # database and previews, best on an SSD

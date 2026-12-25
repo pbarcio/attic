@@ -30,6 +30,7 @@ type item struct {
 	At     int64  `json:"at,omitempty"`
 	Old    int    `json:"versions,omitempty"`
 	Links  int    `json:"links,omitempty"`
+	Icon   string `json:"icon,omitempty"` // of a page
 }
 
 type place struct{ Space, Path string }
@@ -406,7 +407,7 @@ func (c *call) sendZip(spots []spot, name string) error {
 
 // ---- finding things again
 
-const itemRow = "f.space, f.path, f.name, f.folder, f.size, f.mtime"
+const itemRow = "f.space, f.path, f.name, f.folder, f.size, f.mtime, coalesce((SELECT p.icon FROM pages p WHERE p.space = f.space AND p.path = f.path), '')"
 
 func (c *call) items(q string, args ...any) error {
 	rows, err := c.a.db.Query(q, args...)
@@ -417,7 +418,7 @@ func (c *call) items(q string, args ...any) error {
 	out := []item{}
 	for rows.Next() {
 		var i item
-		if err := rows.Scan(&i.Space, &i.Path, &i.Name, &i.Folder, &i.Size, &i.Time, &i.At, &i.Star); err != nil {
+		if err := rows.Scan(&i.Space, &i.Path, &i.Name, &i.Folder, &i.Size, &i.Time, &i.Icon, &i.At, &i.Star); err != nil {
 			return err
 		}
 		i.Space = c.spaceName(i.Space)
@@ -436,7 +437,7 @@ func (c *call) search() error {
 	if len(words) == 0 || len(words) > 10 {
 		return no(400, "question")
 	}
-	q, args := "SELECT "+itemRow+", f.added, "+starred+" FROM files f WHERE f.space IN (?, ?)", []any{c.p.ID, c.p.Slug, Shared}
+	q, args := "SELECT "+itemRow+", f.added, "+starred+" FROM files f WHERE f.space IN (?, ?)", []any{c.p.ID, c.p.Slug, c.a.shared(c.p)}
 	for _, w := range words {
 		q += ` AND f.folded LIKE ? ESCAPE '\'`
 		args = append(args, "%"+strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(w)+"%")
@@ -445,15 +446,15 @@ func (c *call) search() error {
 }
 
 func (c *call) recent() error {
-	return c.items("SELECT "+itemRow+", f.added, "+starred+" FROM files f WHERE f.space IN (?, ?) AND f.folder = 0 ORDER BY f.added DESC, f.mtime DESC LIMIT 60", c.p.ID, c.p.Slug, Shared)
+	return c.items("SELECT "+itemRow+", f.added, "+starred+" FROM files f WHERE f.space IN (?, ?) AND f.folder = 0 ORDER BY f.added DESC, f.mtime DESC LIMIT 60", c.p.ID, c.p.Slug, c.a.shared(c.p))
 }
 
 func (c *call) openedList() error {
-	return c.items("SELECT "+itemRow+", o.at, "+starred+" FROM opened o JOIN files f ON f.space = o.space AND f.path = o.path WHERE o.person = ? AND o.space IN (?, ?) ORDER BY o.at DESC LIMIT 8", c.p.ID, c.p.ID, c.p.Slug, Shared)
+	return c.items("SELECT "+itemRow+", o.at, "+starred+" FROM opened o JOIN files f ON f.space = o.space AND f.path = o.path WHERE o.person = ? AND o.space IN (?, ?) ORDER BY o.at DESC LIMIT 8", c.p.ID, c.p.ID, c.p.Slug, c.a.shared(c.p))
 }
 
 func (c *call) favorites() error {
-	return c.items("SELECT "+itemRow+", f.added, 1 FROM favorites v JOIN files f ON f.space = v.space AND f.path = v.path WHERE v.person = ? AND v.space IN (?, ?) ORDER BY f.folder DESC, f.folded", c.p.ID, c.p.Slug, Shared)
+	return c.items("SELECT "+itemRow+", f.added, 1 FROM favorites v JOIN files f ON f.space = v.space AND f.path = v.path WHERE v.person = ? AND v.space IN (?, ?) ORDER BY f.folder DESC, f.folded", c.p.ID, c.p.Slug, c.a.shared(c.p))
 }
 
 func (c *call) star() error {

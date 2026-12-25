@@ -669,7 +669,7 @@ func (c *call) inside() error {
 	if len(ask) == 0 || len(ask) > 10 {
 		return c.json(map[string]any{"items": []any{}})
 	}
-	rows, err := c.a.db.Query("SELECT p.space, p.path, p.icon, p.mtime, snippet(page_text, 1, char(2), char(3), '…', 24) FROM page_text JOIN pages p ON p.id = page_text.rowid WHERE page_text MATCH ? AND p.space IN (?, ?) ORDER BY bm25(page_text, 8.0, 1.0) LIMIT 50", strings.Join(ask, " "), c.p.Slug, Shared)
+	rows, err := c.a.db.Query("SELECT p.space, p.path, p.icon, p.mtime, snippet(page_text, 1, char(2), char(3), '…', 24) FROM page_text JOIN pages p ON p.id = page_text.rowid WHERE page_text MATCH ? AND p.space IN (?, ?) ORDER BY bm25(page_text, 8.0, 1.0) LIMIT 50", strings.Join(ask, " "), c.p.Slug, c.a.shared(c.p))
 	if err != nil {
 		return err
 	}

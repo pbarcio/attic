@@ -12,7 +12,7 @@ export async function page([name = 'start', part]) {
   const text = (await res.text()).replaceAll('https://attic.example.com', location.origin), title = /^# (.*)/.exec(text)[1];
   shown = edit({
     doc: read(text.replace(/^# .*\n/, '')).doc, write: false, picture: (src) => (/^[a-z-]+\.(webp|svg)$/.test(src) ? `/help/${src}` : ''),
-    follow: (href) => { const [, file, at] = /^([a-z]+)\.md(?:#(.*))?$/.exec(href) || []; if (file) go('help', file, ...(at ? [at] : [])); else if (href[0] === '#') jump(href.slice(1)); else if (/^https?:/.test(href)) open(href, '_blank', 'noopener,noreferrer'); },
+    follow: (href) => { const [, file, at] = /^([a-z]+)\.md(?:#(.*))?$/.exec(href) || []; if (file) go('help', file, ...(at ? [at] : [])); else if (href[0] === '#') jump(href.slice(1)); else if (/^(https?:|\/(vendor|fonts)\/)/.test(href)) open(href, '_blank', 'noopener,noreferrer'); },
   });
   if (part) setTimeout(() => jump(part));
   document.title = `${title} · Attic`;

@@ -219,8 +219,12 @@ input:not([type=checkbox], [type=search], [type=file]), select, textarea { width
 /* help */
 .help { max-width: 780px; } .help .crumbs { margin-bottom: 18px; } .help .doc-title { margin-bottom: 18px; } .help .doc { padding-bottom: 60px; }
 
+.demo-bar { padding: 7px 20px; background: var(--accent-soft); color: var(--accent-text); font-size: 13.5px; font-weight: 600; text-align: center; }
+
+.k-page { background: linear-gradient(140deg, #eceafd, #d5d1fa); color: #4f46c5; } [data-theme=dark] .k-page { background: linear-gradient(140deg, #34315e, #262647); color: #b9b4fb; } .ic .emo { width: auto; font-size: 21px; } .cover .emo { width: auto; font-size: 46px; } .hero .cover .emo { font-size: 72px; }
+
 /* this server */
-.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; margin-bottom: 20px; } .facts > div { padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); min-width: 0; } .facts b { display: block; font-size: 19px; letter-spacing: -.01em; color: var(--text-strong); } .facts small { color: var(--dim); font-size: 13px; }
+.facts { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; } .facts > div { flex: 1 1 100px; white-space: nowrap; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); min-width: 0; } .facts b { display: block; font-size: 19px; letter-spacing: -.01em; color: var(--text-strong); } .facts small { color: var(--dim); font-size: 13px; }
 .check { align-items: flex-start; } .check > svg { flex: none; width: 21px; height: 21px; margin-top: 1px; color: var(--accent-text); } .check.ok > svg { color: var(--good-text); } .check.bad > svg { color: var(--bad-text); } .check small { font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; } .check code { font: 600 12.5px var(--mono); color: var(--soft-text); } .check a { color: var(--accent-text); font-weight: 650; }
 
 /* servers */

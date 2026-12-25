@@ -43,6 +43,7 @@ Passkeys only work over https, so Attic needs a name and a certificate. Trying i
 | `PASSKEYS` | `off`: only the sign-in service lets people in |
 | `NTFY_URL` | Where notifications go. Without it `https://ntfy.sh` |
 | `SERVERS`, `HOME_NETWORKS` | From where [servers](servers.md) can be opened |
+| `DEMO` | `on`: everybody who comes gets an Attic of their own for three hours, with a few sample files. For a server of its own with empty folders: everything in it is deleted |
 | `PORT` | 8080 |
 | `FILES_DIR`, `DATA_DIR` | `/files` and `/data`, for running without Docker |
 

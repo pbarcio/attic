@@ -54,7 +54,7 @@ function build() {
   frame = { input, page: h('main.page'), nav: h('nav.nav', { 'aria-label': 'Menu' }), foot: h('div.foot') };
   document.body.replaceChildren(
     h('aside.sidebar', h('a.brand', { href: '#/' }, h('img', { src: '/logo.svg', alt: '' }), h('span', 'Attic')), frame.nav, frame.foot),
-    h('div.main', h('header.topbar', h('label.search', icon('search'), input), h('button.btn.primary.pill.add', { 'aria-label': 'Add', onclick: (e) => addMenu(e.currentTarget) }, icon('plus'), h('span', 'Add'))), frame.page),
+    h('div.main', h('header.topbar', h('label.search', icon('search'), input), h('button.btn.primary.pill.add', { 'aria-label': 'Add', onclick: (e) => addMenu(e.currentTarget) }, icon('plus'), h('span', 'Add'))), status.demo && h('p.demo-bar', `This is a demo. It is only yours, and gone ${status.demo} hours after you came.`), frame.page),
     h('nav.tabbar', { 'aria-label': 'Menu' }, h('a', { href: '#/', 'data-page': '' }, icon('home'), 'Home'), h('a', { href: to('files'), 'data-page': 'files' }, icon('folder'), 'Files'), h('a', { href: to('docs'), 'data-page': 'docs' }, icon('page'), 'Documents'), h('a', { href: to('shares'), 'data-page': 'shares' }, icon('link'), 'Shares'), h('button', { onclick: more }, icon('more'), 'More')),
   );
 }
