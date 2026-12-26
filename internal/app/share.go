@@ -130,7 +130,9 @@ func (c *call) shareNew() error {
 			if err := c.theirs(s.Key); err != nil {
 				return err
 			}
-			if _, err := s.Stat(p); err != nil {
+			if e, err := s.Stat(p); err != nil {
+				return err
+			} else if err := c.a.indexNew(s.Key, e); err != nil {
 				return err
 			}
 			keys = append(keys, struct {

@@ -350,3 +350,22 @@ func TestShareSealed(t *testing.T) {
 		t.Error("still there")
 	}
 }
+
+// Somebody copies a folder straight onto the disk and shares it by its address, before anybody has looked at the folder above.
+func TestShareUnseen(t *testing.T) {
+	h := newHouse(t, func(c *Config) { c.Share, _ = url.Parse("https://share.example.com") })
+	sam := h.owner("Sam")
+	dir := filepath.Join(h.a.cfg.Files, "sam", "Photos", "Coast")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "Low tide.jpg"), []byte("x"), 0o644)
+	sam.share(obj{"kind": "files", "items": one("mine", "Photos/Coast")})
+	sam.share(obj{"kind": "files", "items": one("mine", "Photos/Coast/Low tide.jpg")})
+	for _, h := range sam.must("GET", "/api/shares", nil).m["items"].([]any) {
+		i := h.(map[string]any)["items"].([]any)[0].(map[string]any)
+		if i["gone"] != false || i["folder"] != (i["name"] == "Coast") {
+			t.Errorf("it is there, and the list says %v", i)
+		}
+	}
+}

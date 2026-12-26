@@ -41,6 +41,15 @@ func (a *App) indexPut(x execer, key string, e disk.Entry, scan int64) error {
 	return err
 }
 
+// indexNew writes down what somebody gives to others by its address, before the folder it is in was ever looked at.
+func (a *App) indexNew(key string, e disk.Entry) error {
+	var n int
+	if err := a.db.QueryRow("SELECT count(*) FROM files WHERE space = ? AND path = ?", key, e.Path).Scan(&n); err != nil || n > 0 {
+		return err
+	}
+	return a.indexPut(a.db, key, e, 0)
+}
+
 // below is the part of a question that means "this path and everything in it". "0" is the letter after "/".
 const below = "(path = ? OR (path > ? || '/' AND path < ? || '0'))"
 
@@ -149,12 +158,15 @@ func (a *App) indexFolder(s *disk.Space, dir string, list []disk.Entry) error {
 	}
 	rows.Close()
 	var put []disk.Entry
-	var look []string
+	var look, came []string
 	for _, e := range list {
 		if r, ok := have[e.Path]; !ok || r.folder != e.Dir || r.size != e.Size || r.mtime != e.Time.Unix() {
 			put = append(put, e)
 			if !ok {
 				look = append(look, e.Path) // it may have been moved on while we were looking
+				if e.Dir {
+					came = append(came, e.Path)
+				}
 			}
 		}
 		delete(have, e.Path)
@@ -179,6 +191,7 @@ func (a *App) indexFolder(s *disk.Space, dir string, list []disk.Entry) error {
 	for p := range have {
 		look = append(look, p)
 	}
+	a.arrived(key, came...)
 	for _, p := range look {
 		if err := a.indexLost(s, p); err != nil {
 			return err

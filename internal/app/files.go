@@ -504,6 +504,12 @@ const ownThing = ` AND NOT EXISTS (SELECT 1 FROM pages g WHERE g.space = f.space
 	AND (f.path LIKE 'Documents/%' OR EXISTS (SELECT 1 FROM page_links l WHERE l.page = g.id AND l.path = f.path)))`
 
 func (c *call) recent() error {
+	var n int
+	if err := c.a.db.QueryRow("SELECT EXISTS (SELECT 1 FROM files WHERE space = ? AND folder = 0)", c.p.Slug).Scan(&n); err != nil {
+		return err
+	} else if n == 0 { // or did somebody just put things there on the server itself?
+		c.a.arrived(c.p.Slug, "")
+	}
 	mine, args := c.sees("f", false)
 	return c.items("SELECT "+itemRow+", f.added, "+starred+" FROM files f WHERE "+mine+" AND f.folder = 0"+ownThing+" ORDER BY f.added DESC, f.mtime DESC LIMIT 60", append([]any{c.p.ID}, args...)...)
 }

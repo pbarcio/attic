@@ -10,7 +10,12 @@ const VERB = { image: 'Look at it', video: 'Watch', audio: 'Listen', pdf: 'Read 
 export async function home() {
   const [{ items: opened }, { items: recent }, { items: stars }, due] = await Promise.all([get('/api/opened'), get('/api/recent'), get('/api/favorites'), soon()]);
   if (!recent.length && !opened.length) {
-    return [steps(), h('div.hero', h('div.hero-top', h('div', h('div.eyebrow', `Hello ${me.name.split(' ')[0]}`), h('h1', 'Your attic is empty'), h('p', 'What you put in here is on your own server and nowhere else.'), h('button.btn.primary.pill', { onclick: () => chooseFiles({ space: 'mine', path: '' }) }, icon('up'), 'Upload files'))))].filter(Boolean).reverse();
+    const hero = h('div.hero', h('div.hero-top', h('div', h('div.eyebrow', `Hello ${me.name.split(' ')[0]}`), h('h1', 'Your attic is empty'), h('p', 'What you put in here is on your own server and nowhere else.'), h('button.btn.primary.pill', { onclick: () => chooseFiles({ space: 'mine', path: '' }) }, icon('up'), 'Upload files'))));
+    // what somebody copied into the folder on the server itself is just being read
+    let n = 24;
+    const look = async () => { if (!hero.isConnected) return; const { items } = await get('/api/recent').catch(() => ({ items: [] })); if (!hero.isConnected) return; if (items.length) { await refreshMe(); show(); } else if (--n) setTimeout(look, 5000); };
+    setTimeout(look, 2500);
+    return [hero, steps()].filter(Boolean);
   }
   const [top, ...rest] = opened.length ? opened : recent, dots = (i, list = [i]) => quick(i.name, (at) => itemMenu(at, i, list)), mini = (i) => h('div.mini', h('button', { title: i.name, onclick: act(() => open(i)) }, tile(i), h('div', h('b', titled(i)), h('small', `${placeName(i)} · ${when(i.at || i.time)}`))), dots(i));
   const section = (title, page, list) => list.length > 0 && h('section.section', h('div.row-head', h('h2', title), h('a', { href: to(page) }, 'All')), wholeRows(h('div.grid', list.slice(0, 30).map((i) => h('div.cell', h('button', { style: { width: '100%' }, title: i.name, onclick: act(() => open(i, list)) }, tile(i, true), h('div.t', titled(i)), h('div.d', i.folder ? placeName(i) : `${size(i.size)} · ${when(page === 'recent' ? i.at : i.time)}`)), dots(i, list))))));

@@ -357,6 +357,8 @@ func (c *call) withSet() error {
 	e, err := s.Stat(p)
 	if err != nil {
 		return err
+	} else if err := c.a.indexNew(s.Key, e); err != nil {
+		return err
 	}
 	tx, err := c.a.db.Begin()
 	if err != nil {

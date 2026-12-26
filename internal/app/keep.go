@@ -500,6 +500,7 @@ func (a *App) Work(stop <-chan struct{}) {
 		every = 10 * time.Minute
 	} else {
 		go a.backupWork(stop)
+		go a.arriveWork(stop)
 	}
 	tick := time.NewTicker(every)
 	defer tick.Stop()

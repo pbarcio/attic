@@ -75,6 +75,7 @@ type App struct {
 	lives    lives
 	backups  backups
 	reader   reader
+	arrivals arrivals
 }
 
 // writable says in plain words what is wrong with a folder. Docker makes one that isn't there, and then it belongs to root.
@@ -120,6 +121,7 @@ func New(cfg Config, web fs.FS) (*App, error) {
 	a := &App{cfg: cfg, db: d, disk: files, web: web, steps: newSteps(), limit: newLimiter(), now: time.Now, began: time.Now(), log: log.New(os.Stdout, "", log.LstdFlags)}
 	a.newsOf, a.quiet = map[string]*waiting{}, time.Minute
 	a.unread, a.freshed = make(chan struct{}, 1), map[string]time.Time{}
+	a.arrivals.ring = make(chan struct{}, 1)
 	a.jobs.all, a.jobs.turn, a.patience = map[string]*job{}, make(chan struct{}, jobsAtOnce), time.Second
 	a.davs.locks, a.davs.junk = map[string]webdav.LockSystem{}, map[string]*junk{}
 	a.lives.rooms, a.lives.tanks = map[string]*room{}, map[int64]*tank{}
