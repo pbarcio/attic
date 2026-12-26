@@ -7,19 +7,28 @@ struct ItemMenu: View {
     let item: Item
     let more: (ItemAction) -> Void
     var body: some View {
-        Button("Share a link", systemImage: "link") { model.sharing = ShareDraft(items: [item]) }
+        if !item.place.far { Button("Share a link", systemImage: "link") { model.sharing = ShareDraft(items: [item]) } }
         if !item.folder { Button("Send a copy", systemImage: "square.and.arrow.up") { more(.send(item)) } }
         Button(kept.has(item) ? "Remove from this device" : "Keep on this device", systemImage: kept.has(item) ? "xmark.circle" : "arrow.down.circle") { kept.flip(item) }
         Button(item.star ? "No favorite any more" : "Favorite", systemImage: item.star ? "star.slash" : "star") {
             model.act { struct Q: Encodable { var space: String, path: String, on: Bool }; try await model.server?.tell("POST", "/api/favorites", Q(space: item.space, path: item.path, on: !item.star)); model.changed() }
         }
         Divider()
-        Button("Rename", systemImage: "pencil") { more(.rename(item)) }
-        Button("Move", systemImage: "folder") { more(.move([item])) }
-        if !item.folder { Button(item.versions > 0 ? "Earlier versions (\(item.versions))" : "Earlier versions", systemImage: "clock.arrow.circlepath") { model.go(.versions(item)) } }
-        Button("Copy", systemImage: "doc.on.doc") { model.act { let _: Paths = try await model.server!.send("POST", "/api/copy", Things(items: [item.place], to: item.place.up)); model.changed() } }
-        Divider()
-        Button("Throw away", systemImage: "trash", role: .destructive) { model.trash([item]) }
+        if item.free {
+            Button("Rename", systemImage: "pencil") { more(.rename(item)) }
+            Button("Move", systemImage: "folder") { more(.move([item])) }
+        }
+        if !item.folder, !item.look { Button(item.versions > 0 ? "Earlier versions (\(item.versions))" : "Earlier versions", systemImage: "clock.arrow.circlepath") { model.go(.versions(item)) } }
+        if item.free {
+            Button("Copy", systemImage: "doc.on.doc") { model.act { let _: Paths = try await model.server!.send("POST", "/api/copy", Things(items: [item.place], to: item.place.up)); model.changed() } }
+            Divider()
+            Button("Throw away", systemImage: "trash", role: .destructive) { model.trash([item]) }
+        } else {
+            let to = item.isPage ? Place(space: "mine", path: "Documents") : .mine
+            Button(item.isPage ? "Copy to my documents" : "Copy to my files", systemImage: "doc.on.doc") {
+                model.act { let _: Paths = try await model.server!.send("POST", "/api/copy", Things(items: [item.place], to: to)); model.changed(); model.toast("“\(Say.brief(item.title))” is in \(item.isPage ? "your documents" : "My files")") }
+            }
+        }
     }
 }
 enum ItemAction: Identifiable {
@@ -120,7 +129,10 @@ struct Listing: View {
                         .listRowBackground(Color.panel).listRowSeparatorTint(Color.line).listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 8))
                         .alignmentGuide(.listRowSeparatorLeading) { _ in 53 }
                         .contextMenu { ItemMenu(item: i) { action = $0 } }
-                        .swipeActions(edge: .trailing) { Button("Throw away", systemImage: "trash", role: .destructive) { model.trash([i]) }; Button("Link", systemImage: "link") { model.sharing = ShareDraft(items: [i]) }.tint(Color.accent) }
+                        .swipeActions(edge: .trailing) {
+                            if i.free { Button("Throw away", systemImage: "trash", role: .destructive) { model.trash([i]) } }
+                            if !i.place.far { Button("Link", systemImage: "link") { model.sharing = ShareDraft(items: [i]) }.tint(Color.accent) }
+                        }
                     }
                 }
                 .listStyle(.insetGrouped)
@@ -132,15 +144,15 @@ struct Listing: View {
         .toolbar {
             if edit?.wrappedValue.isEditing == true {
                 ToolbarItemGroup(placement: .bottomBar) {
-                    Button("Link", systemImage: "link") { model.sharing = ShareDraft(items: picked); stop() }.disabled(chosen.isEmpty)
+                    Button("Link", systemImage: "link") { model.sharing = ShareDraft(items: picked); stop() }.disabled(chosen.isEmpty || picked.contains(where: \.place.far))
                     Spacer()
-                    Button("Move", systemImage: "folder") { action = .move(picked); stop() }.disabled(chosen.isEmpty)
+                    Button("Move", systemImage: "folder") { action = .move(picked); stop() }.disabled(chosen.isEmpty || !picked.allSatisfy(\.free))
                     Spacer()
                     Text(chosen.isEmpty ? "Choose something" : "\(chosen.count) chosen").font(.jakarta(13, .semibold))
                     Spacer()
                     Button("Keep on this device", systemImage: "arrow.down.circle") { for i in picked where !model.kept.has(i) { model.kept.flip(i) }; stop() }.disabled(chosen.isEmpty)
                     Spacer()
-                    Button("Throw away", systemImage: "trash", role: .destructive) { model.trash(picked); stop() }.disabled(chosen.isEmpty)
+                    Button("Throw away", systemImage: "trash", role: .destructive) { model.trash(picked); stop() }.disabled(chosen.isEmpty || !picked.allSatisfy(\.free))
                 }
             }
         }
@@ -185,6 +197,7 @@ struct FolderView: View {
     @Environment(AppModel.self) private var model
     let place: Place
     @State private var items: [Item]?
+    @State private var look = false
     @State private var wrong: String?
     @AppStorage("grid") private var grid = false
     @AppStorage("order") private var order = Order.name
@@ -193,14 +206,14 @@ struct FolderView: View {
         Group {
             if let items {
                 if items.isEmpty {
-                    ScrollView { EmptyNote(symbol: "folder", title: "Nothing in here yet", text: "The plus at the top puts something in.").padding(.top, 60) }.refreshable { await load() }.canvas()
+                    ScrollView { EmptyNote(symbol: "folder", title: "Nothing in here yet", text: look ? "" : "The plus at the top puts something in.").padding(.top, 60) }.refreshable { await load() }.canvas()
                 } else { Listing(items: sorted(items), reload: load) }
             } else if let wrong { ScrollView { EmptyNote(symbol: "wifi.exclamationmark", title: wrong, text: Away.hint + (model.kept.chosen.isEmpty ? "" : " What you keep on this device is there all the same, under More."), again: { Task { await load() } }).padding(.top, 60) }.canvas() } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.canvas) }
         }
         .environment(\.editMode, $edit)
         .navigationTitle(place.name).navigationBarTitleDisplayMode(place.path.isEmpty ? .large : .inline)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) { AddMenu(to: place) }
+            if !look { ToolbarItem(placement: .primaryAction) { AddMenu(to: place) } }
             ToolbarItem(placement: .primaryAction) {
                 if edit.isEditing { Button("Done") { edit = .inactive }.font(.jakarta(15, .bold)) } else {
                     Menu {
@@ -213,10 +226,10 @@ struct FolderView: View {
         }
         .toolbar(edit.isEditing ? .hidden : .automatic, for: .tabBar)
         .task(id: model.changes) { await load() }
-        .dropDestination(for: URL.self) { urls, _ in model.uploads.add(urls.filter(\.isFileURL).map { .init(file: $0, name: $0.lastPathComponent, ours: false) }, to: place); return true }
+        .dropDestination(for: URL.self) { urls, _ in if look { return false }; model.uploads.add(urls.filter(\.isFileURL).map { .init(file: $0, name: $0.lastPathComponent, ours: false) }, to: place); return true }
     }
     private func load() async {
-        do { try await model.look("/api/files", place.query, fresh: items == nil) { (l: Items<Item>) in items = l.items; wrong = nil } } catch {
+        do { try await model.look("/api/files", place.query, fresh: items == nil) { (l: Inside) in items = l.items; look = l.look ?? false; wrong = nil } } catch {
             let t = Trouble.of(error)
             if t.code == "cancelled" { return }
             if t.code == "signin" { model.oops(error) } else if items == nil || t.code == "gone" { items = nil; wrong = t.localizedDescription } else { model.oops(error) }

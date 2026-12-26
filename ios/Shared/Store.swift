@@ -4,7 +4,7 @@ import SQLite3
 /// What Files knows of one Attic. The server knows its things by where they lie, Files wants a name for each that stays when it moves:
 /// that is kept here, together with how each thing looked the last time, so that it can be said what has changed since.
 final class Store: @unchecked Sendable {
-    struct Row: Equatable { var id: String, parent: String, space: String, path: String, name: String, folder: Bool, size: Int64, time: Int64; var place: Place { Place(space: space, path: path) } }
+    struct Row: Equatable { var id: String, parent: String, space: String, path: String, name: String, folder: Bool, size: Int64, time: Int64, look = false; var place: Place { Place(space: space, path: path) } }
     static let roots = [Row(id: "mine", parent: "", space: "mine", path: "", name: "My files", folder: true, size: 0, time: 0), Row(id: "shared", parent: "", space: "shared", path: "", name: "Shared", folder: true, size: 0, time: 0)]
 
     private var db: OpaquePointer?
@@ -25,6 +25,7 @@ final class Store: @unchecked Sendable {
             CREATE TABLE IF NOT EXISTS looked(id TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS about(name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
             """, nil, nil, nil)
+        sqlite3_exec(db, "ALTER TABLE items ADD COLUMN look INTEGER NOT NULL DEFAULT 0", nil, nil, nil) // says no if it is there already
         try run("INSERT OR IGNORE INTO about VALUES ('mark', ?)", [UUID().uuidString])
         guard let m = try ask("SELECT value, '', '', '', '', 0, 0, 0 FROM about WHERE name = 'mark'", []).first?.id else { throw Trouble(code: "trouble") }
         mark = m
@@ -58,7 +59,7 @@ final class Store: @unchecked Sendable {
         func t(_ n: Int32) -> String { sqlite3_column_text(s, n).map { String(cString: $0) } ?? "" }
         while true {
             switch sqlite3_step(s) {
-            case SQLITE_ROW: out.append(Row(id: t(0), parent: t(1), space: t(2), path: t(3), name: t(4), folder: sqlite3_column_int64(s, 5) != 0, size: sqlite3_column_int64(s, 6), time: sqlite3_column_int64(s, 7)))
+            case SQLITE_ROW: out.append(Row(id: t(0), parent: t(1), space: t(2), path: t(3), name: t(4), folder: sqlite3_column_int64(s, 5) != 0, size: sqlite3_column_int64(s, 6), time: sqlite3_column_int64(s, 7), look: sqlite3_column_count(s) > 8 && sqlite3_column_int64(s, 8) != 0))
             case SQLITE_DONE: return out
             default: throw Trouble(code: "trouble")
             }
@@ -78,7 +79,7 @@ final class Store: @unchecked Sendable {
         try run("BEGIN IMMEDIATE")
         do { let v = try f(); try run("COMMIT"); return v } catch { try? run("ROLLBACK"); throw error }
     }
-    private static let columns = "id, parent, space, path, name, folder, size, time"
+    private static let columns = "id, parent, space, path, name, folder, size, time, look"
 
     // MARK: what is there
 
@@ -116,7 +117,7 @@ final class Store: @unchecked Sendable {
     private func note(_ r: Row) throws { try run("INSERT INTO log(id, parent) VALUES (?, ?)", [r.id, r.parent]) }
 
     private func put(_ r: Row) throws {
-        try run("INSERT OR REPLACE INTO items(\(Self.columns)) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [r.id, r.parent, r.space, r.path, r.name, r.folder ? 1 : 0, r.size, r.time])
+        try run("INSERT OR REPLACE INTO items(\(Self.columns)) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [r.id, r.parent, r.space, r.path, r.name, r.folder ? 1 : 0, r.size, r.time, r.look ? 1 : 0])
         try note(r)
     }
     private func under(_ r: Row) throws -> [Row] { try ask("SELECT \(Self.columns) FROM items WHERE space = ? AND substr(path, 1, ?) = ?", [r.space, (r.path + "/").unicodeScalars.count, r.path + "/"]) }
@@ -128,21 +129,31 @@ final class Store: @unchecked Sendable {
         }
     }
 
+    /// Two things in a folder can't have the same name in Files: what another person shares has theirs behind its own, "House (Kim)".
+    private static func named(_ i: Item, _ used: inout Set<String>) -> String {
+        let end = i.folder ? "" : (i.name as NSString).pathExtension, by = i.by.replacingOccurrences(of: "/", with: "-")
+        let stem = "\(end.isEmpty ? i.name : (i.name as NSString).deletingPathExtension) (\(by))", rest = end.isEmpty ? "" : ".\(end)"
+        let name = used.insert(stem + rest).inserted ? stem + rest : "\(stem) \(i.space.dropFirst(5))\(rest)"
+        used.insert(name)
+        return name
+    }
     /// Takes over what the server says lies in a folder. False: something was changed from here in the meantime, so it has to be asked again.
     func sync(_ folder: Row, _ list: [Item], asked: Int) throws -> Bool {
         try whole {
             guard writes == asked else { return false }
-            var old = Dictionary(try children(folder.id).map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
-            for i in list {
-                let was = old.removeValue(forKey: i.path)
+            var old = Dictionary(try children(folder.id).map { ($0.place, $0) }, uniquingKeysWith: { a, _ in a })
+            var used = Set(list.lazy.filter { !$0.root }.map(\.name))
+            for i in list { // among the shared things are some with a space of their own: what one other person shares
+                let name = i.root ? Self.named(i, &used) : i.name
+                let was = old.removeValue(forKey: i.place)
                 if let was, was.folder == i.folder {
-                    if was.size == i.size && was.time == i.time || i.folder && was.name == i.name { continue } // when something in a folder changes, the folder itself doesn't
+                    if was.look == i.look, (was.size == i.size && was.time == i.time) || (i.folder && was.name == name) { continue } // when something in a folder changes, the folder itself doesn't
                     var r = was
-                    (r.size, r.time) = (i.size, i.time)
+                    (r.name, r.size, r.time, r.look) = (name, i.size, i.time, i.look)
                     try put(r)
                 } else {
                     if let was { try drop(was) }
-                    try put(Row(id: UUID().uuidString, parent: folder.id, space: folder.space, path: i.path, name: i.name, folder: i.folder, size: i.size, time: i.time))
+                    try put(Row(id: UUID().uuidString, parent: folder.id, space: i.space, path: i.path, name: name, folder: i.folder, size: i.size, time: i.time, look: i.look))
                 }
             }
             for r in old.values { try drop(r) }

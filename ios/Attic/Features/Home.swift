@@ -30,6 +30,7 @@ struct HomeView: View {
                     HStack(spacing: 9) {
                         AddMenu(to: .mine) { Label("Upload", systemImage: "square.and.arrow.up").font(.jakarta(14, .bold)).foregroundStyle(Color.accentText).padding(.horizontal, 15).padding(.vertical, 10).background(Capsule().fill(Color.accent.opacity(0.12))).overlay(Capsule().strokeBorder(Color.accent.opacity(0.4))) }
                         Button { model.newPage() } label: { Label("New page", systemImage: "square.and.pencil") }.buttonStyle(ChipStyle())
+                        Button { model.go(.web("todo", "To do")) } label: { Label("To do", systemImage: "checklist") }.buttonStyle(ChipStyle())
                         Button { model.go(.shares) } label: { Label("Shares", systemImage: "link") }.buttonStyle(ChipStyle())
                         Button { model.go(.kept) } label: { Label("On this device", systemImage: "arrow.down.circle") }.buttonStyle(ChipStyle())
                     }.padding(.horizontal, 16)
@@ -93,41 +94,55 @@ extension ToolbarContent {
 
 struct SearchView: View {
     @Environment(AppModel.self) private var model
-    struct Found: Decodable, Identifiable, Sendable { var space: String, path: String, name: String, icon: String?, time: Int64, text: String; var id: String { space + "/" + path } }
+    struct Found: Decodable, Identifiable, Sendable { var space: String, path: String, name: String, icon: String?, time: Int64, text: String, size: Int64?, page: Int?, by: String?, look: Bool?, root: Bool?; var id: String { space + "/" + path }
+        var item: Item { var i = Item(space: space, path: path, name: name, size: size ?? 0, time: time); (i.icon, i.by, i.look, i.root) = (icon ?? "", by ?? "", look ?? false, root ?? false); return i } }
+    struct Both: Decodable, Sendable { var items: [Found]; var files: [Found]? } // files: since the server reads those, too
     let words: String
     @State private var items: [Item] = []
     @State private var inside: [Found] = []
+    @State private var within: [Found] = []
     @State private var done = ""
     @State private var action: ItemAction?
     var body: some View {
         List {
             if !inside.isEmpty {
                 Section("In your pages") {
-                    ForEach(inside) { f in
-                        Button { model.go(.page(Place(space: f.space, path: f.path))) } label: {
-                            HStack(alignment: .top, spacing: 13) {
-                                Tile(item: { var i = Item(space: f.space, path: f.path, name: f.name); i.icon = f.icon ?? ""; return i }())
-                                VStack(alignment: .leading, spacing: 3) { Text(f.name.replacingOccurrences(of: ".md", with: "")).font(.jakarta(15, .semibold)).foregroundStyle(Color.strong); Text(marked(f.text)).font(.jakarta(13)).foregroundStyle(Color.muted).lineLimit(3) }
-                            }
-                        }.buttonStyle(.plain).listRowBackground(Color.panel)
+                    ForEach(inside) { f in Button { model.go(.page(Place(space: f.space, path: f.path))) } label: { passage(f) }.buttonStyle(.plain).listRowBackground(Color.panel).listRowSeparatorTint(Color.line) }
+                }
+            }
+            if !within.isEmpty {
+                Section("In your files") {
+                    ForEach(within) { f in
+                        Button { model.open(f.item, in: within.map(\.item)) } label: { passage(f) }.buttonStyle(.plain).contextMenu { ItemMenu(item: f.item) { action = $0 } }.listRowBackground(Color.panel).listRowSeparatorTint(Color.line)
                     }
                 }
             }
             if !items.isEmpty {
                 Section("Files and folders") { ForEach(items) { i in Button { model.open(i, in: items) } label: { ItemRow(item: i, place: true) }.buttonStyle(.plain).contextMenu { ItemMenu(item: i) { action = $0 } }.listRowBackground(Color.panel).listRowSeparatorTint(Color.line) } }
             }
-            if done == words, items.isEmpty, inside.isEmpty { EmptyNote(symbol: "magnifyingglass", title: "Nothing found", text: "Try fewer or other words.").listRowBackground(Color.clear) }
+            if done == words, items.isEmpty, inside.isEmpty, within.isEmpty { EmptyNote(symbol: "magnifyingglass", title: "Nothing found", text: "Try fewer or other words.").listRowBackground(Color.clear) }
         }
         .canvas().modifier(Actions(action: $action))
         .task(id: words) {
             guard (try? await Task.sleep(for: .milliseconds(220))) != nil, let s = model.server else { return }
             do {
                 async let a: Items<Item> = s.get("/api/search", [("q", words)])
-                async let b: Items<Found> = s.get("/api/inside", [("q", words)])
-                (items, inside) = try await (a.items, b.items)
+                async let b: Both = s.get("/api/inside", [("q", words)])
+                (items, inside, within) = try await (a.items, b.items, b.files ?? [])
                 done = words
             } catch { model.oops(error) }
         }
+    }
+    private func passage(_ f: Found) -> some View {
+        HStack(alignment: .top, spacing: 13) {
+            Tile(item: f.item)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(f.item.title).font(.jakarta(15, .semibold)).foregroundStyle(Color.strong).lineLimit(2).truncationMode(.middle)
+                if let n = f.page { Text("Page \(n)").font(.jakarta(12.5, .semibold)).foregroundStyle(Color.accentText) }
+                Text(marked(f.text)).font(.jakarta(13)).foregroundStyle(Color.muted).lineLimit(3)
+            }
+            Spacer(minLength: 0)
+        }.contentShape(Rectangle())
     }
     /// What was found stands between two signs that never are in a text.
     private func marked(_ t: String) -> AttributedString {

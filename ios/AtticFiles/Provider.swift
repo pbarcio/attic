@@ -36,6 +36,7 @@ let journal = Logger(subsystem: "attic.files", category: "calls")
         case "quota", "full": NSFileProviderError(.insufficientQuota)
         case "exists": CocoaError(.fileWriteFileExists)
         case "name": CocoaError(.fileWriteInvalidFileName)
+        case "looks", "owner": CocoaError(.fileWriteNoPermission)
         default: NSFileProviderError(.cannotSynchronize)
         }
     }
@@ -183,9 +184,11 @@ final class Thing: NSObject, NSFileProviderItem {
     var creationDate: Date? { contentModificationDate }
     var capabilities: NSFileProviderItemCapabilities {
         if r.parent.isEmpty { return [.allowsContentEnumerating, .allowsAddingSubItems] }
+        if r.look { return r.folder ? .allowsContentEnumerating : [.allowsReading, .allowsEvicting] }
+        if r.parent == "shared", r.place.far { return r.folder ? [.allowsContentEnumerating, .allowsAddingSubItems] : [.allowsReading, .allowsEvicting] } // it stays where its owner has it
         return r.folder ? [.allowsContentEnumerating, .allowsAddingSubItems, .allowsRenaming, .allowsReparenting, .allowsDeleting] : [.allowsReading, .allowsWriting, .allowsRenaming, .allowsReparenting, .allowsDeleting, .allowsEvicting]
     }
-    var itemVersion: NSFileProviderItemVersion { .init(contentVersion: Data("\(r.size) \(r.time)".utf8), metadataVersion: Data("\(r.parent) \(r.name)".utf8)) }
+    var itemVersion: NSFileProviderItemVersion { .init(contentVersion: Data("\(r.size) \(r.time)".utf8), metadataVersion: Data("\(r.parent) \(r.name)\(r.look ? " look" : "")".utf8)) }
 }
 
 /// What lies in a folder, and what has changed since the last time.
@@ -199,7 +202,7 @@ final class Listing: NSObject, NSFileProviderEnumerator, @unchecked Sendable {
     static func refresh(_ r: Store.Row, _ server: Server, _ store: Store) async throws {
         for _ in 0..<4 {
             let asked = store.writes
-            if try store.sync(r, try await (server.get("/api/files", r.place.query) as Items<Item>).items, asked: asked) { return }
+            if try store.sync(r, try await (server.get("/api/files", r.place.query + [("with", "1")]) as Items<Item>).items, asked: asked) { return }
         }
     }
     func enumerateItems(for o: NSFileProviderEnumerationObserver, startingAt page: NSFileProviderPage) {

@@ -4,8 +4,8 @@ import WebKit
 /// The pages, as a tree.
 struct DocsView: View {
     @Environment(AppModel.self) private var model
-    struct Entry: Decodable, Sendable { var space: String, path: String, folder: Bool?, beside: Bool?, icon: String?, time: Int64?, pos: Int64? }
-    @MainActor final class Node: Identifiable { let id: String, space: String, key: String; var path: String?, icon = "", pos: Int64 = 0, kids: [Node] = []; init(_ s: String, _ k: String) { (space, key, id) = (s, k, "\(s)/\(k)") }; var title: String { (key as NSString).lastPathComponent } }
+    struct Entry: Decodable, Sendable { var space: String, path: String, folder: Bool?, beside: Bool?, icon: String?, time: Int64?, pos: Int64?, by: String?, look: Bool? }
+    @MainActor final class Node: Identifiable { let id: String, space: String, key: String; var path: String?, icon = "", pos: Int64 = 0, by = "", look = false, kids: [Node] = []; init(_ s: String, _ k: String) { (space, key, id) = (s, k, "\(s)/\(k)") }; var title: String { (key as NSString).lastPathComponent } }
     @State private var roots: [Node]?
     @State private var wrong: String?
     @State private var open: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "tree") ?? [])
@@ -13,7 +13,7 @@ struct DocsView: View {
         List {
             if let roots {
                 if roots.allSatisfy(\.kids.isEmpty) { EmptyNote(symbol: "doc.text", title: "No pages yet", text: "Notes, plans, recipes: everything with more words than a file name.", again: nil).listRowBackground(Color.clear); Button { model.newPage() } label: { Label("Write the first one", systemImage: "square.and.pencil") }.buttonStyle(PrimaryPill()).frame(maxWidth: .infinity).listRowBackground(Color.clear) }
-                ForEach(roots.filter { !$0.kids.isEmpty }) { r in Section { ForEach(shown(r, 0), id: \.0.id) { n, depth in row(n, depth) } } header: { Text(r.space == "mine" ? "My pages" : "Shared").font(.jakarta(12.5, .bold)) } }
+                ForEach(roots.filter { !$0.kids.isEmpty }) { r in Section { ForEach(shown(r, 0), id: \.0.id) { n, depth in row(n, depth) } } header: { Text(r.space == "mine" ? "My pages" : r.by.isEmpty ? "Shared" : "From \(r.by)").font(.jakarta(12.5, .bold)) } }
             } else if let wrong { EmptyNote(symbol: "wifi.exclamationmark", title: wrong, text: Away.hint, again: { Task { await load() } }).listRowBackground(Color.clear) } else { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
         }
         .canvas().navigationTitle("Documents").refreshable { await load() }
@@ -35,8 +35,8 @@ struct DocsView: View {
         }
         .padding(.leading, CGFloat(min(depth, 6)) * 18).listRowBackground(Color.panel).listRowSeparatorTint(Color.line)
         .contextMenu {
-            Button("New page below it", systemImage: "square.and.pencil") { model.newPage(Place(space: n.space, path: n.key)) }
-            if let p = n.path { Button("Share a link", systemImage: "link") { model.sharing = ShareDraft(items: [Item(space: n.space, path: p, name: (p as NSString).lastPathComponent)]) } }
+            if !n.look { Button("New page below it", systemImage: "square.and.pencil") { model.newPage(Place(space: n.space, path: n.key)) } }
+            if let p = n.path, n.by.isEmpty { Button("Share a link", systemImage: "link") { model.sharing = ShareDraft(items: [Item(space: n.space, path: p, name: (p as NSString).lastPathComponent)]) } }
         }
     }
     private func flip(_ n: Node) { withAnimation(.snappy) { if open.remove(n.id) == nil { open.insert(n.id) } } }
@@ -46,11 +46,16 @@ struct DocsView: View {
     private func show(_ items: [Entry]) {
         var all: [String: Node] = [:]
         func at(_ space: String, _ key: String) -> Node { let id = "\(space)/\(key)"; if let n = all[id] { return n }; let n = Node(space, key); all[id] = n; return n }
-        let tops = ["mine", "shared"].map { at($0, "Documents") }
+        var tops = ["mine", "shared"].map { at($0, "Documents") }
         for i in items {
             let page = i.folder != true, n = at(i.space, page ? String(i.path.dropLast(3)) : i.path)
             if let p = i.pos { n.pos = p }
             if page { n.path = i.path; n.icon = i.icon ?? "" }
+            if let by = i.by { // each thing somebody shares stands by itself, with whose it is above it
+                (n.by, n.look) = (by, i.look ?? false)
+                let top = at(i.space, "Documents")
+                if top.by.isEmpty { top.by = by; tops.append(top) }
+            }
         }
         for n in Array(all.values) where n.key != "Documents" {
             var k = n
@@ -62,7 +67,7 @@ struct DocsView: View {
             }
         }
         for n in all.values { n.kids.sort { ($0.pos == 0 ? .max : $0.pos, $0.title.lowercased()) < ($1.pos == 0 ? .max : $1.pos, $1.title.lowercased()) } }
-        roots = tops
+        roots = Array(tops.prefix(2)) + tops.dropFirst(2).sorted { ($0.by.lowercased(), $0.space) < ($1.by.lowercased(), $1.space) }
         wrong = nil
     }
 }

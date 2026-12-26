@@ -105,6 +105,25 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(try store.since(n, in: nil)?.gone, [was.id])
         XCTAssertNotEqual(try store.row(Place(space: "mine", path: "x"))?.id, was.id)
     }
+    /// Among the shared things is what one other person shares: a space of its own, and perhaps the name of something that is there already.
+    func testWhatOthersShare() throws {
+        func of(_ by: String, _ space: String, _ path: String, folder: Bool = true, look: Bool = false) -> Item { var i = Item(space: space, path: path, name: (path as NSString).lastPathComponent, folder: folder, size: 1, time: 1); (i.by, i.look, i.root) = (by, look, true); return i }
+        let ours = Item(space: "shared", path: "House", name: "House", folder: true, size: 0, time: 1)
+        try sync(shared, [of("Kim", "with-7", "House"), ours, of("Kim", "with-9", "House"), of("Alex", "with-8", "plan.txt", folder: false, look: true)])
+        XCTAssertEqual(Set(try store.children("shared").map(\.name)), ["House", "House (Kim)", "House (Kim) 9", "plan (Alex).txt"])
+        let kims = try XCTUnwrap(store.row(Place(space: "with-7", path: "House"))), here = try XCTUnwrap(store.row(ours.place)), n = try store.last()
+        XCTAssertNotEqual(kims.id, here.id)
+        XCTAssertEqual(kims.place, Place(space: "with-7", path: "House"))
+        XCTAssertEqual(try store.row(Place(space: "with-8", path: "plan.txt"))?.look, true)
+        try sync(shared, [ours, of("Kim", "with-7", "House"), of("Kim", "with-9", "House"), of("Alex", "with-8", "plan.txt", folder: false, look: true)])
+        XCTAssertEqual(try store.last(), n) // the same in another order is nothing new
+        try sync(shared, [ours, of("Kim", "with-7", "House", look: true)]) // only to be looked at from now on, and the others are gone
+        XCTAssertEqual(try store.since(n, in: "shared")?.now.map(\.id), [kims.id])
+        XCTAssertEqual(try store.since(n, in: "shared")?.gone.count, 2)
+        XCTAssertEqual(kims.place.up, .shared)
+        XCTAssertEqual(Place(space: "with-7", path: "House/a/b.txt").up, Place(space: "with-7", path: "House/a"))
+        XCTAssertEqual(Place(space: "with-7", path: "Documents/Plan.md").up, .shared)
+    }
     func testItRemembers() throws {
         try sync(mine, [item("a.txt")])
         let id = try store.row(Place(space: "mine", path: "a.txt"))?.id, mark = store.mark, n = try store.last()

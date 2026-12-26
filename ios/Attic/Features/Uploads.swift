@@ -251,7 +251,7 @@ struct AddMenu<L: View>: View {
             Divider()
             Button("New folder", systemImage: "folder.badge.plus") { name = ""; naming = true }
             Button("New page", systemImage: "square.and.pencil") { model.newPage() }
-            Button("Ask others for files", systemImage: "tray.and.arrow.down") { model.sharing = ShareDraft(request: to) }
+            if !to.far { Button("Ask others for files", systemImage: "tray.and.arrow.down") { model.sharing = ShareDraft(request: to) } }
         } label: { label() }
         .accessibilityLabel("Add")
         .photosPicker(isPresented: $photos, selection: $picked, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)

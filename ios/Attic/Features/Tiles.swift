@@ -87,7 +87,7 @@ struct ItemRow: View {
         }
         .padding(.vertical, 3).contentShape(Rectangle())
     }
-    private var facts: String { [place ? item.whereabouts : nil, item.folder ? nil : Say.size(item.size), item.time > 0 ? Say.when(item.time) : nil].compactMap { $0 }.joined(separator: " · ") }
+    private var facts: String { [place ? item.whereabouts : nil, item.root || (place && !item.by.isEmpty) ? "from \(Say.brief(item.by, 24))" : nil, item.folder ? nil : Say.size(item.size), item.time > 0 ? Say.when(item.time) : nil].compactMap { $0 }.joined(separator: " · ") }
 }
 
 struct GridCell: View {

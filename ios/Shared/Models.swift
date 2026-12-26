@@ -6,7 +6,9 @@ struct Place: Codable, Hashable, Sendable {
     var path: String
     static let mine = Place(space: "mine", path: ""), shared = Place(space: "shared", path: "")
     var name: String { path.isEmpty ? (space == "mine" ? "My files" : "Shared") : (path as NSString).lastPathComponent }
-    var up: Place { Place(space: space, path: (path as NSString).deletingLastPathComponent) }
+    /// What one other person shares is a space of its own ("with-7") with only that in it. It is found among the shared things: there is nothing between the two.
+    var far: Bool { space.hasPrefix("with-") }
+    var up: Place { let p = (path as NSString).deletingLastPathComponent; return far && (p.isEmpty || p == "Documents") ? .shared : Place(space: space, path: p) }
     func into(_ name: String) -> Place { Place(space: space, path: path.isEmpty ? name : "\(path)/\(name)") }
     var query: [(String, String)] { [("space", space), ("path", path)] }
 }
@@ -23,6 +25,12 @@ struct Item: Codable, Hashable, Sendable, Identifiable {
     var versions = 0
     var links = 0
     var icon = ""
+    /// Whose it is, if another person shares it: then whether one may only look, and whether it is the very thing that is shared
+    var by = ""
+    var look = false
+    var root = false
+    /// It can get another name and another place, and be thrown away
+    var free: Bool { !look && !root }
     var id: String { "\(space)/\(path)" }
     var place: Place { Place(space: space, path: path) }
     /// Where it lies: "My files / Reports"
@@ -30,7 +38,7 @@ struct Item: Codable, Hashable, Sendable, Identifiable {
     var isPage: Bool { !folder && path.hasPrefix("Documents/") && name.lowercased().hasSuffix(".md") }
     var title: String { isPage ? String(name.dropLast(3)) : name }
 
-    private enum K: String, CodingKey { case space, path, name, folder, size, time, star, at, versions, links, icon }
+    private enum K: String, CodingKey { case space, path, name, folder, size, time, star, at, versions, links, icon, by, look, root }
     init(space: String, path: String, name: String, folder: Bool = false, size: Int64 = 0, time: Int64 = 0) { (self.space, self.path, self.name, self.folder, self.size, self.time) = (space, path, name, folder, size, time) }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: K.self)
@@ -45,10 +53,15 @@ struct Item: Codable, Hashable, Sendable, Identifiable {
         versions = try c.decodeIfPresent(Int.self, forKey: .versions) ?? 0
         links = try c.decodeIfPresent(Int.self, forKey: .links) ?? 0
         icon = try c.decodeIfPresent(String.self, forKey: .icon) ?? ""
+        by = try c.decodeIfPresent(String.self, forKey: .by) ?? ""
+        look = try c.decodeIfPresent(Bool.self, forKey: .look) ?? false
+        root = try c.decodeIfPresent(Bool.self, forKey: .root) ?? false
     }
 }
 
 struct Items<T: Decodable & Sendable>: Decodable, Sendable { var items: [T] }
+/// What is in a folder; with whose it is, if another person shares it
+struct Inside: Decodable, Sendable { var items: [Item]; var by: String?; var look: Bool? }
 struct Things: Encodable { var items: [Place]; var to: Place?; var name: String? }
 struct Paths: Decodable { var paths: [String] }
 struct IDs: Codable { var ids: [String] }
