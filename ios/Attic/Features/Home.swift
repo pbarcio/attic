@@ -2,6 +2,7 @@ import SwiftUI
 
 struct HomeView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.horizontalSizeClass) private var width
     @State private var opened: [Item] = []
     @State private var recent: [Item] = []
     @State private var stars: [Item] = []
@@ -69,7 +70,7 @@ struct HomeView: View {
                 Button { model.go(all) } label: { RowHead(title: title, more: true) }.buttonStyle(.plain).padding(.horizontal, 16)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 14) {
-                        ForEach(list.prefix(15)) { i in Button { model.open(i, in: list) } label: { GridCell(item: i).frame(width: 158) }.buttonStyle(.plain).contextMenu { ItemMenu(item: i) { action = $0 } } }
+                        ForEach(list.prefix(15)) { i in Button { model.open(i, in: list) } label: { GridCell(item: i).frame(width: width == .regular ? 220 : 158) }.buttonStyle(.plain).contextMenu { ItemMenu(item: i) { action = $0 } } }
                     }.padding(.horizontal, 16)
                 }
             }

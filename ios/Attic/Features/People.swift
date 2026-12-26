@@ -162,7 +162,7 @@ struct LinkView: View {
             form.canvas().navigationTitle("Change the link").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
-        .presentationDetents([.large]).onAppear(perform: fill)
+        .tall().onAppear(perform: fill)
     }
     private var form: some View {
         Form {

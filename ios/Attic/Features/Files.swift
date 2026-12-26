@@ -128,12 +128,13 @@ struct Listing: View {
     @State private var action: ItemAction?
     @State private var chosen: Set<String> = []
     @Environment(\.editMode) private var edit
+    @Environment(\.horizontalSizeClass) private var width
     private var picked: [Item] { items.filter { chosen.contains($0.id) } }
     var body: some View {
         Group {
             if grid, edit?.wrappedValue.isEditing != true {
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 230), spacing: 14, alignment: .top)], spacing: 18) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: width == .regular ? 215 : 150, maximum: width == .regular ? 320 : 230), spacing: 14, alignment: .top)], spacing: 18) {
                         ForEach(items) { i in
                             Button { model.open(i, in: items) } label: { GridCell(item: i) }.buttonStyle(.plain).contextMenu { ItemMenu(item: i) { action = $0 } }
                         }

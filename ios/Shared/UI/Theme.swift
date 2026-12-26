@@ -56,6 +56,10 @@ extension View {
             .shadow(color: Color(red: 15/255, green: 23/255, blue: 42/255).opacity(0.05), radius: 1, y: 1)
     }
     /// The page background behind scrolling content and forms.
+    /// A window with a long form: on the iPad higher than usual, or the button at its end is below the edge.
+    @ViewBuilder func tall() -> some View {
+        if #available(iOS 18, *) { presentationDetents([.large]).presentationSizing(Tall()) } else { presentationDetents([.large]) }
+    }
     func canvas() -> some View {
         scrollContentBackground(.hidden).background(Color.canvas.ignoresSafeArea())
     }
@@ -192,4 +196,8 @@ enum Look {
         bar.largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: UIFont(name: "PlusJakartaSans-ExtraBold", size: 30) ?? .boldSystemFont(ofSize: 30)), .foregroundColor: UIColor(named: "Strong") ?? .label, .kern: -0.9]
         UITabBarItem.appearance().setTitleTextAttributes([.font: UIFont(name: "PlusJakartaSans-SemiBold", size: 10.5) ?? .systemFont(ofSize: 10.5)], for: .normal)
     }
+}
+
+@available(iOS 18, *) private struct Tall: PresentationSizing {
+    func proposedSize(for _: PresentationSizingRoot, context _: PresentationSizingContext) -> ProposedViewSize { .init(width: 600, height: 860) }
 }

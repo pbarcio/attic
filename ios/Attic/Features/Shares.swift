@@ -67,7 +67,7 @@ struct ShareView: View {
                 .canvas().navigationTitle(link != nil ? "The link" : asks ? "Ask for files" : "Share").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button(link == nil ? "Cancel" : "Done") { dismiss() } } }
         }
-        .presentationDetents([.large]).onAppear { people = draft.people && draft.both }
+        .tall().onAppear { people = draft.people && draft.both }
     }
     private var form: some View {
         Form {
@@ -300,7 +300,7 @@ struct ShortView: View {
                 .canvas().navigationTitle(made != nil ? "The short link" : draft.old?.address ?? "Short link").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button(made == nil ? "Cancel" : "Done") { dismiss() } } }
         }
-        .presentationDetents([.large])
+        .tall()
         .onAppear { if let x = draft.old { (url, title, ends) = (x.url, x.title, x.expires > 0); if ends { day = Date(timeIntervalSince1970: Double(x.expires)) } } }
     }
     private var form: some View {
