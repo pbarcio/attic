@@ -305,7 +305,7 @@ func (c *call) activity() error {
 			}
 		}
 		if whose != c.p.ID && c.p.Role != "owner" {
-			line["ip"] = ""
+			line["ip"], line["via"] = "", ""
 		}
 		out = append(out, line)
 	}

@@ -266,7 +266,8 @@ addEventListener('attic:files', function again() { // not behind a window that i
 export async function page([space = 'mine', ...rest]) {
   const path = rest.join('/');
   if (!SPACES[space] && !(isWith(space) && path)) space = isWith(space) ? 'shared' : 'mine';
-  const { items, by, look, root, people } = await get(`/api/files?${where({ space, path })}`), far = isWith(space);
+  const { items, by, look, root, people, mine } = await get(`/api/files?${where({ space, path })}`), far = isWith(space);
+  if (mine !== undefined) { history.replaceState(null, '', to('files', 'mine', mine)); return page(['mine', ...mine.split('/')]); } // somebody has sent them a link to what is theirs
   shut = far && (look || !by); // without a name it is what is above the thing that is shared
   const at = { space, path }, { sorted } = sorting(items), grid = remember('view') === 'grid', self = { ...at, name: path.split('/').pop(), folder: true, by, look, root };
   const change = (k, v) => { remember(k, v); show().catch(oops); };

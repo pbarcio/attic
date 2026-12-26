@@ -99,6 +99,9 @@ func (c *call) list() error {
 	} else if len(see) > 0 {
 		said["people"] = see
 	}
+	if g != nil && !away { // their own, by the name others have for it
+		said["mine"] = p
+	}
 	if isShared(s.Key) && p == "" && (c.s == nil || c.s.Space == "") { // what somebody shares with certain people is found in the same place
 		more, err := c.rootItems(c.circles())
 		if err != nil {

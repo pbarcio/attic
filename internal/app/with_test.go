@@ -363,6 +363,9 @@ func TestWith(t *testing.T) {
 	u := kim.must("POST", "/api/uploads", obj{"space": garden, "path": "Documents/Backyard/Pictures", "name": "late.txt", "size": 4}).m["id"].(string)
 	alex.refused(404, "gone", "DELETE", "/api/with/"+strings.TrimPrefix(garden, "with-"), nil)
 	sam.must("PUT", "/api/with", obj{"space": "mine", "path": "Documents/Zebra/Backyard.md", "people": []obj{{"id": 3, "change": false}}})
+	if m := ks.next("gone"); m["gone"] != "" { // at once, also if Kim does nothing
+		t.Error("Kim is told", m)
+	}
 	kim.refused(404, "gone", "PUT", "/api/uploads/"+u+"?at=0", []byte("late"))
 	kim.refused(410, "over", "POST", "/api/live/"+ks.id, obj{"me": ks.me, "v": 0})
 	kim.refused(404, "gone", "GET", "/api/page?"+at(garden, "Documents/Backyard.md"), nil)
@@ -534,10 +537,31 @@ func TestWithInEachOther(t *testing.T) {
 		t.Error("now all of it is in the larger one:", got)
 	}
 	// Sam can use the name Kim calls it by, from a link Kim has sent
-	if p := sam.must("GET", "/api/page?"+at(work, "Documents/Work/House.md"), nil); p.m["text"] != "Roof." {
+	if p := sam.must("GET", "/api/page?"+at(work, "Documents/Work/House.md"), nil); p.m["text"] != "Roof." || p.m["mine"] != "Documents/Work/House.md" || p.m["by"] != nil {
 		t.Error(p.m)
 	}
 	if p := sam.must("POST", "/api/folders", obj{"space": work, "path": "Documents/Work", "name": "New"}).m["path"]; p != "Documents/Work/New" {
 		t.Error(p)
+	}
+	if l := sam.must("GET", "/api/files?"+at(work, "Documents/Work/New"), nil).m; l["mine"] != "Documents/Work/New" || l["by"] != nil {
+		t.Error("Sam's own, by Kim's name:", l)
+	}
+	if l := kim.must("GET", "/api/files?"+at(work, "Documents/Work"), nil).m; l["mine"] != nil {
+		t.Error("Kim is told where it really is:", l)
+	}
+	// what somebody does with a key, and from where, is their own business, unless one looks after the server
+	kim.must("PUT", "/api/raw?folders=1&"+at("mine", "Den/a.txt"), []byte("a"))
+	den := kim.lets("Den", true, sam)
+	sam.script(obj{"may": "change"}).must("PUT", "/api/raw?"+at(den, "Den/b.txt"), []byte("b"))
+	n := 0
+	for _, x := range kim.must("GET", "/api/activity", nil).m["items"].([]any) {
+		if x := x.(obj); x["who"] == "Sam" {
+			if n++; x["ip"] != "" || x["via"] != "" || x["path"] != "Den/b.txt" {
+				t.Error("Kim hears of Sam:", x)
+			}
+		}
+	}
+	if n != 1 {
+		t.Error("what Sam did at Kim's:", n)
 	}
 }

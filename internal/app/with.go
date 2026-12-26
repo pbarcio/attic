@@ -378,6 +378,7 @@ func (c *call) withSet() error {
 			return err
 		}
 		if id != 0 {
+			c.a.lives.unseen(s.Key)
 			c.note("withend", s.Key, p, "")
 		}
 		return c.json(map[string]any{"id": 0, "people": []member{}})
@@ -420,6 +421,7 @@ func (c *call) withSet() error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	c.a.lives.unseen(s.Key)
 	called := e.Name
 	if page.Is(p) {
 		called = page.Stem(called)
@@ -458,6 +460,7 @@ func (c *call) withEnd() error {
 		if _, err := c.a.db.Exec("DELETE FROM circles WHERE id = ?", id); err != nil {
 			return err
 		}
+		c.a.lives.unseen(c.p.Slug)
 		c.note("withend", c.p.Slug, p, "")
 		return nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
@@ -473,6 +476,7 @@ func (c *call) withEnd() error {
 	if _, err := c.a.db.Exec("DELETE FROM circles WHERE id = ? AND NOT EXISTS (SELECT 1 FROM circle_people m WHERE m.circle = circles.id)", id); err != nil {
 		return err
 	}
+	c.a.lives.unseen(g.key)
 	c.note("withleft", g.key, g.path, "")
 	return nil
 }

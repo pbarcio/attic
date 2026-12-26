@@ -238,6 +238,7 @@ export async function overview([space, ...rest], q = {}) {
   const [{ items: lost }, { items: said }] = await Promise.all([get('/api/pages/broken'), get('/api/comments/open'), load()]);
   const n = nodes.get(id), all = [...nodes.values()].filter((x) => x.page), s = asked(q), below = (x) => x.kids.flatMap((k) => [...(k.page ? [k] : []), ...below(k)]);
   const scope = n ? below(n) : all.filter((x) => up(x.key) !== TEMPLATES), found = s.on ? sifted([...scope], s) : scope, parts = s.on ? found.slice(0, 300) : n ? n.kids : all.sort((a, b) => b.time - a.time).slice(0, 30);
+  if (key && !n && isWith(space)) { const { mine } = await get(`/api/files?${where({ space, path: key })}`).catch(() => ({})); if (mine) { go('docs', 'mine', mine); return null; } }
   if (key && !n) return framed(empty('page', 'It isn’t there any more', '', h('a.btn.ghost', { href: to('docs') }, 'All documents')));
   if (!all.length && !n && !roots().some((r) => r.kids.length)) {
     return h('div.hero', h('div.hero-top', h('div', h('div.eyebrow', 'Documents'), h('h1', 'Write it down'), h('p', 'Recipes, plans, how things are set up: pages with headings, tables, pictures and checklists. Each one is a plain text file in your own files.'),
@@ -476,6 +477,7 @@ export async function page([space, ...rest], { at, talk: said, todo } = {}) {
   const path = rest.join('/'), key = stem(path), title = last(key);
   here = `${space}/${key}`;
   const [d] = await Promise.all([get(`/api/page?${where({ space, path })}`), nodes ? null : load()]);
+  if (d.mine !== undefined) { history.replaceState(null, '', to('page', 'mine', d.mine, ...(at ? [{ at }] : said ? [{ talk: said }] : []))); return page(['mine', ...d.mine.split('/')], { at, talk: said, todo }); } // somebody has sent them a link to what is theirs
   post('/api/opened', { space, path }).catch(() => {});
   for (let k = up(key); k && k !== TOP; k = up(k)) opened.add(`${space}/${k}`);
   const old = !d.look && draft({ space, path }), mine = old && old.text !== d.text ? old.text : null;

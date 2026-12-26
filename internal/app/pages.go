@@ -473,6 +473,9 @@ func (c *call) page() error {
 	} else if len(see) > 0 {
 		out["people"] = see
 	}
+	if c.theirs(s.Key) == nil && c.circle(c.query("space")) != nil { // their own, by the name others have for it
+		out["mine"] = p
+	}
 	return c.json(out)
 }
 

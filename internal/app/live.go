@@ -178,6 +178,26 @@ func (l *lives) about(key, p string, what any) {
 	}
 }
 
+// unseen ends it at once for those who don't see a page of somebody any more, after they were taken off a list (with.go).
+func (l *lives) unseen(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, r := range l.rooms {
+		if r.key != key {
+			continue
+		}
+		for _, x := range r.all {
+			if x.where == nil {
+				continue
+			}
+			if space, _ := x.where(r.key, r.path); space == "" {
+				x.hear([]byte(`{"gone":""}`))
+				x.end()
+			}
+		}
+	}
+}
+
 // moved follows pages to their new place, and gone is for what was thrown away, or went to where not everybody of them can go.
 func (l *lives) moved(key, from, to string) {
 	l.mu.Lock()
