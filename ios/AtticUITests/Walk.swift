@@ -439,6 +439,7 @@ import XCTest
         wait(text("Uploading film.mp4"), 5)
         wait(text("Settings")).tap()
         let out = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sign out of'")).firstMatch
+        sleep(1) // while the page comes in, a tap on it does nothing
         for _ in 0..<4 where !out.isHittable { app.swipeUp() }
         out.tap()
         wait(button("Sign out")).tap()
@@ -754,6 +755,25 @@ import XCTest
         XCTAssertTrue(papers.waitForNonExistence(timeout: 8))
         shot("q-left")
         XCTAssertFalse((around()["with"] as? [[String: Any]] ?? []).contains { $0["name"] as? String == "Papers" })
+    }
+    /// Alone on an Attic (scratch/simreal.sh): the way to invite somebody is right there.
+    func testAlone() throws {
+        let people = api("GET", "/api/with")["people"] as? [Any]
+        try XCTSkipUnless(people?.isEmpty == true, "somebody else lives there, or a demo")
+        start(["-tab", "files"])
+        wait(text("My files")).tap()
+        wait(button("What to do with House")).tap()
+        wait(button("Share")).tap()
+        wait(button("With people here")).tap()
+        wait(text("Nobody else lives here yet"))
+        sleep(1)
+        shot("n-nobody")
+        button("Invite somebody").tap()
+        wait(app.webViews.buttons["Invite"].firstMatch, 20)
+        sleep(1)
+        shot("n-people")
+        app.navigationBars.buttons.firstMatch.tap()
+        wait(text("House"))
     }
     /// A link that is there already gets another title, a password, an end and a limit.
     func testChange() {
