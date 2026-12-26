@@ -110,5 +110,5 @@ What to know when touching it:
 - `write()` keeps the letters by the identity of a block (`page.from`). After others' steps blocks are new objects: `keep()` carries the letters over.
 - A line that begins before the page has loaded keeps Firefox loading for ever.
 - An iPhone drops a tap when something new appears on the page between touching and letting go. So nothing is applied while a finger is down (at most 4 seconds) and 0.4 seconds after (`busy()`).
-- The editor writes only the letters of a paragraph that differ, not the whole paragraph (`tools/vendor/build.mjs`): the cursor doesn't move then, and iOS has no reason to look around it again.
+- The editor writes only the letters of a paragraph that differ, not the whole paragraph (`tools/vendor/build.mjs`): the cursor doesn't move then, and iOS has no reason to look around it again. The words they belong to are written with them, or half a word stays marked as misspelled.
 - `testTogether` types much faster than a person, and iOS drops a few keys then, also when nobody else is there. Before looking for a lost letter here, type alone, and slowly (`SLOW`).

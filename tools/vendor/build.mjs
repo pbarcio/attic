@@ -14,7 +14,8 @@ const one = async (name, entry, more = {}) => {
   return Object.keys(r.metafile.inputs);
 };
 // The editor writes the whole text of a paragraph anew when a letter of it changes, and that moves the cursor away for a moment. An iPhone
-// looks around the cursor again then, and a key that is pressed meanwhile gets lost. So only the letters that differ are written.
+// looks around the cursor again then, and a key that is pressed meanwhile gets lost. So only the letters that differ are written, with the
+// words they belong to if the cursor isn't in them: or a half word that was marked as wrong stays marked when the rest of it comes.
 const few = { name: 'few', setup(b) {
   b.onLoad({ filter: /prosemirror-view[\\/]dist[\\/]index\.js$/ }, ({ path }) => {
     const was = readFileSync(path, 'utf8').split('this.nodeDOM.nodeValue = node.text;');
@@ -25,7 +26,13 @@ function few(dom, now) {
   let a = 0, z = 0;
   while (a < short && was.charCodeAt(a) === now.charCodeAt(a)) a++;
   while (z < short - a && was.charCodeAt(was.length - 1 - z) === now.charCodeAt(now.length - 1 - z)) z++;
-  dom.replaceData(a, was.length - a - z, now.slice(a, now.length - z));
+  const sel = dom.ownerDocument.getSelection(), here = [[sel?.anchorNode, sel?.anchorOffset], [sel?.focusNode, sel?.focusOffset]].filter(([n]) => n === dom).map(([, i]) => i);
+  let from = a, to = was.length - z;
+  while (from > 0 && !/\\s/.test(was[from - 1])) from--;
+  while (to < was.length && !/\\s/.test(was[to])) to++;
+  if (here.some((i) => i > from && i <= a)) from = a;
+  if (here.some((i) => i > from && i <= to)) to = was.length - z;
+  dom.replaceData(from, to - from, now.slice(from, now.length - (was.length - to)));
 }
 ` };
   });
