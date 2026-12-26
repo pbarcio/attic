@@ -442,7 +442,19 @@ function own(p, address1) {
 }
 const whole = (p, href) => { const x = resolve(up(p.path), href), hash = /#(.+)$/.exec(href)?.[1], here1 = href[0] === '#' ? p.path : x; return here1 && isPage(here1) ? `${location.origin}/${to('page', p.space, here1, ...(hash ? [{ at: decoded(hash) }] : []))}` : ''; };
 
-export async function page([space, ...rest], { at, talk: said } = {}) {
+/** Shows the box with this number, counted from 0, and lets it shine for a moment. */
+function toBox(p, n) {
+  const { view } = p.editor;
+  let at = -1;
+  view.state.doc.descendants((x, pos) => { if (at < 0 && typeof x.attrs.done === 'boolean' && n-- === 0) at = pos; return at < 0; });
+  if (at < 0) return;
+  reveal(view, at);
+  const el = view.nodeDOM(at);
+  el?.scrollIntoView?.({ block: 'center' });
+  el?.animate?.([{ backgroundColor: 'rgba(250, 204, 21, .45)' }, { backgroundColor: 'rgba(250, 204, 21, .45)', offset: 0.5 }, { backgroundColor: 'transparent' }], 2200);
+}
+
+export async function page([space, ...rest], { at, talk: said, todo } = {}) {
   if (now) await flush();
   leave();
   const path = rest.join('/'), key = stem(path), title = last(key);
@@ -557,7 +569,7 @@ export async function page([space, ...rest], { at, talk: said } = {}) {
   status(p.badge, 'saved');
   if (mine) { p.dirty = true; status(p.badge, 'waiting'); store(p).catch(oops); } else p.live.open();
   outline(p.page.doc);
-  setTimeout(() => { grow(); if (at) goTo(p, at); if (fresh === path) { fresh = ''; if (/^Untitled( \(\d+\))?$/.test(title)) { name.focus(); name.select(); } else p.editor.focus(true); } });
+  setTimeout(() => { grow(); if (at) goTo(p, at); if (todo) toBox(p, Number(todo)); if (fresh === path) { fresh = ''; if (/^Untitled( \(\d+\))?$/.test(title)) { name.focus(); name.select(); } else p.editor.focus(true); } });
   return framed(h('div.doc-bar', crumbs, h('div.btns', p.here.el, p.badge, listBtn, talkBtn, h('button.btn.ghost.small.only-wide', { title: 'Write it as Markdown, and back (Ctrl /)', onclick: act(() => asText(p)) }, icon('code'), 'Markdown'), h('button.btn.ghost.small.only-wide', { onclick: act(() => past(p, side)) }, icon('history'), 'History'), h('button.btn.primary.small.give', { 'aria-label': 'Share', onclick: act(async () => { await flush(); await share(node()); }) }, icon('link'), h('span', 'Share')), h('button.icon-btn', { 'aria-label': 'More', onclick: more }, icon('more')))), p.note,
     p.cols = h('div.doc-cols', article, toc, side), p.count);
 }

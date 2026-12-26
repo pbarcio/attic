@@ -8,7 +8,7 @@ Attic takes the place of a cloud drive, a page for sending files, and a wiki. It
 
 - **Files.** Uploads that go on after the connection broke, previews (also of iPhone photos and PDFs), a trash, earlier versions, favorites. The search looks into PDFs, office files, scans and photos, too. On the disk they stay normal files in normal folders.
 - **Links.** With a password, an end date, a view limit, a QR code. Pages on which others can put files for you. Sealed links that not even the server can read.
-- **Documents.** A real editor with tables, checklists, code, diagrams and formulas, pages below pages, links that follow, comments, history, and several people writing on the same page at the same moment, with a link also without an account. Each page is a Markdown file.
+- **Documents.** A real editor with tables, checklists, code, diagrams and formulas, pages below pages, links that follow, comments, history, a list of everything that is still to do on any page, and several people writing on the same page at the same moment, with a link also without an account. Each page is a Markdown file.
 - **Connections.** WebDAV for the Finder and other programs, an API, and MCP, so that Claude can find and write things for you. Keys that open one folder only, or only from home.
 - **Backup.** Every night an encrypted copy of everything goes to another place: a cloud that speaks S3, a server with SFTP, or another disk. Only what is new goes out. One file comes back from the website, and all of Attic with one command.
 - **Servers.** Look into the shared folders of a NAS or a computer (SMB), or at another server over SFTP, and grab a file from there. An address, a name and a password are enough. It only reads.

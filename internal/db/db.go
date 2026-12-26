@@ -124,6 +124,10 @@ CREATE TABLE guest_links (space TEXT NOT NULL, path TEXT NOT NULL, dest TEXT NOT
 CREATE INDEX guest_links_dest ON guest_links (space, dest);
 `, `
 CREATE TABLE backup_files (space TEXT NOT NULL, path TEXT NOT NULL, size INTEGER NOT NULL, mtime INTEGER NOT NULL, parts BLOB NOT NULL, PRIMARY KEY (space, path)) WITHOUT ROWID;
+`, `
+CREATE TABLE page_tasks (page INTEGER NOT NULL REFERENCES pages(id) ON DELETE CASCADE, n INTEGER NOT NULL, text TEXT NOT NULL, under TEXT NOT NULL, due TEXT NOT NULL, done INTEGER NOT NULL, PRIMARY KEY (page, n)) WITHOUT ROWID;
+CREATE INDEX page_tasks_due ON page_tasks (due) WHERE done = 0;
+UPDATE pages SET mtime = 0;
 `}
 
 // Broken says whether the file itself is damaged.

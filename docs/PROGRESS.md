@@ -126,7 +126,7 @@ What to know when touching it:
 
 - [x] 1. An encrypted backup to a second place (`internal/backup`, `internal/app/backup.go`, `restore.go`, `web/backup.js`)
 - [x] 2. Search inside files, including scans (`internal/text`, `internal/app/reader.go`, `internal/db/text.go`)
-- [ ] 3. All open checklist items in one place
+- [x] 3. All open checklist items in one place (`internal/page/tasks.go`, `internal/app/tasks.go`, `web/todo.js`)
 - [ ] 4. Sharing a folder with certain people
 
 The backup:
@@ -147,3 +147,9 @@ Searching in files:
 - Words in pictures below a certainty of 75 % (60 % in PDFs) are left out: leaves and bricks look like letters.
 - 20,000 text files and five large logs: two minutes, at most 59 MB of memory. A page of a scan: about a second, 50 MB in a process of its own.
 - The tests with the real programs (`TestScans`) only run where they are installed.
+
+To do:
+- The items stay in their pages. `page_tasks` is only a list of them, made anew whenever a page is read (`indexPage`), so it can be thrown away: step 15 sets the times of all pages to 0, and they are read again at the next start.
+- `page.Tasks` reads lines, it isn't a whole Markdown reader. What is in code, or in a paragraph that looks like one, it has to know, or `Tick` changes a letter in an example.
+- A box is found again by its number *and* its words. If the page has changed, the only one with the same words is taken; if there are several or none, nothing is ticked (`taskgone`).
+- A tick goes through `pagePut`, as if a program had changed the file: whoever has the page open gets it as a change of somebody else.

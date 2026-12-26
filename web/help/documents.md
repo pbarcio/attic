@@ -98,6 +98,14 @@ The search at the top knows them as well:
 
 They are in the first lines of the file, between two lines of `---`, the way many other programs know them. What Attic can’t show there it leaves as it is.
 
+## To do
+
+“To do” collects every box from the checklists of all your pages that isn’t ticked. Tick it there, and it is ticked on its page; press the words, and the page opens at that place. Templates are left out.
+
+A date in the item, written like `2027-03-01`, says until when: “Book the ferry 2027-03-01”. What has a date comes first, and what is due within a week, or should be done already, is also on the start page.
+
+The field at the top writes something down without looking for a page first. It goes onto a page named “To do” in your documents, which is a page like any other.
+
 ## Writing together
 
 Several people can write on the same page at the same moment: everybody who has an account here on the pages under “Shared”, and on any page whoever has a link that allows it (see [Sharing](sharing.md)). Your own pages work like that too, between your computer and your phone.

@@ -125,7 +125,9 @@ func TestBad(t *testing.T) {
 }
 
 func TestFind(t *testing.T) {
-	low := func(s string) string { return strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(s, "é", "e"), "É", "e")) }
+	low := func(s string) string {
+		return strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(s, "é", "e"), "É", "e"))
+	}
 	long := strings.Repeat("nothing to see here ", 50)
 	for _, c := range []struct {
 		in, words, want string

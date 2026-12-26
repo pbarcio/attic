@@ -145,6 +145,7 @@ func TestKeyForOneFolder(t *testing.T) {
 		"POST /api/uploads": {m{"space": "mine", "path": "Private", "name": "x", "size": 1}, m{"space": "shared", "path": "", "name": "x", "size": 1}},
 		"POST /api/trash":   {m{"items": []m{other}}, m{"items": []m{out}}}, "POST /api/pages": {m{"space": "mine", "dir": "Private", "title": "x"}, m{"space": "mine", "dir": "", "title": "x"}},
 		"PUT /api/page": {m{"space": "mine", "path": "Private/Page.md", "text": "x"}}, "PUT /api/page/props": {m{"space": "mine", "path": "Private/Page.md", "tags": []string{"x"}}}, "POST /api/shares": {m{"kind": "files", "items": []m{other}}, m{"kind": "request", "title": "x", "to": out}},
+		"POST /api/tasks": {m{"space": "mine", "text": "x"}, m{"space": "mine", "path": "Private/Page.md", "text": "x"}}, "PUT /api/tasks": {m{"space": "mine", "path": "Private/Page.md", "text": "x", "done": true}},
 		"GET /api/comments": {"?space=mine&path=Private/Page.md"}, "POST /api/comments": {m{"space": "mine", "path": "Private/Page.md", "text": "x"}}, "PUT /api/comments/places": {m{"space": "mine", "path": "Private/Page.md", "items": []m{}}},
 		"PUT /api/comments/{id}": {"/" + word}, "DELETE /api/comments/{id}": {"/" + word},
 		"GET /api/uploads/{id}": {"/" + id}, "PUT /api/uploads/{id}": {"/" + id + "?at=0"}, "POST /api/uploads/{id}/done": {"/" + id + "/done"}, "DELETE /api/uploads/{id}": {"/" + id},

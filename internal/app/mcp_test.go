@@ -39,7 +39,7 @@ func TestMCP(t *testing.T) {
 	count := func(s *script) int {
 		return len(s.must("POST", "/mcp", m{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).m["result"].(m)["tools"].([]any))
 	}
-	if count(share) != len(tools) || count(look) != 6 {
+	if count(share) != len(tools) || count(look) != 7 {
 		t.Errorf("tools: %d and %d", count(share), count(look))
 	}
 	is := func(s *script, good bool, want, name string, in m) {
@@ -102,7 +102,7 @@ func TestMCP(t *testing.T) {
 	sam.must("POST", "/api/folders", m{"space": "mine", "path": "", "name": "Work"})
 	one := sam.script(m{"may": "share", "in": m{"space": "mine", "path": "Work"}})
 	for name, in := range map[string]m{"list_folder": {}, "read_file": {"path": "secret.txt"}, "read_page": {"path": "Documents/Bread.md"}, "write_file": {"path": "secret.txt", "text": "x", "replace": true}, "edit_page": {"path": "Documents/Bread.md", "old": "By", "new": "x"},
-		"move": {"path": "secret.txt", "to_space": "mine", "to_folder": "Work"}, "trash": {"paths": []string{"secret.txt"}}, "share": {"paths": []string{"secret.txt"}}, "new_folder": {"name": "x"}, "new_page": {"folder": "Documents", "title": "x", "text": "x"}, "search": {"query": "secret"}, "list_pages": {}, "set_properties": {"path": "Documents/Bread.md", "add_tags": []string{"x"}}, "write_page": {"path": "Documents/Bread.md", "text": "x"}} {
+		"move": {"path": "secret.txt", "to_space": "mine", "to_folder": "Work"}, "trash": {"paths": []string{"secret.txt"}}, "share": {"paths": []string{"secret.txt"}}, "new_folder": {"name": "x"}, "new_page": {"folder": "Documents", "title": "x", "text": "x"}, "search": {"query": "secret"}, "list_pages": {}, "list_tasks": {}, "tick_task": {"path": "Documents/Bread.md", "text": "x", "done": true}, "new_task": {"text": "x"}, "set_properties": {"path": "Documents/Bread.md", "add_tags": []string{"x"}}, "write_page": {"path": "Documents/Bread.md", "text": "x"}} {
 		if got, ok := one.tool(name, mine(in)); ok {
 			t.Errorf("%s got out: %s", name, got)
 		}

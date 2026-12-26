@@ -82,6 +82,9 @@ var routes = []route{
 	{method: "PUT", path: "/api/page/props", who: person, key: mayChange, body: 1 << 20, do: (*call).pageProps},
 	{method: "GET", path: "/api/tags", who: person, key: mayLook, wide: true, do: (*call).tags},
 	{method: "PUT", path: "/api/tags", who: person, key: mayChange, wide: true, do: (*call).tagChange},
+	{method: "GET", path: "/api/tasks", who: person, key: mayLook, wide: true, do: (*call).tasks},
+	{method: "POST", path: "/api/tasks", who: person, key: mayChange, do: (*call).taskNew},
+	{method: "PUT", path: "/api/tasks", who: person, key: mayChange, do: (*call).taskTick},
 	{method: "GET", path: "/api/inside", who: person, key: mayLook, wide: true, do: (*call).inside},
 
 	// several people on one, at the same moment

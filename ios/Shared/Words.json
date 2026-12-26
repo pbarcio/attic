@@ -86,6 +86,7 @@
  "signin": "Please sign in.",
  "stranger": "The server shows another fingerprint than before. Open it to see more.",
  "taken": "Somebody has moved in already.",
+ "taskgone": "The item isn’t on the page any more, or says something else now.",
  "title": "It needs a title.",
  "topic": "A topic has letters, digits, - and _ only.",
  "trouble": "Something went wrong. The server’s log says what.",

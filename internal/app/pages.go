@@ -108,6 +108,9 @@ func (a *App) indexPage(key string, e disk.Entry, text string) (id int64, err er
 	if err := propsIn(tx, id, text); err != nil {
 		return 0, err
 	}
+	if err := tasksIn(tx, id, text); err != nil {
+		return 0, err
+	}
 	return id, tx.Commit()
 }
 

@@ -3,11 +3,12 @@ import { h, icon, get, post, del, size, when, exact, many, tile, titled, empty, 
 import { me, to, show, refreshMe } from './app.js';
 import { listing, open, itemMenu, placeName, placeLink } from './files.js';
 import { chooseFiles } from './upload.js';
+import { soon } from './todo.js';
 
 const VERB = { image: 'Look at it', video: 'Watch', audio: 'Listen', pdf: 'Read on', text: 'Read on' };
 
 export async function home() {
-  const [{ items: opened }, { items: recent }, { items: stars }] = await Promise.all([get('/api/opened'), get('/api/recent'), get('/api/favorites')]);
+  const [{ items: opened }, { items: recent }, { items: stars }, due] = await Promise.all([get('/api/opened'), get('/api/recent'), get('/api/favorites'), soon()]);
   if (!recent.length && !opened.length) {
     return h('div.hero', h('div.hero-top', h('div', h('div.eyebrow', `Hello ${me.name.split(' ')[0]}`), h('h1', 'Your attic is empty'), h('p', 'What you put in here is on your own server and nowhere else.'), h('button.btn.primary.pill', { onclick: () => chooseFiles({ space: 'mine', path: '' }) }, icon('up'), 'Upload files'))));
   }
@@ -15,7 +16,7 @@ export async function home() {
   const section = (title, page, list) => list.length > 0 && h('section.section', h('div.row-head', h('h2', title), h('a', { href: to(page) }, 'All')), wholeRows(h('div.grid', list.slice(0, 30).map((i) => h('div.cell', h('button', { style: { width: '100%' }, title: i.name, onclick: act(() => open(i, list)) }, tile(i, true), h('div.t', titled(i)), h('div.d', i.folder ? placeName(i) : `${size(i.size)} · ${when(page === 'recent' ? i.at : i.time)}`)), dots(i, list))))));
   return [me.backupLate && h('div.notice', icon('warn'), h('div', h('b', 'The backup doesn’t work'), h('small', 'It is more than a day behind.')), h('a.btn', { href: to('backup') }, 'Have a look')), h('section.hero', h('div.hero-top', h('button', { 'aria-label': top.name, onclick: act(() => open(top)) }, tile(top, true)), h('div', h('div.eyebrow', opened.length ? 'Go on where you were' : 'Just arrived'), h('h1', titled(top)), h('p', `${placeName(top)} · ${opened.length ? 'opened' : 'added'} ${when(top.at).toLowerCase()}`),
     h('div.btns', h('button.btn.primary.pill', { onclick: act(() => open(top)) }, icon(kind(top)[0] === 'video' || kind(top)[0] === 'audio' ? 'play' : 'eye'), VERB[kind(top)[0]] || 'Open'), h('a.btn.ghost.pill', { href: placeLink(top) }, icon('folder'), 'Its folder'), dots(top)))),
-  rest.length > 0 && h('div.hero-row', rest.slice(0, 6).map(mini))), section('Favorites', 'favorites', stars), section('New here', 'recent', recent)].filter(Boolean);
+  rest.length > 0 && h('div.hero-row', rest.slice(0, 6).map(mini))), due, section('Favorites', 'favorites', stars), section('New here', 'recent', recent)].filter(Boolean);
 }
 
 const lists = (title, address, nothing) => async () => {
