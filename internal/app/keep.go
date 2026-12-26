@@ -69,6 +69,10 @@ func (c *call) throwAway(s *disk.Space, p string) (string, error) {
 	if err := talkAway(c.a.db, id, s.Key, p); err != nil {
 		return "", err
 	}
+	if _, err := c.a.db.Exec("DELETE FROM live WHERE space = ? AND "+below, s.Key, p, p, p); err != nil {
+		return "", err
+	}
+	c.a.lives.gone(s.Key, p, c.p.Name)
 	return id, c.a.indexDrop(c.a.db, s.Key, p)
 }
 
@@ -328,6 +332,9 @@ func (a *App) tidy() {
 		a.log.Printf("tidying: %v", err)
 	}
 	if err := talkEnds(a.db, old(versionsFor)); err != nil {
+		a.log.Printf("tidying: %v", err)
+	}
+	if err := a.liveEnds(); err != nil {
 		a.log.Printf("tidying: %v", err)
 	}
 	a.unseal()

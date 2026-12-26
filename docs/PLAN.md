@@ -126,8 +126,6 @@ editing, folder rules, files by email.
 ## Left out on purpose
 
 - Photo backup: Immich does it.
-- Two people typing on the same page at once: households hardly do it. Attic warns when somebody else
-  has changed the page and keeps both versions.
 - Office editing in the browser and an always-on virus scanner: memory.
 
 ## Backups

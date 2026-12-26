@@ -309,9 +309,9 @@ export function read(source, piece1 = false) {
     at = b; i = end;
   }
   fill(lines.length);
-  const from = new WeakMap();
-  parts.forEach((p, i) => from.set(p.node, { i, src: cut(p.a, p.b), after: i + 1 < parts.length ? `\n${cut(p.b, parts[i + 1].a)}${parts[i + 1].a > p.b ? '\n' : ''}` : (p.b < lines.length ? `\n${cut(p.b)}` : '') }));
-  return { doc: N.doc.create(null, parts.length ? parts.map((p) => p.node) : [N.paragraph.create()]), head, from, crlf, airy: parts.some((p, i) => i && p.node.type === N.footnote && parts[i - 1].node.type === N.footnote && p.a > parts[i - 1].b), lines: parts.map((p) => p.a + (head.match(/\n/g) || []).length), before: parts.length ? cut(0, parts[0].a) + (parts[0].a ? '\n' : '') : '', count: parts.length };
+  const from = new WeakMap(), of = {}; // of: blocks out of the same text know what stood between them
+  parts.forEach((p, i) => from.set(p.node, { of, i, src: cut(p.a, p.b), after: i + 1 < parts.length ? `\n${cut(p.b, parts[i + 1].a)}${parts[i + 1].a > p.b ? '\n' : ''}` : (p.b < lines.length ? `\n${cut(p.b)}` : '') }));
+  return { doc: N.doc.create(null, parts.length ? parts.map((p) => p.node) : [N.paragraph.create()]), head, from, of, crlf, airy: parts.some((p, i) => i && p.node.type === N.footnote && parts[i - 1].node.type === N.footnote && p.a > parts[i - 1].b), lines: parts.map((p) => p.a + (head.match(/\n/g) || []).length), before: parts.length ? cut(0, parts[0].a) + (parts[0].a ? '\n' : '') : '', count: parts.length };
 }
 
 // ---- writing
@@ -447,22 +447,25 @@ function careful(n, before) {
   return best;
 }
 
+/** How a list is marked. */
+const sign = (s) => /^\s*(?:\d+)?([-*+.)])/.exec(s)?.[1];
 /** The page as text again. page: what read() gave, with the head it should have. rows: gets the line each block begins in. */
 export function write(doc, page, rows = []) {
   const { from } = page, list = [];
   doc.forEach((n) => list.push(n));
   while (list.length && list.at(-1).type === N.paragraph && !list.at(-1).childCount && !from.has(list.at(-1))) list.pop(); // empty lines at the end are nothing
   const lines = (s) => s.split('\n').length - 1;
-  let out = '', last = null, seen = 0, row = 0;
+  let out = '', last = null, seen = 0, row = 0, s = '';
   list.forEach((n, i) => {
-    const was = from.get(n), before = i && list[i - 1].type === n.type && (n.type === N.bullets || n.type === N.numbers) ? careful(list[i - 1]) : '', s = was ? was.src : careful(n, before);
-    if (i) out += last && was && was.i === last.i + 1 ? last.after : n.type === N.footnote && list[i - 1].type === N.footnote && !page.airy ? '\n' : '\n\n'; else if (was?.i === 0 || page.head) out += page.before; // the empty line below the head stays, whatever comes first
+    const was = from.get(n), next = last && was && was.of === last.of && was.i === last.i + 1, before = !next && i && list[i - 1].type === n.type && (n.type === N.bullets || n.type === N.numbers) ? s.trimStart() : ''; // two lists beside each other need different signs, or they are one
+    s = was && (!before || sign(was.src) !== sign(before)) ? was.src : careful(n, before);
+    if (i) out += next ? last.after : n.type === N.footnote && list[i - 1].type === N.footnote && !page.airy ? '\n' : '\n\n'; else if (was?.i === 0 || page.head) out += page.before; // the empty line below the head stays, whatever comes first
     row += lines(out.slice(seen)); seen = out.length;
     rows.push(row);
     out += s;
     last = was;
   });
-  out += last && last.i === page.count - 1 ? last.after : out && '\n';
+  out += last && last.of === page.of && last.i === page.count - 1 ? last.after : out && '\n';
   const head = page.head + (page.head && !page.head.endsWith('\n') && out ? '\n' : ''), above = lines(head);
   rows.forEach((x, i) => { rows[i] = x + above; });
   out = head + out;

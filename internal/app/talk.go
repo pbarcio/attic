@@ -26,6 +26,9 @@ const (
 	guestMax = 1000 // through one link
 )
 
+// talked tells whoever has the page open that there is something new.
+var talked = map[string]any{"talk": true}
+
 type remark struct {
 	ID      int64  `json:"id"`
 	Parent  int64  `json:"parent,omitempty"` // the comment it answers; 0: it begins something
@@ -233,6 +236,7 @@ func (c *call) talkNew() error {
 		return err
 	}
 	c.note("comment", s.Key, p, "")
+	c.a.lives.about(s.Key, p, talked)
 	if isShared(s.Key) {
 		c.a.tellTalk(s.Key, p, max(q.Parent, id), c.p.ID, 0, c.p.Name, q.Text)
 	}
@@ -253,7 +257,7 @@ func (c *call) talkChange() error {
 		Text *string
 		Done *bool
 	}
-	_, _, who, begins, err := c.theirs(c.id())
+	key, p, who, begins, err := c.theirs(c.id())
 	if err != nil {
 		return err
 	}
@@ -285,6 +289,7 @@ func (c *call) talkChange() error {
 			return err
 		}
 	}
+	c.a.lives.about(key, p, talked)
 	return c.theOne(c.id())
 }
 
@@ -328,15 +333,18 @@ func (c *call) talkPlaces() error {
 
 // talkDrop deletes a comment, with the answers to it. One's own; in one's own files all of them; and in the shared ones also what a guest has said.
 func (c *call) talkDrop() error {
-	key, _, who, _, err := c.theirs(c.id())
+	key, p, who, _, err := c.theirs(c.id())
 	if err != nil {
 		return err
 	}
 	if who != c.p.ID && who != 0 && key != c.p.Slug && c.p.Role != "owner" {
 		return no(403, "owner")
 	}
-	_, err = c.a.db.Exec("DELETE FROM comments WHERE id = ?", c.id())
-	return err
+	if _, err := c.a.db.Exec("DELETE FROM comments WHERE id = ?", c.id()); err != nil {
+		return err
+	}
+	c.a.lives.about(key, p, talked)
+	return nil
 }
 
 // ---- for whoever has a link
@@ -408,6 +416,7 @@ func (c *call) sharedSay() error {
 	if _, err := c.a.db.Exec("INSERT INTO activity (at, person, who, what, space, path, detail, ip) VALUES (?, ?, '', 'comment', ?, ?, '', ?)", now.Unix(), h.p.ID, s.Key, p, c.ip); err != nil {
 		return err
 	}
+	c.a.lives.about(s.Key, p, talked)
 	name := q.Name
 	if name == "" {
 		name = "Somebody"
@@ -421,13 +430,11 @@ func (c *call) sharedUnsay() error {
 	if !c.sh.comments {
 		return no(404, "gone")
 	}
-	res, err := c.a.db.Exec("DELETE FROM comments WHERE id = ? AND share = ? AND visitor = ? AND person = 0 AND NOT EXISTS (SELECT 1 FROM comments r WHERE r.parent = comments.id)", c.id(), c.sh.id, c.sh.visitor)
-	if err != nil {
-		return err
+	var key, p string
+	if err := c.a.db.QueryRow("DELETE FROM comments WHERE id = ? AND share = ? AND visitor = ? AND person = 0 AND NOT EXISTS (SELECT 1 FROM comments r WHERE r.parent = comments.id) RETURNING space, path", c.id(), c.sh.id, c.sh.visitor).Scan(&key, &p); err != nil {
+		return err // no such row: it isn't there
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return no(404, "gone")
-	}
+	c.a.lives.about(key, p, talked)
 	return nil
 }
 

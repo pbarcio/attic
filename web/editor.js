@@ -3,7 +3,8 @@
 // edit(options) gives { el, view, doc(), focus(), destroy() }. options:
 //   doc                 what read() of markdown.js gave
 //   write               false: only for reading
-//   changed(doc)        something was written
+//   changed(doc, other) something was written; other: by somebody else who has the page open (live.js)
+//   moved()             the cursor is somewhere else
 //   picture(src)        where the browser gets a picture ('' if it can't be shown)
 //   follow(href, e)     a link was pressed
 //   upload(file)        puts a file to the page, gives { href, name, image }
@@ -24,6 +25,7 @@ import * as P from '/vendor/prose.js';
 import { schema, piece, toMarkdown, headings, slugger, KIND } from './markdown.js';
 import { colors, LANGS, langOf } from './code.js';
 import { diagram } from './diagram.js';
+import { meeting, theirs } from './meet.js';
 import { partViews, partMarks, partKeys, partRules, foldIt, unwrap, addNote, lookAtNote, unfold } from './parts.js';
 import { pictureView, pictureBar, alone } from './pictures.js';
 import { h, icon, menu, oops, act, toast, touch, copyText, brief } from './lib.js';
@@ -446,14 +448,17 @@ function bars(env) {
 
 // ---- all of it together
 
+/** What makes tables work, but not on what somebody else has done to one: it is put in order there, or two do it at once. */
+function cellsOnly() { const p = P.tableEditing(), { appendTransaction: f } = p.spec; p.spec.appendTransaction = (trs, was, state) => (trs.some(theirs) ? null : f.call(p, trs, was, state)); return p; }
+
 export function edit(options) {
   const env = { write: true, find: null, below: null, ...options }, el = h('div.doc'), goTo = (pos) => { if (pos === undefined) return; env.reveal?.(view, pos); unfold(view, pos); view.nodeDOM(pos)?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }); };
   env.goTo = goTo;
-  const plugins = env.write ? [suggest(env), ...(env.tools || []), rules, keys(env), P.keymap(P.baseKeymap), P.history(), P.gapCursor(), P.dropCursor({ color: 'var(--accent)', width: 2 }), P.tableEditing(), comingPlugin, painter(env), bars(env)] : [painter(env), ...(env.marks || [])];
+  const plugins = env.write ? [suggest(env), ...(env.tools || []), rules, keys(env), P.keymap(P.baseKeymap), P.history(), P.gapCursor(), P.dropCursor({ color: 'var(--accent)', width: 2 }), cellsOnly(), meeting(), comingPlugin, painter(env), bars(env)] : [painter(env), ...(env.marks || [])];
   const begin = (doc) => P.EditorState.create({ doc, plugins, selection: P.Selection.findFrom(doc.resolve(0), 1, true) || undefined }); // in the first text: a picture at the beginning would be gone with the first letter
   const view = new P.EditorView(el, {
     state: begin(env.doc), editable: () => env.write, nodeViews: views(env), attributes: { 'aria-label': 'Page', ...(env.write && { role: 'textbox', 'aria-multiline': 'true' }) },
-    dispatchTransaction(tr) { const was = view.state; view.updateState(was.apply(tr)); if (!was.doc.eq(view.state.doc)) env.changed?.(view.state.doc); },
+    dispatchTransaction(tr) { const was = view.state, now = was.apply(tr); view.updateState(now); if (!was.doc.eq(now.doc)) env.changed?.(now.doc, theirs(tr)); if (!was.selection.eq(now.selection)) env.moved?.(); },
     clipboardTextParser(text, $at, plain) {
       if ($at.parent.type.spec.code || plain) return undefined;
       const table = env.tabs?.(text), all = table ? P.Fragment.from(table) : piece(text), open = all.childCount === 1 && all.firstChild.type === N.paragraph ? 1 : 0;
@@ -523,7 +528,7 @@ export function edit(options) {
     const tr = view.state.tr, { lastChild } = tr.doc;
     if (below && !(lastChild.type === N.paragraph && !lastChild.content.size)) tr.insert(tr.doc.content.size, N.paragraph.create());
     view.dispatch(tr.setSelection(P.Selection.atEnd(tr.doc)).scrollIntoView());
-  }, swap: (doc) => view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content)), at(pos) { const { state } = view; view.dispatch(state.tr.setSelection(P.Selection.near(state.doc.resolve(Math.min(pos + 1, state.doc.content.size))))); view.focus(); const el1 = view.nodeDOM(pos), r = el1 instanceof Element && el1.getBoundingClientRect(); if (r && (r.top < 80 || r.top > innerHeight * 0.75)) scrollBy(0, r.top - innerHeight / 3); },
+  }, at(pos) { const { state } = view; view.dispatch(state.tr.setSelection(P.Selection.near(state.doc.resolve(Math.min(pos + 1, state.doc.content.size))))); view.focus(); const el1 = view.nodeDOM(pos), r = el1 instanceof Element && el1.getBoundingClientRect(); if (r && (r.top < 80 || r.top > innerHeight * 0.75)) scrollBy(0, r.top - innerHeight / 3); },
   replace: (doc) => view.updateState(begin(doc)), show: goTo, look: () => view.dispatch(view.state.tr.setMeta('look', true)), destroy: () => { gone(); removeEventListener('scroll', gone); if (env.write) document.querySelectorAll('.pop, .bubble, .dock').forEach((x) => x.remove()); view.destroy(); } };
 }
 const loose = (s) => { try { s = decodeURIComponent(s); } catch { /* as it is */ } return s.toLowerCase().replace(/^h-/, '').replace(/[^\p{L}\p{N}]+/gu, ''); };

@@ -183,7 +183,7 @@ export function ask(title, { label, value = '', yes = 'Save', select } = {}) {
 
 /** A small menu at a button (or where the mouse is). items: [picture, text, what to do, danger] or null for a line. */
 export function menu(at, items) {
-  const el = h('div.menu', { role: 'menu', popover: 'auto' }, items.filter((i) => i !== false).map((i) => (i ? h('button', { role: 'menuitem', class: i[3] ? 'danger' : '', onclick: () => { el.hidePopover(); act(i[2])(); } }, icon(i[0]), i[1]) : h('hr'))));
+  const el = h('div.menu', { role: 'menu', popover: 'auto' }, items.filter((i) => i !== false).map((i) => (i ? h('button', { role: 'menuitem', class: i[3] ? 'danger' : '', onclick: () => { el.hidePopover(); act(i[2])(); } }, typeof i[0] === 'string' ? icon(i[0]) : i[0], i[1]) : h('hr'))));
   el.addEventListener('keydown', (e) => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key], all = [...el.querySelectorAll('button')];
     if (e.key.startsWith('Arrow')) e.stopPropagation(); // the pictures behind it stay where they are
@@ -195,6 +195,7 @@ export function menu(at, items) {
 export function popup(at, el) {
   const before = document.querySelector('.menu');
   if (before) { before.hidePopover(); before.remove(); }
+  el.classList.toggle('aside', at instanceof Element && !!at.closest('.doc-bar')); // it has nothing to do with a place in the text
   if (mouse) at = mouse;
   el.addEventListener('toggle', (e) => { if (e.newState === 'closed') el.remove(); });
   if (!(at instanceof Element)) stays(el);

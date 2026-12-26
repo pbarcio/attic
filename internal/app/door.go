@@ -47,6 +47,8 @@ type call struct {
 	sh   *share   // or by which link (then p is nil)
 	ip   string
 	done bool // answered already
+
+	together bool // it is written for everybody who has the page open (live.go)
 }
 
 func (c *call) json(v any) error {

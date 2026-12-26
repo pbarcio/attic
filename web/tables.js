@@ -1,6 +1,7 @@
 // Tables: grips at the columns and rows, moving them, sorting, and what comes in from a spreadsheet.
 import * as P from '/vendor/prose.js';
 import { schema } from './markdown.js';
+import { theirs } from './meet.js';
 import { h, icon, menu, copyText } from './lib.js';
 
 const N = schema.nodes, { Plugin, TableMap } = P;
@@ -98,7 +99,7 @@ function square(fragment) {
 
 export const tables = () => new Plugin({
   appendTransaction(trs, _, state) {
-    if (!trs.some((t) => t.docChanged)) return null;
+    if (!trs.some((t) => t.docChanged) || trs.some(theirs)) return null; // what somebody else did is put in order there, or two do it at once
     const { tr } = state;
     state.doc.descendants((t, pos) => {
       if (t.type !== N.table) return !t.isTextblock;

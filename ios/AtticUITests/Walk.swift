@@ -135,6 +135,32 @@ import XCTest
         shot("p-gone")
     }
 
+    /// Somebody else writes on the same page in a browser meanwhile: PAGE is the page, and in its last line they say "computer 1", "computer 2", …
+    func testTogether() throws {
+        guard let path = env["PAGE"] else { throw XCTSkip("nobody else is there") }
+        start(["-tab", "docs", "-go", "page/mine/\(path)"])
+        let web = app.webViews.firstMatch
+        wait(web.staticTexts["For the phone"].firstMatch, 20)
+        sleep(2)
+        web.staticTexts["For the phone"].firstMatch.tap()
+        sleep(1)
+        for i in 1...(Int(env["PHRASES"] ?? "") ?? 6) {
+            let words = " phone \(i), and some more words."
+            if env["SLOW"] == nil { app.typeText(words) } else { for x in words { app.typeText(String(x)); usleep(60_000) } } // SLOW: about as fast as somebody types
+            if i == 3 { shot("w-writes") }
+        }
+        wait(web.staticTexts.matching(NSPredicate(format: "label CONTAINS 'computer 12'")).firstMatch, 40)
+        shot("w-both")
+        web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Here too'")).firstMatch.tap()
+        sleep(1)
+        shot("w-who")
+        XCUIDevice.shared.press(.home) // away for a moment, and what was written meanwhile is there afterwards
+        sleep(8)
+        app.activate()
+        wait(web.staticTexts.matching(NSPredicate(format: "label CONTAINS 'computer 24'")).firstMatch, 40)
+        shot("w-back")
+    }
+
     /// A page as a PDF and as a Word file. Look at both afterwards: they are in the app's tmp/up-…
     func testPaper() {
         let rows = (1...30).map { "| Bolt \($0) | \($0 * 3) mm |" }.joined(separator: "\n"), more = (1...6).map { "## Part \($0)\n\n" + String(repeating: "What there is to say about it, in so many words that it goes over the end of the line. ", count: 14) }.joined(separator: "\n\n")

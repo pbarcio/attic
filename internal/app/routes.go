@@ -83,6 +83,12 @@ var routes = []route{
 	{method: "PUT", path: "/api/tags", who: person, key: mayChange, wide: true, do: (*call).tagChange},
 	{method: "GET", path: "/api/inside", who: person, key: mayLook, wide: true, do: (*call).inside},
 
+	// several people on one, at the same moment
+	{method: "POST", path: "/api/live", who: person, do: (*call).liveJoin},
+	{method: "GET", path: "/api/live/{id}", who: person, do: (*call).liveEvents},
+	{method: "POST", path: "/api/live/{id}", who: person, body: 4 << 20, do: (*call).liveDo},
+	{method: "PUT", path: "/api/live/{id}", who: person, body: 12 << 20, do: (*call).liveSave},
+
 	// what is said about them
 	{method: "GET", path: "/api/comments", who: person, key: mayLook, do: (*call).talk},
 	{method: "GET", path: "/api/comments/open", who: person, key: mayLook, wide: true, do: (*call).talkOpen},

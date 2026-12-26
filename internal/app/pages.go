@@ -517,7 +517,7 @@ func (c *call) pagePut(s *disk.Space, p string, e disk.Entry, text string, keep 
 		return 0, err
 	}
 	now := c.a.now()
-	begins := by != c.author() || now.Sub(time.Unix(saved, 0)) > pagePause || now.Sub(time.Unix(began, 0)) > pageRun
+	begins := by != c.author() && !c.together || now.Sub(time.Unix(saved, 0)) > pagePause || now.Sub(time.Unix(began, 0)) > pageRun
 	how := disk.Quietly
 	if begins || keep {
 		how = disk.Replace

@@ -13,8 +13,25 @@ const one = async (name, entry, more = {}) => {
   put(name, Buffer.from(r.outputFiles[0].contents));
   return Object.keys(r.metafile.inputs);
 };
+// The editor writes the whole text of a paragraph anew when a letter of it changes, and that moves the cursor away for a moment. An iPhone
+// looks around the cursor again then, and a key that is pressed meanwhile gets lost. So only the letters that differ are written.
+const few = { name: 'few', setup(b) {
+  b.onLoad({ filter: /prosemirror-view[\\/]dist[\\/]index\.js$/ }, ({ path }) => {
+    const was = readFileSync(path, 'utf8').split('this.nodeDOM.nodeValue = node.text;');
+    if (was.length !== 2) throw new Error('prosemirror-view writes its text in another way now');
+    return { loader: 'js', contents: `${was.join('few(this.nodeDOM, node.text);')}
+function few(dom, now) {
+  const was = dom.nodeValue, short = Math.min(was.length, now.length);
+  let a = 0, z = 0;
+  while (a < short && was.charCodeAt(a) === now.charCodeAt(a)) a++;
+  while (z < short - a && was.charCodeAt(was.length - 1 - z) === now.charCodeAt(now.length - 1 - z)) z++;
+  dom.replaceData(a, was.length - a - z, now.slice(a, now.length - z));
+}
+` };
+  });
+} };
 const used = [
-  ...await one('prose.js', 'prose.js'),
+  ...await one('prose.js', 'prose.js', { plugins: [few] }),
   ...await one('math.js', "import temml from 'temml';\nexport default temml;\n"),
   ...await one('mermaid.js', "import mermaid from 'mermaid';\nglobalThis.mermaid = mermaid;\n", { format: 'iife' }),
 ];

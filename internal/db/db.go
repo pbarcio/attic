@@ -109,6 +109,11 @@ CREATE TABLE page_props (page INTEGER NOT NULL REFERENCES pages(id) ON DELETE CA
   low TEXT NOT NULL, folded TEXT NOT NULL, PRIMARY KEY (page, pos)) WITHOUT ROWID;
 CREATE INDEX page_props_low ON page_props (low, folded);
 UPDATE pages SET mtime = 0;
+`, `
+CREATE TABLE live (id TEXT PRIMARY KEY, space TEXT NOT NULL, path TEXT NOT NULL, v INTEGER NOT NULL DEFAULT 0, saved INTEGER NOT NULL DEFAULT 0, rev TEXT NOT NULL, text TEXT NOT NULL,
+  fixes TEXT NOT NULL DEFAULT '[]', sum TEXT NOT NULL DEFAULT '', turn INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL) WITHOUT ROWID;
+CREATE UNIQUE INDEX live_path ON live (space, path);
+CREATE TABLE live_steps (live TEXT NOT NULL REFERENCES live(id) ON DELETE CASCADE, v INTEGER NOT NULL, n INTEGER NOT NULL, by TEXT NOT NULL, steps TEXT NOT NULL, PRIMARY KEY (live, v)) WITHOUT ROWID;
 `}
 
 // Broken says whether the file itself is damaged.

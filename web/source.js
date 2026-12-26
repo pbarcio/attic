@@ -1,6 +1,7 @@
 // A page as the text it is in its file: with colors, line numbers, and the page itself beside it.
 import * as P from '/vendor/prose.js';
 import { read } from './markdown.js';
+import { between } from './meet.js';
 import { colors } from './code.js';
 import { h, icon, oops, remember } from './lib.js';
 
@@ -110,7 +111,7 @@ export function source(options) {
   const where = () => { const { $head, from, to } = view.state.selection; spot.textContent = `Line ${($head.index(0) + 1).toLocaleString()}, column ${$head.parentOffset + 1}${from === to ? '' : ` · ${(view.state.doc.textBetween(from, to, '\n').length).toLocaleString()} chosen`}`; };
   const view = new P.EditorView(box, {
     state: make(options.text), attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Markdown', spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off' },
-    dispatchTransaction(tr) { view.updateState(view.state.apply(tr)); where(); if (tr.docChanged) { changed(); clearTimeout(soon); soon = setTimeout(draw, 300); } },
+    dispatchTransaction(tr) { view.updateState(view.state.apply(tr)); where(); if (tr.docChanged) { if (!tr.getMeta('taken')) changed(); clearTimeout(soon); soon = setTimeout(draw, 300); } },
     clipboardTextParser: slice, clipboardTextSerializer: (s) => s.content.textBetween(0, s.content.size, '\n'),
     handlePaste(v, e) {
       const d = e.clipboardData, t = d?.getData('text/plain') || '', files = [...d?.files || []], { from, to, empty } = v.state.selection;
@@ -147,5 +148,7 @@ export function source(options) {
   wide.observe(el);
   where();
   const goTo = (row, top) => { const i = Math.max(0, Math.min(row, view.state.doc.childCount - 1)); let pos = 0; for (let k = 0; k < i; k++) pos += view.state.doc.child(k).nodeSize; view.dispatch(view.state.tr.setSelection(P.TextSelection.near(view.state.doc.resolve(pos + 1)))); view.focus(); const r = view.dom.children[i]?.getBoundingClientRect(); if (!r) return; if (el.classList.contains('md-two')) box.scrollTop = view.dom.children[i].offsetTop - 40; else scrollBy(0, r.top - (top ?? innerHeight / 3)); };
-  return { el, view, text, row: () => view.state.selection.$head.index(0), set: (t) => { const row = view.state.selection.$head.index(0); view.updateState(make(t)); draw(); if (view.hasFocus()) goTo(row); }, goTo, destroy() { clearTimeout(soon); wide.disconnect(); shown?.destroy(); view.destroy(); el.remove(); } };
+  /** Somebody else has changed the page: only what is different is changed, and the cursor stays. */
+  const take = (t) => { const { tr } = view.state; between(view.state.doc, S.nodes.doc.create(null, lines(t.replace(/^\ufeff/, '')))).steps.forEach((s) => tr.step(s)); if (tr.docChanged) view.dispatch(tr.setMeta('taken', true).setMeta('addToHistory', false)); };
+  return { el, view, text, take, row: () => view.state.selection.$head.index(0), set: (t) => { const row = view.state.selection.$head.index(0); view.updateState(make(t)); draw(); if (view.hasFocus()) goTo(row); }, goTo, destroy() { clearTimeout(soon); wide.disconnect(); shown?.destroy(); view.destroy(); el.remove(); } };
 }

@@ -165,6 +165,7 @@ var opGroups = []opGroup{
 var onlyWebsite = []struct{ about, prefixes string }{
 	{"Signing in, and what belongs to it: passkeys, devices, the recovery code, keys, phones", "/api/demo /api/setup /api/invited /api/join/ /api/auth/ /api/app/ /api/signout /api/devices /api/ways /api/passkeys/ /api/provider /api/recovery /api/keys"},
 	{"What only makes sense for somebody in front of a screen", "/api/activity /api/opened /api/unpack /api/jobs /api/notify"},
+	{"Writing on a page together with others while they see it. What a program writes with savePage reaches whoever has the page open all the same", "/api/live"},
 	{"Things a key shall not be able to do: other servers, people, deleting for good, sealed links", "/api/servers /api/system /api/people /api/invites /api/shares/{id}/sealed"},
 }
 

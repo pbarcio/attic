@@ -14,6 +14,7 @@ import { difference } from './diff.js';
 import { fromTemplate, fieldsIn, called, KNOWN } from './templates.js';
 import { counted, brief1, countDialog } from './count.js';
 import { talk, passages, spoken } from './talk.js';
+import { live, others } from './live.js';
 import { props, setProp, isTags } from './props.js';
 import { facts } from './facts.js';
 import { asked, sifted, catalog, bar, about } from './sift.js';
@@ -77,6 +78,7 @@ async function bring(x, parent, beside, after) {
   let key = x.key;
   if (x.space !== parent.space || up(x.key) !== parent.key) {
     await flush();
+    if (x.space !== parent.space) going(x);
     const { path } = await post('/api/pages/move', { space: x.space, path: x.path || x.key, to: { space: parent.space, path: parent.key } });
     key = stem(path);
     if (x.id === here) { history.replaceState(null, '', to('page', parent.space, path)); }
@@ -88,6 +90,8 @@ async function bring(x, parent, beside, after) {
   }
   await again();
 }
+/** The page that is open is taken away from here: what the server says about that is no news. */
+const going = (n) => { if (now && (here === n.id || here.startsWith(`${n.id}/`))) now.going = Date.now(); };
 /** After something in the tree has changed: the page may be somewhere else now, or have other links. */
 async function again() { await load(); await show(); }
 
@@ -173,6 +177,7 @@ async function trash(n) {
   const below = count(n);
   if (below && !await sure(`Throw away “${brief(n.title)}”?`, `${many(below, 'page')} below it ${below === 1 ? 'goes' : 'go'} into the trash too.`, 'Move to trash', { danger: true })) return;
   await flush();
+  going(n);
   const { ids } = await post('/api/pages/trash', { space: n.space, path: n.path || n.key });
   nodes = null;
   const gone = here === n.id || here.startsWith(`${n.id}/`);
@@ -282,7 +287,8 @@ export function leave(gone) {
   box = null;
   if (!p) return;
   clearTimeout(p.timer);
-  if (!gone && p.dirty) store(p).catch(oops);
+  p.live.aside();
+  if (!gone && p.dirty) store(p).catch(oops).finally(() => p.live.end()); else p.live.end();
   p.stop();
   const names = foldedNames(p.editor.view.state).join('\n');
   if (names) remember(foldKey(p), names); else forget(p, foldKey(p));
@@ -294,30 +300,43 @@ export function leave(gone) {
 async function flush() { if (now?.dirty || now?.saving) await store(now); }
 /** Is everything written down on the server? */
 export async function clean() { await flush().catch(() => {}); return !now?.dirty; }
-function text(p) { return p.source ? p.source.text() : write(p.editor.doc(), p.page); }
+const text = (p) => p.live.text();
 /** Shows another text: somebody else has written, or the page was moved. */
-function show1(p, t) { p.folded = foldedNames(p.editor.view.state); p.page = read(t); p.editor.replace(p.page.doc); p.source?.set(t); p.talk.place(true); p.facts.draw(); }
+function show1(p, t) { p.folded = foldedNames(p.editor.view.state); p.page = read(t); p.editor.replace(p.page.doc); if (p.source) { p.shown = t; p.source.set(t); } p.talk.place(true); p.facts.draw(); }
 function status(p, what) {
   p.badge.className = `badge ${{ saved: 'ok', saving: '', waiting: 'warn', quarrel: 'warn' }[what]}`;
   p.badge.replaceChildren(icon({ saved: 'check', saving: 'up', waiting: 'warn', quarrel: 'warn' }[what]), { saved: 'Saved', saving: 'Saving', waiting: 'Kept on this device', quarrel: 'Not saved' }[what]);
 }
 async function store(p, more = {}) {
   clearTimeout(p.timer);
+  p.first = 0;
   if (p.saving) { await p.saving.catch(() => {}); if (!p.dirty) return undefined; }
   p.saving = (async () => {
-    const t = text(p);
+    p.live.sync();
     p.dirty = false;
-    if (t === p.saved) { status(p, 'saved'); return; }
     status(p, 'saving');
     try {
-      const res = await put('/api/page', { space: p.space, path: p.path, text: t, base: p.rev, ...more });
-      Object.assign(p, { rev: res.rev, saved: t, time: res.time, tries: 0 });
+      if (await p.live.joined()) await p.live.save(); // with everybody who has the page open
+      else {
+        const t = text(p), left = p.live.left();
+        if (t !== p.saved) {
+          p.tried = { text: t, n: left };
+          const res = await put('/api/page', { space: p.space, path: p.path, text: t, base: p.rev, ...more });
+          p.tried = null; p.headNew = false;
+          Object.assign(p, { rev: res.rev, saved: t, time: res.time });
+          p.live.alone(left);
+        }
+      }
+      p.tries = 0;
       forget(p);
-      if (!p.dirty) status(p, 'saved');
+      if (!p.dirty) { status(p, 'saved'); p.live.open(); }
       if (!p.source && !p.editor.view.isDestroyed) p.talk.settle();
     } catch (e) {
+      if (e.status) p.tried = null;
+      if (e.status === 404) gone(p, '');
+      if (p.gone) return;
       p.dirty = true;
-      remember(draftKey(p), JSON.stringify({ text: t, base: p.rev, at: Date.now() }));
+      remember(draftKey(p), JSON.stringify({ text: text(p), base: p.rev, at: Date.now() }));
       if (e.code === 'changed') { status(p, 'quarrel'); quarrel(p, e.params); return; }
       status(p, 'waiting');
       if (!(e instanceof Trouble) || !(e.code === 'offline' || e.status >= 500)) throw e;
@@ -351,14 +370,19 @@ function chooseIcon(at, p) {
   el.style.left = `${Math.max(8, Math.min(r.left, innerWidth - el.offsetWidth - 8))}px`; el.style.top = `${Math.min(r.bottom + 4, innerHeight - el.offsetHeight - 8)}px`;
 }
 /** Changes one of the settings at the beginning of the file. */
-function setHead(p, key, v) { if (p.source) { const t = p.source.text(), { head } = read(t); p.source.set(headSet(head, key, v) + t.slice(head.length)); } else p.page.head = headSet(p.page.head, key, v); }
+function setHead(p, key, v) { if (p.source) { const t = p.source.text(), { head } = read(t); p.source.set(headSet(head, key, v) + t.slice(head.length)); } else { p.page.head = headSet(p.page.head, key, v); p.headNew = true; } }
 /** Another head for a page that isn't shown as text just now. */
 function reshape(p, f) {
   p.page.head = f(p.page.head);
+  p.headNew = true;
   if (!p.page.head) p.page.before = p.page.before.replace(/^\n+/, '');
+  known(p);
+  p.touched();
+}
+/** Its tags and the like are shown in the list too. */
+function known(p) {
   const n = nodes?.get(`${p.space}/${stem(p.path)}`), all = props(p.page.head).filter((x) => x.key !== 'icon' && !x.fixed);
   if (n) Object.assign(n, { tags: all.find((x) => isTags(x.key))?.values, props: Object.fromEntries(all.filter((x) => !isTags(x.key)).map((x) => [x.key, x.list ? x.values : x.values[0]])) });
-  p.touched();
 }
 const drawIcon = (b, v) => { b.replaceChildren(v || icon('page')); b.classList.toggle('none', !v); };
 
@@ -430,7 +454,7 @@ export async function page([space, ...rest], { at, talk: said } = {}) {
   post('/api/opened', { space, path }).catch(() => {});
   for (let k = up(key); k && k !== TOP; k = up(k)) opened.add(`${space}/${k}`);
   const old = draft({ space, path }), mine = old && old.text !== d.text ? old.text : null;
-  const p = { space, path, rev: mine ? old.base : d.rev, saved: d.text, time: d.time, page: read(mine ?? d.text), badge: h('span.badge.ok'), note: h('div'), dirty: false, folded: (remember(foldKey({ space, path })) || '').split('\n') };
+  const p = { space, path, rev: mine ? old.base : d.rev, saved: d.text, time: d.time, page: read(mine ?? d.text), badge: h('span.badge.ok'), note: h('div'), here: h('button.here', { type: 'button', hidden: true, onclick: () => menu(p.here, p.people.map((x) => [face(x), x.me ? `You, ${x.device}` : x.name, () => meet(p, x)])) }), people: [], dirty: false, folded: (remember(foldKey({ space, path })) || '').split('\n') };
   if (old && !mine) forget(p);
   now = p;
   const toc = h('nav.toc', { 'aria-label': 'On this page' }), outline = (doc) => { listBtn.hidden = !contents(toc, p.editor, doc); };
@@ -438,20 +462,23 @@ export async function page([space, ...rest], { at, talk: said } = {}) {
   const listBtn = h('button.icon-btn.contents-btn.only-wide', { 'aria-label': 'On this page', title: 'On this page', hidden: true, onclick: () => listed(listBtn) }, icon('list'));
   const listed = (at) => { const el = h('div.menu.contents', { popover: 'auto' }, [...toc.querySelectorAll('button')].map((b) => h('button', { style: { '--in': b.style.getPropertyValue('--in') }, onclick: () => { el.hidePopover(); b.click(); } }, b.textContent))); popup(at, el); };
   let soon = 0;
-  p.touched = () => {
+  p.touched = (soon1) => {
+    if (p.quiet || p.gone) return; // put together with what others did, or nowhere to write it to
     p.dirty = true;
+    p.first ||= Date.now(); // who goes on writing is saved now and then too
     clearTimeout(p.timer);
-    if (!p.note.firstChild) { p.timer = setTimeout(() => store(p).catch(oops), 1000); if (p.badge.textContent === 'Saved') status(p, 'saving'); } else remember(draftKey(p), JSON.stringify({ text: text(p), base: p.rev, at: Date.now() }));
-    clearTimeout(soon);
-    soon = setTimeout(() => { if (p === now) { outline(p.editor.doc()); p.recount(); } }, 300);
+    if (!p.note.firstChild) { p.timer = setTimeout(() => store(p).catch(oops), soon1 ? 0 : Math.max(0, Math.min(1000, p.first + 10000 - Date.now()))); if (p.badge.textContent === 'Saved') status(p, 'saving'); } else remember(draftKey(p), JSON.stringify({ text: text(p), base: p.rev, at: Date.now() }));
+    p.live.push();
+    p.redraw();
   };
+  p.redraw = () => { clearTimeout(soon); soon = setTimeout(() => { if (p === now) { p.live.sync(); outline(p.editor.doc()); p.recount(); } }, 300); };
   p.upload = async (file) => { const f = await upload(file, { space, path: up(p.path), folder: last(stem(p.path)) }); return { href: address(up(p.path), f), name: file.name, image: hasPicture({ name: file.name }) && !/\.pdf$/i.test(file.name) }; };
   const linkTo = (name1) => `${location.origin}/${to('page', space, p.path, { at: name1 })}`;
   const template = up(path) === TEMPLATES, say = (view, range) => p.talk.press(view, range);
   p.around = { ...surroundings(space, path), ...(template && { fields: fieldsIn }), follow: (href, e) => follow(p, href, e).catch(oops), dead: (href) => lostPage(space, resolve(up(p.path), href)), peek: (href) => peek(p, href).catch(() => null) };
   p.editor = edit({
-    doc: p.page.doc, ...p.around, changed: p.touched, upload: p.upload, own: (href) => own(p, href), whole: (href) => whole(p, href), reveal,
-    tools: [finder(), folds(() => p.folded), blockKeys(), handles({ linkTo, say }), tables(), passages((id) => p.talk.look(id))], tabs: fromTabs, table: tableMenu, block: (view, b) => blockMenu(view, b, blockOf(view.state), { linkTo, say }), say, spoken,
+    doc: p.page.doc, ...p.around, changed: (_, other) => (other ? p.redraw() : p.touched()), moved: () => p.live?.push(), upload: p.upload, own: (href) => own(p, href), whole: (href) => whole(p, href), reveal,
+    tools: [finder(), folds(() => p.folded), blockKeys(), handles({ linkTo, say }), tables(), passages((id) => p.talk.look(id)), others()], tabs: fromTabs, table: tableMenu, block: (view, b) => blockMenu(view, b, blockOf(view.state), { linkTo, say }), say, spoken,
     find: (q) => (q.includes('#') && !/[/:]/.test(q) ? findHeadings(q.slice(0, q.indexOf('#')), q.slice(q.indexOf('#') + 1), p) : find(q, space, up(p.path), p.path)),
     async below(name) {
       const title1 = name || await ask('New page', { label: 'Title', yes: 'Create' });
@@ -461,6 +488,11 @@ export async function page([space, ...rest], { at, talk: said } = {}) {
       return { title: last(stem(at)), href: address(up(p.path), at) };
     },
   });
+  p.live = live(p, {
+    people: (list) => people(p, list), heard: () => p.redraw(), talk: () => p.talk.load().catch(() => {}), moved: (to1) => p.relocate(to1).catch(() => {}), gone: (by) => gone(p, by),
+    saved() { if (!p.live.mine() && !p.headNew && !p.saving) { p.dirty = false; clearTimeout(p.timer); forget(p); status(p, 'saved'); } },
+    head() { known(p); if (p === now) { p.facts.look(); drawIcon(pic, headValue(p.page.head, 'icon')); drawTree(); } },
+  });
   const name = h('textarea.doc-title', { rows: 1, 'aria-label': 'Title', maxlength: '200', spellcheck: 'false', placeholder: 'Untitled' }, title), grow = () => { name.style.height = 'auto'; name.style.height = `${name.scrollHeight}px`; };
   const retitle = act(async () => {
     const t = name.value.replace(/\s+/g, ' ').trim();
@@ -469,14 +501,25 @@ export async function page([space, ...rest], { at, talk: said } = {}) {
     let res;
     try { res = await post('/api/pages/move', { space, path: p.path, title: t }); } catch (e) { if (e.code === 'exists') { name.focus(); throw new Error('There is a page with that title here already.'); } throw e; }
     if (now !== p) { nodes = null; return; }
-    forget(p);
-    p.path = res.path; here = `${space}/${stem(res.path)}`;
-    history.replaceState(null, '', to('page', space, res.path));
-    document.title = `${t} · Attic`;
-    if (res.text !== p.saved) show1(p, res.text); // its own links have changed
-    Object.assign(p, { rev: res.rev, saved: res.text });
-    await load(); drawTree(); p.editor.look(); crumbs.replaceChildren(...trail());
+    if (!await p.live.joined()) { // else it is told like any other change
+      if (res.text !== p.saved) show1(p, res.text); // its own links have changed
+      Object.assign(p, { rev: res.rev, saved: res.text });
+    }
+    await p.relocate(res.path);
   });
+  /** It has another title now, or is in another place. */
+  p.relocate = async (to1) => {
+    if (to1 !== p.path) forget(p);
+    p.path = to1;
+    if (now !== p) { nodes = null; return; }
+    const t = last(stem(to1));
+    here = `${space}/${stem(to1)}`;
+    history.replaceState(null, '', to('page', space, to1));
+    document.title = `${t} · Attic`;
+    if (document.activeElement !== name) { name.value = t; grow(); }
+    await load();
+    if (now === p) { drawTree(); p.editor.look(); crumbs.replaceChildren(...trail()); }
+  };
   name.addEventListener('input', grow);
   name.addEventListener('keydown', (e) => { if (e.key === 'Enter' || (e.key === 'ArrowDown' && name.selectionStart === name.value.length)) { e.preventDefault(); (p.source?.view || p.editor).focus(); } });
   name.addEventListener('blur', retitle);
@@ -515,11 +558,41 @@ export async function page([space, ...rest], { at, talk: said } = {}) {
   p.stop = watch(p);
   counting(p);
   status(p, 'saved');
-  if (mine) { p.dirty = true; status(p, 'waiting'); store(p).catch(oops); }
+  if (mine) { p.dirty = true; status(p, 'waiting'); store(p).catch(oops); } else p.live.open();
   outline(p.page.doc);
   setTimeout(() => { grow(); if (at) goTo(p, at); if (fresh === path) { fresh = ''; if (/^Untitled( \(\d+\))?$/.test(title)) { name.focus(); name.select(); } else p.editor.focus(true); } });
-  return framed(h('div.doc-bar', crumbs, h('div.btns', p.badge, listBtn, talkBtn, h('button.btn.ghost.small.only-wide', { title: 'Write it as Markdown, and back (Ctrl /)', onclick: act(() => asText(p)) }, icon('code'), 'Markdown'), h('button.btn.ghost.small.only-wide', { onclick: act(() => past(p, side)) }, icon('history'), 'History'), h('button.btn.primary.small', { onclick: act(async () => { await flush(); await share(node()); }) }, icon('link'), 'Share'), h('button.icon-btn', { 'aria-label': 'More', onclick: more }, icon('more')))), p.note,
+  return framed(h('div.doc-bar', crumbs, h('div.btns', p.here, p.badge, listBtn, talkBtn, h('button.btn.ghost.small.only-wide', { title: 'Write it as Markdown, and back (Ctrl /)', onclick: act(() => asText(p)) }, icon('code'), 'Markdown'), h('button.btn.ghost.small.only-wide', { onclick: act(() => past(p, side)) }, icon('history'), 'History'), h('button.btn.primary.small.give', { 'aria-label': 'Share', onclick: act(async () => { await flush(); await share(node()); }) }, icon('link'), h('span', 'Share')), h('button.icon-btn', { 'aria-label': 'More', onclick: more }, icon('more')))), p.note,
     p.cols = h('div.doc-cols', article, toc, side), p.count);
+}
+const face = (x) => h('span.ava', { class: `who-${x.color % 8}` }, [...x.name][0].toUpperCase());
+/** Who else has the page open. */
+function people(p, list) {
+  p.people = list;
+  p.here.hidden = !list.length;
+  p.here.setAttribute('aria-label', p.here.title = `Here too: ${list.map((x) => (x.me ? `you, ${x.device}` : x.name)).join(', ')}`);
+  p.here.replaceChildren(...list.slice(0, 3).map(face), ...(list.length > 3 ? [h('span.ava.more', `+${list.length - 3}`)] : []));
+}
+/** Goes to where somebody is writing. */
+async function meet(p, x) {
+  if (p.source) await asText(p);
+  const pos = p.live.goTo(x.id), { view } = p.editor;
+  if (pos < 0) { toast(`${x.me ? 'You haven’t' : `${x.name} hasn’t`} put the cursor anywhere${x.me ? ' there' : ''} yet.`); return; }
+  reveal(view, pos);
+  scrollBy({ top: view.coordsAtPos(pos).top - innerHeight / 3, behavior: 'smooth' });
+}
+/** Somebody has thrown the page away that is open here. Nothing that is written on it can be saved there any more. */
+function gone(p, by) {
+  if (p.gone || (p.going && Date.now() - p.going < 20000)) return;
+  const t = text(p), own1 = by === me.name;
+  p.gone = true; p.dirty = false;
+  clearTimeout(p.timer);
+  if (by) forget(p); else remember(draftKey(p), JSON.stringify({ text: t, base: p.rev, at: Date.now() }));
+  if (p !== now) return;
+  nodes = null;
+  p.badge.replaceChildren(icon('trash'), 'Not here any more'); p.badge.className = 'badge warn';
+  p.note.replaceChildren(h('div.notice', icon('trash'), h('div', h('b', by ? `${own1 ? 'You have' : `${by} has`} taken this page away${own1 ? ' on another device' : ''}` : 'This page isn’t there any more'), h('small', `${by ? 'It is in the trash, or in a place of its own.' : 'Something other than Attic has deleted or moved it.'} What you see here is how it was.`)),
+    h('button.btn.primary.small', { onclick: act(async () => { const { path } = await post('/api/pages', { space: p.space, dir: up(p.path), title: last(stem(p.path)), text: p.source ? text(p) : t }); forget(p); if (path !== p.path) { go('page', p.space, path); return; } leave(true); await show(); toast('It is a page again.'); }) }, 'Keep it as a new page'), h('button.btn.ghost.small', { onclick: () => go('docs') }, 'All documents')));
+  p.note.scrollIntoView({ block: 'center', behavior: 'smooth' });
 }
 /** Puts a field of a template where the cursor is. */
 function fieldIn(p, k) { const t = `{{${k}}}`, { view } = p.source || p.editor; view.dispatch(view.state.tr.insertText(t).scrollIntoView()); view.focus(); }
@@ -559,18 +632,23 @@ function quiet(on = !document.documentElement.classList.contains('quiet')) {
 const escape1 = (e) => { if (e.key === 'Escape' && !document.querySelector('dialog[open], .menu, .pop, .find')) { e.preventDefault(); quiet(false); } };
 /** Saves when somebody goes away, and looks for changes when they come back. */
 function watch(p) {
-  const hide = () => { if (document.visibilityState === 'hidden') { if (p.dirty) store(p).catch(() => {}); } else fresh1(); };
+  let away = 0;
+  const hide = () => {
+    clearTimeout(away);
+    if (document.visibilityState === 'hidden') { if (p.dirty) store(p).catch(() => {}); away = setTimeout(() => p.live.pause(), 60000); } else { p.live.wake(); fresh1(); }
+  };
   const fresh1 = async () => {
     if (p === now) p.talk.load().catch(() => {});
+    if (await p.live.joined()) return; // then it is told
     if (p.dirty || p.saving || p !== now) return;
     const d = await get(`/api/page?${where(p)}`).catch(() => null);
     if (!d || d.rev === p.rev || p.dirty || p.saving || p !== now) return;
     Object.assign(p, { rev: d.rev, saved: d.text });
     show1(p, d.text);
   };
-  const online = () => { if (p.dirty) store(p).catch(() => {}); }, before = (e) => { if (p.dirty && p === now) e.preventDefault(); };
+  const online = () => { p.live.wake(); if (p.dirty) store(p).catch(() => {}); }, before = (e) => { if (p.dirty && p === now) e.preventDefault(); };
   document.addEventListener('visibilitychange', hide); addEventListener('online', online); addEventListener('beforeunload', before); addEventListener('keydown', p.keys);
-  return () => { document.removeEventListener('visibilitychange', hide); removeEventListener('online', online); removeEventListener('beforeunload', before); removeEventListener('keydown', p.keys); };
+  return () => { clearTimeout(away); document.removeEventListener('visibilitychange', hide); removeEventListener('online', online); removeEventListener('beforeunload', before); removeEventListener('keydown', p.keys); };
 }
 /** The line of the file a block of the page begins in. */
 function rowOf(p, pos) { const rows = []; write(p.editor.doc(), p.page, rows); return rows[p.editor.doc().resolve(pos).index(0)] ?? rows.at(-1) ?? 0; }
@@ -581,19 +659,20 @@ async function asText(p) {
   closeFind(p.source?.view || view);
   if (!p.source) {
     const { $head } = view.state.selection, pos = $head.depth ? $head.before(1) : $head.pos, el = view.nodeDOM(pos), top = el instanceof Element ? el.getBoundingClientRect().top : undefined, row = rowOf(p, pos);
-    p.before = text(p);
-    const made = source({ text: p.before, changed: p.touched, upload: p.upload, page: (doc) => edit({ doc, write: false, ...p.around }), done: () => asText(p).catch(oops), more: [finder()] });
+    p.shown = text(p);
+    const made = source({ text: p.shown, changed: p.touched, upload: p.upload, page: (doc) => edit({ doc, write: false, ...p.around }), done: () => asText(p).catch(oops), more: [finder()] });
     p.source = made;
     p.cols.classList.add('as-text');
     p.cols.querySelector('.doc-head').after(made.el);
     made.goTo(row, top > 60 && top < innerHeight - 100 ? top : undefined);
     return;
   }
-  const t = p.source.text(), row = p.source.row(), rows = [];
+  const row = p.source.row(), rows = [], names = foldedNames(view.state);
+  p.live.sync(); // the page has it already, up to the last letters
   p.source.destroy();
   p.source = null;
   p.cols.classList.remove('as-text');
-  if (t !== p.before) { const old = p.page.from, names = foldedNames(view.state), next = read(t), { from } = next; p.page = { ...next, from: { get: (n) => from.get(n) ?? old.get(n), has: (n) => from.has(n) || old.has(n) } }; p.editor.swap(p.page.doc); refold(view, names); }
+  refold(view, names);
   p.talk.place(true);
   p.facts.draw();
   write(p.editor.doc(), p.page, rows);

@@ -121,6 +121,13 @@ export function facts(o) {
     drawing = false;
     if (writing) el.querySelector('.tgs input')?.focus({ preventScroll: true }); // at once: somebody goes on writing
   }
+  /** Somebody else has changed something in there: whoever is writing goes on with their word. */
+  function look() {
+    const i = document.activeElement, on = el.contains(i) && ['text', 'textarea'].includes(i.type), key = on && !writing && i.closest('.fact')?.dataset.key, { value, selectionStart: a, selectionEnd: b } = i || {};
+    draw();
+    const x = on && el.querySelector(writing ? '.tgs input' : `[data-key="${CSS.escape(key || '')}"] textarea`);
+    if (x) { x.value = value; x.focus({ preventScroll: true }); x.setSelectionRange(a, b); }
+  }
   draw();
-  return { el, draw, add, /** The page is left: what was taken away can't be put back from elsewhere. */ end() { undoing?.remove(); }, tag() { writing = 'tags'; draw(); if (touch) el.scrollIntoView({ block: 'center' }); } };
+  return { el, draw, look, add, /** The page is left: what was taken away can't be put back from elsewhere. */ end() { undoing?.remove(); }, tag() { writing = 'tags'; draw(); if (touch) el.scrollIntoView({ block: 'center' }); } };
 }

@@ -35,6 +35,9 @@ func (a *App) indexPut(x execer, key string, e disk.Entry, scan int64) error {
 	_, err := x.Exec(`INSERT INTO files (space, path, dir, name, folded, folder, size, mtime, added, scan) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (space, path) DO UPDATE SET folder = excluded.folder, size = excluded.size, mtime = excluded.mtime, scan = max(scan, excluded.scan)`,
 		key, e.Path, disk.Dir(e.Path), e.Name, fold(e.Name), e.Dir, e.Size, e.Time.Unix(), a.now().Unix(), scan)
+	if err == nil && !e.Dir {
+		a.changedOutside(key, e.Path)
+	}
 	return err
 }
 
@@ -79,6 +82,7 @@ func (a *App) move(s *disk.Space, from, dir, name string, both bool) (string, er
 	}
 	a.treeMu.Unlock()
 	if err == nil && from != to {
+		a.lives.moved(s.Key, from, to)
 		a.relink(s.Key, from, to)
 	}
 	return to, err
@@ -94,7 +98,7 @@ func (a *App) indexMove(key, from, to string) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, table := range []string{"files", "favorites", "opened", "pages", "page_order", "versions", "share_items", "comments"} {
+	for _, table := range []string{"files", "favorites", "opened", "pages", "page_order", "live", "versions", "share_items", "comments"} {
 		if !slices.Contains([]string{"versions", "share_items", "comments"}, table) { // something the index still had in the new place
 			if _, err := tx.Exec("DELETE FROM "+table+" WHERE space = ? AND "+below, key, to, to, to); err != nil {
 				return err

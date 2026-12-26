@@ -93,3 +93,22 @@ Rule for all of it: a page stays plain Markdown that other programs can read. No
 - [x] 10 Word count, and only the text on the screen
 - [x] 11 Comments on a passage, or on the page: answers, done, for visitors of a link too (`talk.go`, `talk.js`; not in the file, the words are found again by what is around them)
 - [x] 12 Tags and properties, to filter and search by (in the head of the file; `internal/page/head.go` and `web/props.js` read it the same way, `facts.js` below the title, `sift.js` in the overview, `tags.go` in the search)
+
+## Writing together (asked for on 2026-12-25: "Live editing with someone else")
+Everybody with an account who may see a page can write on it at the same moment. The file stays what it was: plain Markdown.
+- [x] The merge (`web/meet.js`): each has the page as all know it plus their own steps, the server puts the steps in one order, and whoever hears of others' steps does their own again on top. Within a line it isn't left to ProseMirror: two who write another word in the same place would mix their letters. `node tools/test/meet.mjs 20000` lets two or three people write at random, also letter by letter, with another program changing the file, and somebody coming back after a while
+- [x] The server (`internal/app/live.go`, tables `live` and `live_steps`): the order of the steps, who is there, what was saved last. It never reads the steps. Only who listens is in memory, so it survives a restart, also in the middle of a word
+- [x] The page (`web/live.js`): who is here, their cursors, saving (one save is for all), catching up after being away, putting a change by another program into the page while it is being written on
+- [x] One can write it as Markdown while the others don't: half-written signs (`**wor`) are left alone when others change the same line
+- [x] Alone on a page only the saves go over the line, as before, and a sign of life every 25 seconds
+- [ ] For visitors of a share link (each link would have to allow it, off by default)
+
+What to know when touching it:
+- What comes over the line has to be answered in order; `turn` counts the saves, `v` the steps. The first message of a line says both, or somebody who was away while another one saved is refused as "behind" for ever.
+- One step of mine has to stay one step when it is done again (undo counts on it).
+- Before others' steps are applied, `view.domObserver.flush()`: or a cursor that was moved just now jumps back.
+- `write()` keeps the letters by the identity of a block (`page.from`). After others' steps blocks are new objects: `keep()` carries the letters over.
+- A line that begins before the page has loaded keeps Firefox loading for ever.
+- An iPhone drops a tap when something new appears on the page between touching and letting go. So nothing is applied while a finger is down (at most 4 seconds) and 0.4 seconds after (`busy()`).
+- The editor writes only the letters of a paragraph that differ, not the whole paragraph (`tools/vendor/build.mjs`): the cursor doesn't move then, and iOS has no reason to look around it again.
+- `testTogether` types much faster than a person, and iOS drops a few keys then, also when nobody else is there. Before looking for a lost letter here, type alone, and slowly (`SLOW`).

@@ -98,9 +98,24 @@ The search at the top knows them as well:
 
 They are in the first lines of the file, between two lines of `---`, the way many other programs know them. What Attic can’t show there it leaves as it is.
 
-## When two people write
+## Writing together
 
-Attic isn’t made for typing on the same page at the same moment. If somebody has changed the page while you were writing, Attic says so and keeps both: you choose whose goes on.
+Several people can write on the same page at the same moment, as long as all of them have an account here and may see the page: the pages under “Shared” are for everybody. Your own pages work like that too, between your computer and your phone.
+
+- **Who is here** is shown at the top of the page, as a colored circle with a letter. Press it to get to where somebody is writing.
+- **Where they write** is shown in the page: a line in their color, with their name for a moment, and what they have selected.
+- **Undo** only takes back what you wrote yourself.
+- One of you can write it as Markdown while the others don’t.
+
+There is nothing to turn on, and nothing to save. “Saved” means that it is in the file.
+
+**Without a connection** you go on writing, and it says “Kept on this device”. When the connection is back, what you wrote and what the others wrote meanwhile is put together. If two of you changed the very same words, both are kept, one after the other: have a look at that sentence.
+
+**If another program changes the file** while you have the page open, such as an editor on your computer or a script, that appears in the page too.
+
+**If somebody throws the page away** or moves it out of “Shared”, Attic tells you, and you can keep what you see as a page of your own.
+
+Everybody else, such as people with a link, sees the page as it was saved last.
 
 ## History
 
