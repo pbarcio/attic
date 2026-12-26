@@ -17,15 +17,15 @@ export function view(first, list, own) {
     bar.replaceChildren(button('left', 'Back', () => el.close()), h('div', h('b', i.name), h('small', version ? `Version of ${exact(version.time)}` : `${size(i.size)} · ${when(i.time)}`)),
       own && !version && button('star', i.star ? 'No longer a favorite' : 'Favorite', async () => { await own.star(i); draw(); }, i.star ? 'starred' : ''),
       button('down', 'Download', () => download([version ? { ...i, version: version.id } : i])),
-      own && !version && button('link', 'Share', () => own.share(i)),
+      own && !version && own.mayShare(i) && button('link', 'Share', () => own.share(i)),
       own && button('eye', 'Details and versions', () => { info.hidden = !info.hidden; remember('info', info.hidden ? '0' : '1'); draw(); }, info.hidden ? '' : 'on'),
       own && !version && button('more', 'More', (e) => menu(e.currentTarget ?? bar.lastChild, [
-        ['edit', 'Rename', async () => { const it = i, path = await own.rename(it); if (path) { it.path = path; it.name = path.split('/').pop(); draw(); } }],
-        ['move', 'Move', async () => { const it = i, [at] = await own.bring([it]) || []; if (at) { Object.assign(it, at); draw(); } }],
+        own.mayMove(i) && ['edit', 'Rename', async () => { const it = i, path = await own.rename(it); if (path) { it.path = path; it.name = path.split('/').pop(); draw(); } }],
+        own.mayMove(i) && ['move', 'Move', async () => { const it = i, [at] = await own.bring([it]) || []; if (at) { Object.assign(it, at); draw(); } }],
         ['copy', 'Copy', () => own.bring([i], true)],
         READ.has(ending(i.name)) && !ONLY.has(ending(i.name)) && ['page', wording ? 'Show it as it is' : 'Show the words in it', () => { wording = !wording; draw(); }],
-        ['folder', 'Show in its folder', () => { const at = own.folder(i); if (location.hash === at) el.close(); else location.hash = at; }], null,
-        ['trash', 'Move to trash', async () => { const gone = i; await own.trash([gone]); const next = near(1) || near(-1); list.splice(list.indexOf(gone), 1); if (next) { i = next; version = null; wording = false; draw(); } else el.close(); }, true]])));
+        ['folder', 'Show in its folder', () => { const at = own.folder(i); if (location.hash === at) el.close(); else location.hash = at; }], own.mayMove(i) && null,
+        own.mayMove(i) && ['trash', 'Move to trash', async () => { const gone = i; await own.trash([gone]); const next = near(1) || near(-1); list.splice(list.indexOf(gone), 1); if (next) { i = next; version = null; wording = false; draw(); } else el.close(); }, true]])));
     bar.querySelectorAll('button').forEach((b) => b.setAttribute('type', 'button'));
     for (const k of [...bar.childNodes]) if (k.nodeType === 3) k.remove(); // what wasn't there ("false")
     el.classList.toggle('with-info', !info.hidden);
@@ -89,6 +89,7 @@ export function view(first, list, own) {
   async function details() {
     const mine = i;
     const dl = h('dl', ...[['Where', own.placeName(i)], ['Size', `${size(i.size)} (${i.size.toLocaleString()} bytes)`], ['Changed', exact(i.time)]].flatMap(([a, b]) => [h('dt', a), h('dd', b)]));
+    if (i.look) { info.replaceChildren(h('h3', 'Details'), dl, h('small', `${i.by} shares it with you. You can look at it and download it, but not change it.`)); return; }
     info.replaceChildren(h('h3', 'Details'), dl, h('h3', 'Versions'));
     let old = [];
     try { old = (await get(`/api/versions?${where(i)}`)).items; } catch (e) { oops(e); }

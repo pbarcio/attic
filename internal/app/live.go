@@ -71,6 +71,7 @@ type listener struct {
 	news             chan []byte
 	over             chan struct{} // closed when nothing comes any more
 	once             sync.Once
+	where            func(key, p string) (space, at string) // what they call a place; nil for a visitor
 }
 
 // called is the name the others read.
@@ -111,6 +112,27 @@ func (r *room) apart(what, guests any) {
 		case guests != nil:
 			l.hear(g)
 		default:
+			l.end()
+		}
+	}
+}
+
+// elsewhere tells them where the page is now. Each of them has another name for that, and somebody may not see it any more.
+func (r *room) elsewhere() {
+	for _, l := range r.all {
+		if l.share != 0 {
+			l.end()
+			continue
+		}
+		space, p := l.where(r.key, r.path)
+		said := map[string]any{"moved": p, "space": space}
+		if space == "" {
+			said = map[string]any{"gone": ""}
+		}
+		if b, err := json.Marshal(said); err == nil {
+			l.hear(b)
+		}
+		if space == "" {
 			l.end()
 		}
 	}
@@ -165,7 +187,7 @@ func (l *lives) moved(key, from, to string) {
 			l.open.Delete(spotOf(key, r.path))
 			r.path = to + r.path[len(from):]
 			l.open.Store(spotOf(key, r.path), r)
-			r.apart(map[string]any{"moved": r.path}, nil)
+			r.elsewhere()
 		}
 	}
 }
@@ -299,7 +321,8 @@ func (c *call) liveOf(id, me string) (x session, s *disk.Space, err error) {
 		}
 		return x, s, err
 	}
-	err = c.a.db.QueryRow(sessionRow+"id = ? AND space IN (?, ?)", id, c.p.Slug, c.a.shared(c.p)).Scan(x.row()...)
+	mine, args := c.sees("live", true)
+	err = c.a.db.QueryRow(sessionRow+"id = ? AND "+mine, append([]any{id}, args...)...).Scan(x.row()...)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && (!c.reach(x.key, x.path) || !c.liveIs(me)) {
 		return x, nil, no(410, "over")
 	}
@@ -448,6 +471,8 @@ func (c *call) liveEvents() error {
 		mine.name, mine.share, mine.visitor = guestCalled(c.query("name")), c.sh.id, c.sh.visitor
 	} else {
 		mine.name = c.p.Name
+		who := c.p
+		mine.where = func(key, p string) (string, string) { return (&call{a: c.a, p: who}).named(key, p) }
 	}
 	err = func() error {
 		l.mu.Lock()

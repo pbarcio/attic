@@ -41,7 +41,7 @@ async function make() {
 
 export async function keysCard() {
   const { items } = await get('/api/keys'), now = Date.now() / 1000;
-  const about = (k) => [MAY[k.may.at(-1)], k.space && `only ${k.path || (k.space === 'mine' ? 'My files' : 'Shared')}`, k.home && 'only from home', k.expires && k.expires > now && `until ${exact(k.expires)}`].filter(Boolean).join(' · ');
+  const about = (k) => [MAY[k.may.at(-1)], k.lost ? 'only a folder that isn’t shared with you any more' : k.space && `only ${k.path || (k.space === 'mine' ? 'My files' : 'Shared')}`, k.home && 'only from home', k.expires && k.expires > now && `until ${exact(k.expires)}`].filter(Boolean).join(' · ');
   const drop = async (k) => { if (await sure(`Remove the key “${k.name}”?`, 'What uses it can’t get in any more, from this moment on.', 'Remove', { danger: true })) { await del(`/api/keys/${k.id}`); toast('The key doesn’t work any more'); await show(); } };
   return h('section.panel.card', h('h2', 'Keys for apps'), h('p', 'So that Claude, a script or the Finder can get at your files without your passkey. You say what each key may do, and take it back whenever you like. “Sign out all others” leaves them alone.'),
     items.map((k) => h('div.opt', icon('key'), h('div', h('b', k.name), h('small', about(k)), h('small', k.seen ? `Used ${when(k.seen).toLowerCase()} · ${k.ip}` : 'Not used yet')), k.expires > 0 && k.expires <= now && h('span.badge.warn', 'Ended'),

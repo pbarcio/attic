@@ -41,6 +41,11 @@ var routes = []route{
 	{method: "POST", path: "/api/recovery", who: person, real: true, fresh: true, do: (*call).recoveryNew},
 	{method: "GET", path: "/api/activity", who: person, do: (*call).activity},
 
+	// what certain people share with each other
+	{method: "GET", path: "/api/with", who: person, real: true, key: mayLook, wide: true, do: (*call).with},
+	{method: "PUT", path: "/api/with", who: person, real: true, do: (*call).withSet},
+	{method: "DELETE", path: "/api/with/{id}", who: person, real: true, do: (*call).withEnd},
+
 	// files
 	{method: "GET", path: "/api/files", who: person, key: mayLook, do: (*call).list},
 	{method: "POST", path: "/api/folders", who: person, key: mayChange, do: (*call).folderNew},

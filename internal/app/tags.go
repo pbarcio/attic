@@ -264,7 +264,8 @@ func (c *call) tags() error {
 		List   bool    `json:"list,omitempty"`
 		Values []value `json:"values"`
 	}
-	rows, err := c.a.db.Query("SELECT max(x.key), x.low, max(x.value), count(DISTINCT x.page), max(x.list) FROM page_props x JOIN pages p ON p.id = x.page WHERE p.space IN (?, ?) GROUP BY x.low, x.folded ORDER BY count(DISTINCT x.page) DESC, x.folded", c.p.Slug, c.a.shared(c.p))
+	mine, args := c.sees("p", false)
+	rows, err := c.a.db.Query("SELECT max(x.key), x.low, max(x.value), count(DISTINCT x.page), max(x.list) FROM page_props x JOIN pages p ON p.id = x.page WHERE "+mine+" GROUP BY x.low, x.folded ORDER BY count(DISTINCT x.page) DESC, x.folded", args...)
 	if err != nil {
 		return err
 	}
@@ -291,7 +292,7 @@ func (c *call) tags() error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	many, err := c.marks("SELECT x.low, count(DISTINCT x.page) FROM page_props x JOIN pages p ON p.id = x.page WHERE p.space IN (?, ?) GROUP BY x.low", c.p.Slug, c.a.shared(c.p))
+	many, err := c.marks("SELECT x.low, count(DISTINCT x.page) FROM page_props x JOIN pages p ON p.id = x.page WHERE "+mine+" GROUP BY x.low", args...)
 	if err != nil {
 		return err
 	}
@@ -320,7 +321,8 @@ func (c *call) tagChange() error {
 	if len(to) > 0 && len([]rune(to[0])) > tagLength {
 		return no(400, "long")
 	}
-	rows, err := c.a.db.Query("SELECT DISTINCT p.space, p.path FROM page_props x JOIN pages p ON p.id = x.page WHERE p.space IN (?, ?) AND x.low = ? AND x.folded = ? ORDER BY p.space, p.path", c.p.Slug, c.a.shared(c.p), page.Tags, fold(from[0]))
+	mine, args := c.sees("p", true)
+	rows, err := c.a.db.Query("SELECT DISTINCT p.space, p.path FROM page_props x JOIN pages p ON p.id = x.page WHERE "+mine+" AND x.low = ? AND x.folded = ? ORDER BY p.space, p.path", append(args, page.Tags, fold(from[0]))...)
 	if err != nil {
 		return err
 	}
@@ -384,7 +386,8 @@ var askedFor = regexp.MustCompile(`(?:^|\s)(-?)(?:#([^\s#]+)|(?:"([^"]+)"|([\p{L
 
 // filter takes those parts out of a question. What is left are words. A name no page has isn't one: "Note: this" is only words.
 func (c *call) filter(q string) (words string, sqls []string, args []any, err error) {
-	known, err := c.marks("SELECT DISTINCT x.low, 1 FROM page_props x JOIN pages p ON p.id = x.page WHERE p.space IN (?, ?)", c.p.Slug, c.a.shared(c.p))
+	mine, whose := c.sees("p", false)
+	known, err := c.marks("SELECT DISTINCT x.low, 1 FROM page_props x JOIN pages p ON p.id = x.page WHERE "+mine, whose...)
 	if err != nil {
 		return "", nil, nil, err
 	}
@@ -413,7 +416,7 @@ func (c *call) filter(q string) (words string, sqls []string, args []any, err er
 		}
 		begun := false // somebody is still writing it: "#hou"
 		if low == page.Tags && op == "" && v != "" && v != "*" {
-			n, err := c.marks("SELECT iif(x.folded = ?1 OR substr(x.folded, 1, length(?1) + 1) = ?1 || '/', 'is', 'begins'), 1 FROM page_props x JOIN pages p ON p.id = x.page WHERE p.space IN (?2, ?3) AND x.low = ?4 AND substr(x.folded, 1, length(?1)) = ?1", v, c.p.Slug, c.a.shared(c.p), page.Tags)
+			n, err := c.marks("SELECT iif(x.folded = ? OR substr(x.folded, 1, length(?) + 1) = ? || '/', 'is', 'begins'), 1 FROM page_props x JOIN pages p ON p.id = x.page WHERE "+mine+" AND x.low = ? AND substr(x.folded, 1, length(?)) = ?", slices.Concat([]any{v, v, v}, whose, []any{page.Tags, v, v})...)
 			if err != nil {
 				return "", nil, nil, err
 			}
@@ -463,10 +466,11 @@ func (c *call) inside() error {
 			return err
 		}
 	}
-	q := "SELECT p.id, p.space, p.path, p.icon, p.mtime, substr(t.body, 1, 200) FROM pages p JOIN page_text t ON t.rowid = p.id WHERE p.space IN (?, ?)" + strings.Join(sqls, "") + " ORDER BY p.mtime DESC, p.path LIMIT 200"
-	args = append([]any{c.p.Slug, c.a.shared(c.p)}, args...)
+	mine, whose := c.sees("p", false)
+	q := "SELECT p.id, p.space, p.path, p.icon, p.mtime, substr(t.body, 1, 200) FROM pages p JOIN page_text t ON t.rowid = p.id WHERE " + mine + strings.Join(sqls, "") + " ORDER BY p.mtime DESC, p.path LIMIT 200"
+	args = append(whose, args...)
 	if len(ask) > 0 {
-		q = "SELECT p.id, p.space, p.path, p.icon, p.mtime, snippet(page_text, 1, char(2), char(3), '…', 24) FROM page_text JOIN pages p ON p.id = page_text.rowid WHERE page_text MATCH ? AND p.space IN (?, ?)" + strings.Join(sqls, "") + " ORDER BY bm25(page_text, 8.0, 1.0) LIMIT 50"
+		q = "SELECT p.id, p.space, p.path, p.icon, p.mtime, snippet(page_text, 1, char(2), char(3), '…', 24) FROM page_text JOIN pages p ON p.id = page_text.rowid WHERE page_text MATCH ? AND " + mine + strings.Join(sqls, "") + " ORDER BY bm25(page_text, 8.0, 1.0) LIMIT 50"
 		args = append([]any{everyWord(ask)}, args...)
 	}
 	rows, err := c.a.db.Query(q, args...)
@@ -482,7 +486,8 @@ func (c *call) inside() error {
 			return err
 		}
 		ids = append(ids, id)
-		out = append(out, map[string]any{"space": c.spaceName(key), "path": p, "name": path.Base(p), "icon": icon, "time": at, "text": bit})
+		space, at1 := c.named(key, p)
+		out = append(out, map[string]any{"space": space, "path": at1, "name": path.Base(p), "icon": icon, "time": at, "text": bit})
 	}
 	if err := rows.Err(); err != nil {
 		return err

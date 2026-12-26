@@ -1,7 +1,8 @@
 // Share links: making one, asking for files, and the page with all of them.
 import { h, icon, get, post, put, del, size, when, many, tile, empty, act, sure, toast, menu, quick, dialog, copyText, brief, oops, remember } from './lib.js';
 import { me, show, status, to } from './app.js';
-import { SPACES } from './files.js';
+import { SPACES, isWith } from './files.js';
+import { peopleForm, sharedRows } from './with.js';
 import { send, arrived } from './upload.js';
 import { newKey, sealer } from './seal.js';
 
@@ -62,21 +63,32 @@ async function made(share, title, text, kind = 'shares') {
       navigator.share && h('button.btn.ghost', { onclick: () => navigator.share({ url: share.link }).catch(() => {}) }, icon('up'), 'Send'), h('button.btn.primary', { onclick: () => close() }, 'Done'))]);
 }
 
-/** more: { text, item }: something that can come along, as a switch. */
-export async function shareDialog(items, more) {
+/** With a link, or with people who live here. more: { text, item }: something that can come along with a link, as a switch. people: begin with those. */
+export async function shareDialog(items, more, people) {
   const with1 = h('input.sw', { type: 'checkbox', checked: true });
   const set = options('files', undefined, { pages: items.some((i) => /\.md$/i.test(i.path)) || !!more }), what = items.length === 1 ? items[0].name : many(items.length, 'thing');
   set.title.placeholder = items[0].name;
   if (items.length > 1) set.title.value = '';
   if (more !== undefined) set.title.value = items[0].name; // a page: its title, not the name of the file
-  const share = await dialog(`Share ${items.length === 1 ? `“${brief(what)}”` : what}`, (close) => h('form', { onsubmit: (e) => { e.preventDefault(); act(async () => close(await post('/api/shares', { kind: 'files', items: (more && with1.checked ? [...items, more.item] : items).map(({ space, path }) => ({ space, path })), ...set.value() })))({ currentTarget: e.submitter }); } },
-    h('p.dialog-text', 'Anyone with the link can see it and download it.'), more && h('label.opt', h('div', h('b', more.text)), with1), set.el, h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: () => close() }, 'Cancel'), h('button.btn.primary', icon('link'), 'Make the link'))), { picture: tile(items[0]) });
+  const both = items.length === 1 && items[0].space === 'mine' && !status.demo;
+  const share = await dialog(`Share ${items.length === 1 ? `“${brief(/.\.md$/i.test(what) ? what.slice(0, -3) : what)}”` : what}`, (close) => {
+    const link = h('form', { onsubmit: (e) => { e.preventDefault(); act(async () => close(await post('/api/shares', { kind: 'files', items: (more && with1.checked ? [...items, more.item] : items).map(({ space, path }) => ({ space, path })), ...set.value() })))({ currentTarget: e.submitter }); } },
+    h('p.dialog-text', 'Anyone with the link can see it and download it.'), more && h('label.opt', h('div', h('b', more.text)), with1), set.el, h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: () => close() }, 'Cancel'), h('button.btn.primary', icon('link'), 'Make the link')));
+    if (!both) return link;
+    const box = h('div'), seg = h('div.seg.ways');
+    let form = null; // stays as it is while somebody looks at the other one
+    const choose = (n) => { [...seg.children].forEach((b, k) => b.classList.toggle('on', k === n)); box.replaceChildren(n ? form ??= peopleForm(items[0], close) : link); };
+    seg.append(h('button', { type: 'button', onclick: () => choose(0) }, icon('link'), 'With a link'), h('button', { type: 'button', onclick: () => choose(1) }, icon('users'), 'With people here'));
+    choose(people ? 1 : 0);
+    return [seg, box];
+  }, { picture: tile(items[0]) });
   if (!share) return;
-  await made(share, 'Here is the link', 'It is copied already. Send it to whoever you like.');
+  if (share !== true) await made(share, 'Here is the link', 'It is copied already. Send it to whoever you like.');
   show().catch(oops);
 }
 
 export async function askDialog(at) {
+  if (isWith(at.space)) at = { space: 'mine', path: '' }; // what is somebody else's is for them to open
   const set = options('request'), name = at.path.split('/').pop() || SPACES[at.space];
   set.title.placeholder = 'Photos from the wedding'; set.title.required = true;
   const share = await dialog('Ask for files', (close) => h('form', { onsubmit: (e) => { e.preventDefault(); act(async () => close(await post('/api/shares', { kind: 'request', to: at, ...set.value() })))({ currentTarget: e.submitter }); } },
@@ -147,7 +159,7 @@ function shortRow(s) {
 }
 
 export async function page() {
-  const [{ items }, { items: shorts }] = await Promise.all([get('/api/shares'), status.demo ? { items: [] } : get('/api/shorts')]), now = Date.now() / 1000;
+  const [{ items }, { items: shorts }, { own, others }] = await Promise.all([get('/api/shares'), status.demo ? { items: [] } : get('/api/shorts'), status.demo ? { own: [], others: [] } : sharedRows(shareDialog)]), now = Date.now() / 1000;
   const full = (s) => s.maxViews > 0 && s.views >= s.maxViews;
   const row = (s) => {
     const over = s.over || full(s), asks = s.kind === 'request', sealed = s.kind === 'sealed', key = sealed && remember(`sealed_${s.id}`), first = s.items?.[0], left = s.expires - now;
@@ -165,7 +177,7 @@ export async function page() {
   };
   const live = items.filter((s) => !s.over && !full(s)), past = items.filter((s) => !live.includes(s));
   return [h('div.head', h('div', h('h1', 'Shares'), h('p', live.length ? `${many(live.length, 'link')} working` : '')), h('div.btns', !status.demo && h('button.btn.ghost', { onclick: act(() => shortDialog()) }, icon('link'), 'Short link'), h('button.btn.primary', { onclick: act(() => askDialog({ space: 'mine', path: '' })) }, icon('inbox'), 'Ask for files'))),
-    !items.length && !shorts.length && empty('link', 'Nothing is shared', 'Choose “Share” in the menu of a file or folder. Or ask somebody for files: they get a link and put them in.'),
-    live.length > 0 && h('div.panel', live.map(row)), shorts.length > 0 && h('section.section', { style: live.length ? { 'margin-top': '28px' } : {} }, h('div.row-head', h('h2', 'Short links')), h('div.panel', shorts.map(shortRow))), past.length > 0 && h('section.section', { style: { 'margin-top': '28px' } }, h('div.row-head', h('h2', 'Not working any more')), h('div.panel', past.map(row)))].filter(Boolean);
+    !items.length && !shorts.length && !own.length && !others.length && empty('link', 'Nothing is shared', 'Choose “Share” in the menu of a file or folder. Or ask somebody for files: they get a link and put them in.'),
+    live.length > 0 && h('div.panel', live.map(row)), ...[[own, 'With people here'], [others, 'Shared with you']].map(([list, name], n) => list.length > 0 && h('section.section', { style: live.length || (n && own.length) ? { 'margin-top': '28px' } : {} }, h('div.row-head', h('h2', name)), h('div.panel', list))), shorts.length > 0 && h('section.section', { style: live.length || own.length || others.length ? { 'margin-top': '28px' } : {} }, h('div.row-head', h('h2', 'Short links')), h('div.panel', shorts.map(shortRow))), past.length > 0 && h('section.section', { style: { 'margin-top': '28px' } }, h('div.row-head', h('h2', 'Not working any more')), h('div.panel', past.map(row)))].filter(Boolean);
 }
 addEventListener('attic:share', (e) => shareDialog(e.detail).catch(oops));

@@ -130,6 +130,8 @@ type davFS struct {
 	who  string
 	body *counted
 	err  error // what really went wrong
+
+	around []davOther // what others share, once it was asked for
 }
 
 func (d *davFS) said(err error) error {
@@ -151,7 +153,11 @@ func (d *davFS) at(name string) (s *disk.Space, p string, top bool, err error) {
 		} else {
 			p = in.Dir
 		}
-		s, p, err = d.c.where(d.c.spaceName(in.Space), p)
+		space, at := d.c.named(in.Space, p)
+		if space == "" { // it was in something nobody shares with them any more
+			return nil, "", false, fs.ErrNotExist
+		}
+		s, p, err = d.c.look(space, at)
 		return s, p, false, err
 	}
 	if name == "" {
@@ -160,7 +166,18 @@ func (d *davFS) at(name string) (s *disk.Space, p string, top bool, err error) {
 	head, rest, _ := strings.Cut(name, "/")
 	for _, t := range davTops {
 		if t.name == head {
-			s, p, err = d.c.where(t.space, rest)
+			space := t.space
+			if first, more, _ := strings.Cut(rest, "/"); space == "shared" {
+				for _, x := range d.others() {
+					if x.name == first {
+						space, rest = x.g.name(), x.g.out(disk.Join(x.Path, more))
+						if more == "" {
+							rest = x.g.out(x.Path)
+						}
+					}
+				}
+			}
+			s, p, err = d.c.look(space, rest)
 			if err != nil {
 				err = errors.Join(fs.ErrNotExist, err)
 			}
@@ -179,7 +196,45 @@ func (d *davFS) free(name string) (*disk.Space, string, error) {
 	if top || p == "" {
 		return nil, "", d.said(no(403, "scope"))
 	}
+	if !d.c.mayChange(s.Key, p) {
+		return nil, "", d.said(no(403, "looks"))
+	}
 	return s, p, d.said(d.c.loose(s.Key, p))
+}
+
+// davOther is something another person shares. It is found under Shared, with their name behind its own: "House (Kim)".
+type davOther struct {
+	disk.Entry
+	g    *circle
+	name string
+}
+
+func (d *davFS) others() []davOther {
+	if d.around == nil {
+		d.around = []davOther{}
+		s, err := d.c.space("shared")
+		if err != nil {
+			return nil
+		}
+		used := map[string]bool{}
+		for i := range d.c.circles() {
+			g := &d.c.around[i]
+			for _, e := range d.c.shownRoots(g) {
+				stem, ext := e.Name, ""
+				if !e.Dir {
+					ext = path.Ext(e.Name)
+					stem = strings.TrimSuffix(e.Name, ext)
+				}
+				name := stem + " (" + strings.NewReplacer("/", "-", `\`, "-").Replace(g.by) + ")"
+				if _, err := s.Stat(name + ext); err == nil || used[name+ext] {
+					name += " " + strconv.FormatInt(g.id, 10)
+				}
+				used[name+ext] = true
+				d.around = append(d.around, davOther{e, g, name + ext})
+			}
+		}
+	}
+	return d.around
 }
 
 type davInfo struct {
@@ -303,7 +358,8 @@ func (d *davFS) Rename(_ context.Context, from, to string) error {
 	if err != nil {
 		return d.said(err)
 	}
-	d.c.note("move", t.Key, at, p)
+	_, was := d.c.named(s.Key, p)
+	d.c.note("move", t.Key, at, was)
 	return nil
 }
 
@@ -441,6 +497,11 @@ func (f *davFile) Readdir(n int) ([]fs.FileInfo, error) {
 			for _, e := range list {
 				f.list = append(f.list, davInfo{e, e.Name})
 			}
+			if f.p == "" && isShared(f.s.Key) && f.d.c.s.Space == "" {
+				for _, x := range f.d.others() {
+					f.list = append(f.list, davInfo{x.Entry, x.name})
+				}
+			}
 		}
 	}
 	out := f.list
@@ -460,14 +521,21 @@ func (f *davFile) DeadProps() (map[xml.Name]webdav.Property, error) {
 		return nil, nil
 	}
 	c := f.d.c
-	used, err := c.a.used(c.p.Slug)
+	whose := c.p
+	if f.s != nil {
+		var err error
+		if whose, err = c.a.payer(c.p, f.s.Key); err != nil {
+			return nil, err
+		}
+	}
+	used, err := c.a.used(whose.Slug)
 	if err != nil {
 		return nil, err
 	}
 	left, _ := c.a.disk.Free()
 	left = max(left-spare, 0)
-	if c.p.Quota > 0 && (f.s == nil || f.s.Key != Shared) {
-		left = min(left, max(c.p.Quota-used, 0))
+	if whose.Quota > 0 && (f.s == nil || f.s.Key != Shared) {
+		left = min(left, max(whose.Quota-used, 0))
 	}
 	out := map[xml.Name]webdav.Property{}
 	for name, n := range map[string]int64{"quota-available-bytes": left, "quota-used-bytes": used} {

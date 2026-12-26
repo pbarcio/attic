@@ -100,7 +100,7 @@ They are in the first lines of the file, between two lines of `---`, the way man
 
 ## To do
 
-“To do” collects every box from the checklists of all your pages that isn’t ticked. Tick it there, and it is ticked on its page; press the words, and the page opens at that place. Templates are left out.
+“To do” collects every box from the checklists of all your pages, of the ones in Shared, and of the ones others share with you to change, that isn’t ticked. Tick it there, and it is ticked on its page; press the words, and the page opens at that place. Templates are left out.
 
 A date in the item, written like `2027-03-01`, says until when: “Book the ferry 2027-03-01”. What has a date comes first, and what is due within a week, or should be done already, is also on the start page.
 
@@ -108,7 +108,7 @@ The field at the top writes something down without looking for a page first. It 
 
 ## Writing together
 
-Several people can write on the same page at the same moment: everybody who has an account here on the pages under “Shared”, and on any page whoever has a link that allows it (see [Sharing](sharing.md)). Your own pages work like that too, between your computer and your phone.
+Several people can write on the same page at the same moment: everybody who has an account here on the pages under “Shared”, on your own pages the people you share them with so that they can change them, and on any page whoever has a link that allows it (see [Sharing](sharing.md)). Your own pages work like that too, between your computer and your phone.
 
 - **Who is here** is shown at the top of the page, as a colored circle with a letter. Press it to get to where somebody is writing.
 - **Where they write** is shown in the page: a line in their color, with their name for a moment, and what they have selected.
@@ -121,9 +121,9 @@ There is nothing to turn on, and nothing to save. “Saved” means that it is i
 
 **If another program changes the file** while you have the page open, such as an editor on your computer or a script, that appears in the page too.
 
-**If somebody throws the page away** or moves it out of “Shared”, Attic tells you, and you can keep what you see as a page of your own.
+**If somebody throws the page away** or moves it out of “Shared”, or shares it with you no longer, Attic tells you, and you can keep what you see as a page of your own.
 
-Whoever only reads the page with a link sees it as it was saved last.
+Whoever can only look at the page sees it as it was saved last.
 
 ## History
 

@@ -1,6 +1,6 @@
 # Files
 
-There are two places: **My files**, which only you can see, and **Shared**, which everybody in this Attic can see and change.
+There are two places: **My files**, which only you can see, and **Shared**, which everybody in this Attic can see and change. What somebody shares only with you is under Shared as well, with their name. How to do that yourself is in [Sharing](sharing.md).
 
 ## Putting something in
 

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -48,8 +49,9 @@ func (c *call) tasks() error {
 			return no(400, "question")
 		}
 	}
-	const from = " FROM page_tasks t JOIN pages p ON p.id = t.page WHERE p.space IN (?, ?) AND p.path LIKE '" + Documents + "/%' AND p.path NOT LIKE '" + templates + "/%'"
-	q, args := "SELECT p.space, p.path, p.icon, t.n, t.text, t.under, t.due"+from+" AND t.done = 0", []any{c.p.Slug, c.a.shared(c.p)}
+	mine, whose := c.sees("p", true) // what somebody can't tick isn't for them to do
+	from := " FROM page_tasks t JOIN pages p ON p.id = t.page WHERE " + mine + " AND p.path LIKE '" + Documents + "/%' AND p.path NOT LIKE '" + templates + "/%'"
+	q, args := "SELECT p.space, p.path, p.icon, t.n, t.text, t.under, t.due"+from+" AND t.done = 0", slices.Clone(whose)
 	if before != "" {
 		q, args = q+" AND t.due <> '' AND t.due < ?", append(args, before)
 	}
@@ -73,7 +75,7 @@ func (c *call) tasks() error {
 		if err := rows.Scan(&o.Space, &o.Path, &o.Icon, &o.N, &o.Text, &o.Under, &o.Due); err != nil {
 			return err
 		}
-		o.Space = c.spaceName(o.Space)
+		o.Space, o.Path = c.named(o.Space, o.Path)
 		out = append(out, o)
 	}
 	if err := rows.Err(); err != nil {
@@ -97,7 +99,7 @@ func (c *call) tasks() error {
 		All   int    `json:"all"`
 	}
 	sums := []sum{}
-	rows, err = c.a.db.Query("SELECT p.space, p.path, p.icon, p.mtime, sum(t.done = 0), count(*)"+from+" GROUP BY p.id HAVING sum(t.done = 0) > 0 ORDER BY p.mtime DESC, p.space, p.path LIMIT ?", c.p.Slug, c.a.shared(c.p), tasksMost)
+	rows, err = c.a.db.Query("SELECT p.space, p.path, p.icon, p.mtime, sum(t.done = 0), count(*)"+from+" GROUP BY p.id HAVING sum(t.done = 0) > 0 ORDER BY p.mtime DESC, p.space, p.path LIMIT ?", append(slices.Clone(whose), tasksMost)...)
 	if err != nil {
 		return err
 	}
@@ -107,7 +109,7 @@ func (c *call) tasks() error {
 		if err := rows.Scan(&o.Space, &o.Path, &o.Icon, &o.Time, &o.Open, &o.All); err != nil {
 			return err
 		}
-		o.Space = c.spaceName(o.Space)
+		o.Space, o.Path = c.named(o.Space, o.Path)
 		sums = append(sums, o)
 	}
 	said["pages"] = sums
@@ -205,7 +207,7 @@ func (c *call) taskNew() error {
 	} else if _, err := c.pagePut(s, p, e, now, false, 0); err != nil {
 		return err
 	}
-	return c.json(map[string]any{"path": p, "n": len(page.Tasks(now)) - 1, "rev": rev(now)})
+	return c.json(map[string]any{"path": c.as(q.Space, p), "n": len(page.Tasks(now)) - 1, "rev": rev(now)})
 }
 
 // ---- for assistants

@@ -272,14 +272,37 @@ func (c *call) pages() error {
 		Icon   string `json:"icon,omitempty"`
 		Time   int64  `json:"time,omitempty"`
 		Pos    int64  `json:"pos,omitempty"`
+		People int    `json:"people,omitempty"`
+		By     string `json:"by,omitempty"` // these three as in a list of files
+		Look   bool   `json:"look,omitempty"`
+		Root   bool   `json:"root,omitempty"`
 		about
 	}
 	out := []node{}
+	type part struct {
+		name string
+		s    *disk.Space
+		g    *circle
+	}
+	parts := []part{}
 	for _, name := range []string{"mine", "shared"} {
 		s, err := c.space(name)
 		if err != nil {
 			return err
 		}
+		parts = append(parts, part{name: name, s: s})
+	}
+	for i := range c.circles() {
+		if g := &c.around[i]; disk.Within(g.path, Documents) && c.through(g.key, g.path) == g { // one in another one is shown there
+			s, err := c.a.disk.Space(g.key)
+			if err != nil {
+				return err
+			}
+			parts = append(parts, part{g.name(), s, g})
+		}
+	}
+	for _, x := range parts {
+		name, s, g := x.name, x.s, x.g
 		c.a.freshen(s)
 		with := map[string]bool{}
 		rows, err := c.a.db.Query("SELECT f.path, f.folder, f.mtime, coalesce(p.icon, ''), coalesce(o.pos, 0) FROM files f LEFT JOIN pages p ON p.space = f.space AND p.path = f.path LEFT JOIN page_order o ON o.space = f.space AND o.path = iif(f.folder, f.path, substr(f.path, 1, length(f.path) - 3)) "+
@@ -296,6 +319,9 @@ func (c *call) pages() error {
 			}
 			if n.Folder {
 				folders = append(folders, n)
+				continue
+			}
+			if g != nil && !g.holds(n.Path) {
 				continue
 			}
 			for d := disk.Dir(n.Path); d != "" && !with[d]; d = disk.Dir(d) {
@@ -321,10 +347,25 @@ func (c *call) pages() error {
 				out[i].Beside, out[i].about = dirs[page.Stem(out[i].Path)], say[out[i].Path]
 			}
 		}
+		people := map[string]int{}
+		if name == "mine" {
+			if people, err = c.marks("SELECT g.path, count(*) FROM circles g JOIN circle_people m ON m.circle = g.id WHERE g.space = ? GROUP BY g.path", s.Key); err != nil {
+				return err
+			}
+		}
 		for _, n := range folders {
-			if with[n.Path] || empty[n.Path] > 0 {
+			if (with[n.Path] || empty[n.Path] > 0) && (g == nil || g.holds(n.Path)) {
 				n.Time = 0
 				out = append(out, n)
+			}
+		}
+		for i := range out {
+			if out[i].Space != name {
+				continue
+			}
+			if out[i].People = people[out[i].Path]; g != nil {
+				out[i].By, out[i].Look, out[i].Root = g.by, !c.mayChange(g.key, out[i].Path), g.is(out[i].Path)
+				out[i].Path = g.out(out[i].Path)
 			}
 		}
 	}
@@ -412,16 +453,27 @@ func (c *call) page() error {
 		if err := rows.Scan(&x.Path); err != nil {
 			return err
 		}
-		if !c.reach(s.Key, x.Path) {
+		if g := c.circle(c.query("space")); !c.reach(s.Key, x.Path) || g != nil && !g.holds(x.Path) {
 			continue
 		}
-		from = append(from, place{c.query("space"), x.Path})
+		from = append(from, place{c.query("space"), c.as(c.query("space"), x.Path)})
 	}
 	back := make([]map[string]string, len(from))
 	for i, x := range from {
 		back[i] = map[string]string{"space": x.Space, "path": x.Path}
 	}
-	return c.json(map[string]any{"text": text, "rev": rev(text), "time": e.Time.Unix(), "size": e.Size, "star": star, "versions": old, "links": links, "comments": open, "from": back, "tags": tagsOf(text), "props": propsOf(text)})
+	out := map[string]any{"text": text, "rev": rev(text), "time": e.Time.Unix(), "size": e.Size, "star": star, "versions": old, "links": links, "comments": open, "from": back, "tags": tagsOf(text), "props": propsOf(text)}
+	if g := c.through(s.Key, p); g != nil && c.theirs(s.Key) != nil {
+		if out["by"] = g.by; !g.change {
+			out["look"], out["versions"], out["comments"] = true, 0, 0
+		}
+		out["root"] = g.is(p)
+	} else if see, err := c.seenBy(s.Key, p); err != nil {
+		return err
+	} else if len(see) > 0 {
+		out["people"] = see
+	}
+	return c.json(out)
 }
 
 func (c *call) pageNew() error {
@@ -463,7 +515,7 @@ func (c *call) pageNew() error {
 		return err
 	}
 	c.note("page", s.Key, to, "")
-	return c.json(map[string]any{"path": to, "rev": rev(q.Text)})
+	return c.json(map[string]any{"path": c.as(q.Space, to), "rev": rev(q.Text)})
 }
 
 // freePair finds a name that neither a page nor the folder of one has.
@@ -608,6 +660,9 @@ func (c *call) pageMove() error {
 	if err != nil {
 		return err
 	}
+	if err := c.loose(s.Key, p); err != nil {
+		return err
+	}
 	e, err := s.Stat(p)
 	if err != nil {
 		return err
@@ -615,8 +670,9 @@ func (c *call) pageMove() error {
 	if !e.Dir && !page.Is(p) {
 		return no(400, "nopage")
 	}
-	to, dir := s, disk.Dir(p)
+	to, dir, space := s, disk.Dir(p), q.Space
 	if q.To != nil {
+		space = q.To.Space
 		if to, dir, err = c.where(q.To.Space, q.To.Path); err != nil {
 			return err
 		}
@@ -633,7 +689,7 @@ func (c *call) pageMove() error {
 		name = page.Name(q.Title)
 	}
 	if to == s && disk.Join(dir, name) == stem {
-		return c.json(map[string]any{"path": p})
+		return c.json(map[string]any{"path": c.as(space, p)})
 	}
 	free := freePair(to, dir, name)
 	if free != name && (q.To == nil && !strings.EqualFold(disk.Join(dir, name), stem)) {
@@ -677,7 +733,7 @@ func (c *call) pageMove() error {
 			at = now
 		}
 	}
-	c.note("move", to.Key, at, p)
+	c.note("move", to.Key, at, c.as(q.Space, p))
 	c.a.leftEmpty(s, disk.Dir(p))
 	text := ""
 	if !e.Dir {
@@ -685,7 +741,7 @@ func (c *call) pageMove() error {
 			return err
 		}
 	}
-	return c.json(map[string]any{"path": at, "text": text, "rev": rev(text)})
+	return c.json(map[string]any{"path": c.as(space, at), "text": text, "rev": rev(text)})
 }
 
 // across takes something into the other space: a copy, and the old one goes into the trash once all of it has arrived. name: "" for the one it has.
@@ -710,6 +766,14 @@ func (c *call) across(s *disk.Space, p string, to *disk.Space, dir, name string)
 			return "", err
 		}
 	}
+	if to.Key != c.a.shared(c.p) { // a link of somebody else doesn't follow it into what isn't theirs
+		if _, err := c.a.db.Exec("DELETE FROM share_items WHERE space = ? AND "+below+" AND share IN (SELECT h.id FROM shares h JOIN people p ON p.id = h.person WHERE p.slug <> ?)", to.Key, at, at, at, to.Key); err != nil {
+			return "", err
+		}
+	}
+	if _, err := c.a.db.Exec("DELETE FROM circles WHERE space = ? AND "+below, s.Key, p, p, p); err != nil { // it isn't in the files of whoever shared it any more
+		return "", err
+	}
 	_, err = c.throwAway(s, p)
 	return at, err
 }
@@ -728,6 +792,9 @@ func (c *call) pageTrash() error {
 	}
 	s, p, err := c.where(q.Space, q.Path)
 	if err != nil {
+		return err
+	}
+	if err := c.loose(s.Key, p); err != nil {
 		return err
 	}
 	parts := []string{p}

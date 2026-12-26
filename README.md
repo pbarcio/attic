@@ -14,7 +14,7 @@ Attic takes the place of a cloud drive, a page for sending files, and a wiki. It
 - **Servers.** Look into the shared folders of a NAS or a computer (SMB), or at another server over SFTP, and grab a file from there. An address, a name and a password are enough. It only reads.
 - **Moving in.** From Google Drive, Dropbox, iCloud Drive, Outline, Notion and Obsidian.
 - **On the iPhone and iPad.** An app with all of this, in the share menu and in Apple's Files. It is in [`ios`](ios/README.md), to build with Xcode; it isn't in the App Store yet.
-- **For more than one person.** Everybody has their own files, and there is one folder for all. Sign-in with passkeys, or with a service such as Pocket ID, Authentik or Keycloak.
+- **For more than one person.** Everybody has their own files, and there is one folder for all. A folder, a file or a page can be shared with certain people only, to look at or to change. Sign-in with passkeys, or with a service such as Pocket ID, Authentik or Keycloak.
 
 | | |
 | --- | --- |

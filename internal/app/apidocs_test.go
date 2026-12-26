@@ -83,7 +83,7 @@ func TestMain(m *testing.M) {
 // errorsSaid looks whether an address has answered with an error in any of the tests which the reference doesn't tell of.
 func errorsSaid() (code int) {
 	// these any address can say, or only some tests make them happen
-	everywhere := map[string]bool{"signin": true, "scope": true, "gone": true, "question": true, "type": true, "demo": true, "away": true, "trouble": true, "elsewhere": true, "space": true, "confirm": true, "wait": true, "link": true, "demolink": true}
+	everywhere := map[string]bool{"signin": true, "scope": true, "gone": true, "question": true, "type": true, "demo": true, "away": true, "trouble": true, "elsewhere": true, "space": true, "confirm": true, "wait": true, "link": true, "demolink": true, "looks": true}
 	for _, g := range opGroups {
 		for _, o := range g.ops {
 			for w := range heard.errors[o.call] {
@@ -130,7 +130,7 @@ func TestReferenceHasAll(t *testing.T) {
 			t.Errorf("a program can use %s, and the reference doesn't know it", name)
 		case !usable && said[name] != "":
 			t.Errorf("the reference has %s, which no program can use", name)
-		case !usable && !rt.dav && !only(rt.path) && !(rt.path == "/api/me" || rt.path == "/api/favorites" || rt.path == "/api/trash"):
+		case !usable && !rt.dav && !only(rt.path) && !(rt.path == "/api/with" || rt.path == "/api/me" || rt.path == "/api/favorites" || rt.path == "/api/trash"):
 			t.Errorf("the reference should say that %s is only for people", name)
 		case usable && only(rt.path):
 			t.Errorf("the reference says that %s is only for people", name)
@@ -184,7 +184,8 @@ func fits(t *testing.T, at string, fields []string, got map[string]any) {
 			case "string":
 				_, good = x.(string)
 			case "space":
-				good = x == "mine" || x == "shared"
+				s, _ := x.(string)
+				good = s == "mine" || s == "shared" || strings.HasPrefix(s, circlePrefix)
 			case "boolean":
 				_, good = x.(bool)
 			case "integer", "time", "bytes":
@@ -277,6 +278,12 @@ func TestReference(t *testing.T) {
 	ask("health", nil, nil)
 	ask("status", nil, nil)
 	ask("me", nil, nil)
+	kim := h.guest(sam, "Kim", 0)
+	kim.must("POST", "/api/folders", m{"space": "mine", "path": "", "name": "Kitchen"})
+	kim.must("POST", "/api/folders", m{"space": "mine", "path": "Kitchen", "name": "Drawer"})
+	kim.must("PUT", "/api/with", m{"space": "mine", "path": "Kitchen", "people": []m{{"id": 1, "change": true}}})
+	first(ask("sharedWith", nil, nil), "with")
+	first(ask("listFiles", m{"space": "with-1", "path": "Kitchen"}, nil), "items")
 	ask("newFolder", nil, m{"space": "mine", "path": "", "name": "Reports"})
 	ask("putFile", m{"space": "mine", "path": "Scans/a.txt", "folders": 1}, []byte("one"))
 	ask("putFile", m{"space": "mine", "path": "Scans/a.txt", "how": "replace", "time": 1600000000}, []byte("two"))

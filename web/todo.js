@@ -1,6 +1,7 @@
 // What is to do: the boxes of all checklists in one place. They stay in their pages, and are ticked there.
 import { h, icon, get, put, post, act, oops, toast, empty, many, brief, remember } from './lib.js';
 import { to, show } from './app.js';
+import { isWith } from './files.js';
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const inDays = (n) => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); };
@@ -41,8 +42,8 @@ export async function soon() {
 }
 
 export async function page() {
-  const { items, pages, more } = await get('/api/tasks'), spaces = new Set(items.map((t) => t.space)), only = spaces.size > 1 ? remember('todo') : null;
-  const list = items.filter((t) => !['mine', 'shared'].includes(only) || t.space === only), sums = h('p');
+  const { items, pages, more } = await get('/api/tasks'), side = (t) => (isWith(t.space) ? 'shared' : t.space), spaces = new Set(items.map(side)), only = spaces.size > 1 ? remember('todo') : null;
+  const list = items.filter((t) => !['mine', 'shared'].includes(only) || side(t) === only), sums = h('p');
   let open = list.length;
   const count = () => { sums.textContent = open ? `${open.toLocaleString()} open on ${many(new Set(list.map((t) => `${t.space}/${t.path}`)).size, 'page')}${more ? '. Only the first ones are shown.' : ''}` : ''; };
   count();

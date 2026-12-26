@@ -74,7 +74,7 @@ export function find(view, { more = false, show } = {}) {
   const second = h('div.find-row', { hidden: !more }, by, one, all), turn = btn('edit', 'Replace, too', () => { second.hidden = !second.hidden; (second.hidden ? q : by).focus(); });
   const shut = btn('x', 'Close (Esc)', close);
   shut.classList.add('shut');
-  const el = h('div.find', { role: 'search' }, h('div.find-row', q, count, flag('Aa', 'Capital letters count', 'letters'), flag('ab|', 'Only whole words', 'words'), prev, next, turn, shut), second);
+  const el = h('div.find', { role: 'search' }, h('div.find-row', q, count, flag('Aa', 'Capital letters count', 'letters'), flag('ab|', 'Only whole words', 'words'), prev, next, ...(view.editable ? [turn] : []), shut), second);
   let soon = 0;
   q.addEventListener('input', () => { clearTimeout(soon); soon = setTimeout(() => { say({ q: q.value, near: start }); told(true); }, 90); });
   el.addEventListener('keydown', (e) => {

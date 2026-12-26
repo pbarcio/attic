@@ -79,6 +79,7 @@ type browser struct {
 	id     []byte
 	handle []byte
 	count  uint32
+	reads  func(string, answer) // looks at everything they are told, if somebody wants to
 }
 
 func (h *house) browser() *browser {
@@ -124,6 +125,9 @@ func (b *browser) send(method, path string, body any, heads ...string) answer {
 	a := answer{status: res.StatusCode, head: res.Header}
 	a.raw, _ = io.ReadAll(res.Body)
 	json.Unmarshal(a.raw, &a.m)
+	if b.reads != nil {
+		b.reads(method+" "+path, a)
+	}
 	return a
 }
 

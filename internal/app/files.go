@@ -32,13 +32,26 @@ type item struct {
 	At     int64  `json:"at,omitempty"`
 	Old    int    `json:"versions,omitempty"`
 	Links  int    `json:"links,omitempty"`
-	Icon   string `json:"icon,omitempty"` // of a page
+	Icon   string `json:"icon,omitempty"`   // of a page
+	People int    `json:"people,omitempty"` // with how many it is shared
+	By     string `json:"by,omitempty"`     // whose it is, if somebody shares it with them (with.go)
+	Look   bool   `json:"look,omitempty"`   // then: they may not change it
+	Root   bool   `json:"root,omitempty"`   // and: it is the very thing that is shared
 }
 
 type place struct{ Space, Path string }
 
 func (c *call) list() error {
-	s, p, err := c.where(c.query("space"), c.query("path"))
+	space := c.query("space")
+	g := c.circle(space)
+	if p := c.query("path"); g != nil && (p == "" || p == g.top()) { // above it there is only the thing itself
+		items, err := c.rootItems([]circle{*g})
+		if err == nil && len(items) == 0 {
+			err = no(404, "gone")
+		}
+		return c.sayIf(err, map[string]any{"items": items})
+	}
+	s, p, err := c.where(space, c.query("path"))
 	if err != nil {
 		return err
 	}
@@ -61,11 +74,39 @@ func (c *call) list() error {
 	if err != nil {
 		return err
 	}
+	people, away := map[string]int{}, c.theirs(s.Key) != nil
+	if s.Key == c.p.Slug {
+		if people, err = c.marks("SELECT g.path, count(*) FROM circles g JOIN circle_people m ON m.circle = g.id WHERE g.space = ? AND g.path > ? AND g.path < ? GROUP BY g.path", s.Key, disk.Join(p, ""), disk.Join(p, "\U0010FFFF")); err != nil {
+			return err
+		}
+	}
 	out := make([]item, 0, len(list))
 	for _, e := range list {
-		out = append(out, item{Space: c.query("space"), Path: e.Path, Name: e.Name, Folder: e.Dir, Size: e.Size, Time: e.Time.Unix(), Star: stars[e.Path] > 0, Old: old[e.Path], Links: links[e.Path]})
+		i := item{Space: space, Path: c.as(space, e.Path), Name: e.Name, Folder: e.Dir, Size: e.Size, Time: e.Time.Unix(), Star: stars[e.Path] > 0, Old: old[e.Path], Links: links[e.Path], People: people[e.Path]}
+		if away {
+			i.By, i.Look = g.by, !c.mayChange(s.Key, e.Path)
+			if i.Look { // what it was before is for whoever may bring it back
+				i.Old = 0
+			}
+		}
+		out = append(out, i)
 	}
-	return c.json(map[string]any{"items": out})
+	said := map[string]any{"items": out}
+	if away {
+		said["by"], said["look"], said["root"] = g.by, !c.mayChange(s.Key, p), g.is(p)
+	} else if see, err := c.seenBy(s.Key, p); err != nil {
+		return err
+	} else if len(see) > 0 {
+		said["people"] = see
+	}
+	if isShared(s.Key) && p == "" && (c.s == nil || c.s.Space == "") { // what somebody shares with certain people is found in the same place
+		more, err := c.rootItems(c.circles())
+		if err != nil {
+			return err
+		}
+		said["items"] = append(out, more...)
+	}
+	return c.json(said)
 }
 
 func (c *call) marks(q string, args ...any) (map[string]int, error) {
@@ -107,7 +148,7 @@ func (c *call) folderNew() error {
 	if err := c.a.indexPut(c.a.db, s.Key, e, 0); err != nil {
 		return err
 	}
-	return c.json(map[string]any{"path": to})
+	return c.json(map[string]any{"path": c.as(q.Space, to)})
 }
 
 // move gives things another place; with a name, one thing another name.
@@ -148,8 +189,8 @@ func (c *call) move() error {
 		} else if at, err = c.across(s, p, to, dir, ""); err != nil {
 			return err
 		}
-		c.note("move", to.Key, at, p)
-		paths = append(paths, at)
+		c.note("move", to.Key, at, c.as(i.Space, p)) // whoever has done it reads that later
+		paths = append(paths, c.as(q.To.Space, at))
 	}
 	return c.json(map[string]any{"paths": paths})
 }
@@ -171,7 +212,7 @@ func (c *call) copy() error {
 	}
 	var paths []string
 	for _, i := range q.Items {
-		s, p, err := c.where(i.Space, i.Path)
+		s, p, err := c.look(i.Space, i.Path)
 		if err != nil {
 			return err
 		}
@@ -185,8 +226,8 @@ func (c *call) copy() error {
 		if err := c.a.indexTree(to, at); err != nil {
 			return err
 		}
-		c.note("copy", to.Key, at, p)
-		paths = append(paths, at)
+		c.note("copy", to.Key, at, c.as(i.Space, p))
+		paths = append(paths, c.as(q.To.Space, at))
 	}
 	return c.json(map[string]any{"paths": paths})
 }
@@ -300,12 +341,10 @@ func (c *call) zip() error {
 	if len(paths) == 0 || len(paths) > 1000 {
 		return no(400, "question")
 	}
-	s, _, err := c.where(c.query("space"), "")
-	if err != nil {
-		return err
-	}
+	var s *disk.Space
 	for i, p := range paths {
-		if paths[i], err = disk.Clean(p); err != nil {
+		var err error
+		if s, paths[i], err = c.where(c.query("space"), p); err != nil {
 			return err
 		}
 		if _, err := s.Stat(paths[i]); err != nil {
@@ -423,7 +462,12 @@ func (c *call) items(q string, args ...any) error {
 		if err := rows.Scan(&i.Space, &i.Path, &i.Name, &i.Folder, &i.Size, &i.Time, &i.Icon, &i.At, &i.Star); err != nil {
 			return err
 		}
-		i.Space = c.spaceName(i.Space)
+		g := c.through(i.Space, i.Path)
+		if i.Space, i.Path = c.named(i.Space, i.Path); i.Space == "" {
+			continue
+		} else if g != nil && i.Space == g.name() {
+			i.By, i.Look, i.Root = g.by, !g.change, g.out(g.path) == i.Path
+		}
 		out = append(out, i)
 	}
 	if err := rows.Err(); err != nil {
@@ -439,7 +483,8 @@ func (c *call) search() error {
 	if len(words) == 0 || len(words) > 10 {
 		return no(400, "question")
 	}
-	q, args := "SELECT "+itemRow+", f.added, "+starred+" FROM files f WHERE f.space IN (?, ?)", []any{c.p.ID, c.p.Slug, c.a.shared(c.p)}
+	mine, args := c.sees("f", false)
+	q, args := "SELECT "+itemRow+", f.added, "+starred+" FROM files f WHERE "+mine, append([]any{c.p.ID}, args...)
 	for _, w := range words {
 		q += ` AND f.folded LIKE ? ESCAPE '\'`
 		args = append(args, "%"+strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(w)+"%")
@@ -453,15 +498,18 @@ const ownThing = ` AND NOT EXISTS (SELECT 1 FROM pages g WHERE g.space = f.space
 	AND (f.path LIKE 'Documents/%' OR EXISTS (SELECT 1 FROM page_links l WHERE l.page = g.id AND l.path = f.path)))`
 
 func (c *call) recent() error {
-	return c.items("SELECT "+itemRow+", f.added, "+starred+" FROM files f WHERE f.space IN (?, ?) AND f.folder = 0"+ownThing+" ORDER BY f.added DESC, f.mtime DESC LIMIT 60", c.p.ID, c.p.Slug, c.a.shared(c.p))
+	mine, args := c.sees("f", false)
+	return c.items("SELECT "+itemRow+", f.added, "+starred+" FROM files f WHERE "+mine+" AND f.folder = 0"+ownThing+" ORDER BY f.added DESC, f.mtime DESC LIMIT 60", append([]any{c.p.ID}, args...)...)
 }
 
 func (c *call) openedList() error {
-	return c.items("SELECT "+itemRow+", o.at, "+starred+" FROM opened o JOIN files f ON f.space = o.space AND f.path = o.path WHERE o.person = ? AND o.space IN (?, ?)"+ownThing+" ORDER BY o.at DESC LIMIT 8", c.p.ID, c.p.ID, c.p.Slug, c.a.shared(c.p))
+	mine, args := c.sees("o", false)
+	return c.items("SELECT "+itemRow+", o.at, "+starred+" FROM opened o JOIN files f ON f.space = o.space AND f.path = o.path WHERE o.person = ? AND "+mine+ownThing+" ORDER BY o.at DESC LIMIT 8", append([]any{c.p.ID, c.p.ID}, args...)...)
 }
 
 func (c *call) favorites() error {
-	return c.items("SELECT "+itemRow+", f.added, 1 FROM favorites v JOIN files f ON f.space = v.space AND f.path = v.path WHERE v.person = ? AND v.space IN (?, ?) ORDER BY f.folder DESC, f.folded", c.p.ID, c.p.Slug, c.a.shared(c.p))
+	mine, args := c.sees("v", false)
+	return c.items("SELECT "+itemRow+", f.added, 1 FROM favorites v JOIN files f ON f.space = v.space AND f.path = v.path WHERE v.person = ? AND "+mine+" ORDER BY f.folder DESC, f.folded", append([]any{c.p.ID}, args...)...)
 }
 
 func (c *call) star() error {
@@ -472,7 +520,7 @@ func (c *call) star() error {
 	if err := c.read(&q); err != nil {
 		return err
 	}
-	s, p, err := c.where(q.Space, q.Path)
+	s, p, err := c.look(q.Space, q.Path)
 	if err != nil {
 		return err
 	}
@@ -492,7 +540,7 @@ func (c *call) openedNote() error {
 	if err := c.read(&q); err != nil {
 		return err
 	}
-	s, p, err := c.where(q.Space, q.Path)
+	s, p, err := c.look(q.Space, q.Path)
 	if err != nil {
 		return err
 	}
@@ -613,7 +661,7 @@ func (c *call) upload() (upload, *disk.Space, error) {
 	if err := c.a.db.QueryRow("SELECT space, dir, name, how, size, mtime, at FROM uploads WHERE id = ? AND person = ? AND share = ? AND visitor = ?", u.id, from.p.ID, from.share, from.visitor).Scan(&u.key, &u.dir, &u.name, &u.how, &u.size, &u.mtime, &u.at); err != nil {
 		return u, nil, err
 	}
-	if !c.reach(u.key, u.dir) {
+	if !c.reach(u.key, u.dir) || c.sh == nil && !c.mayChange(u.key, u.dir) { // it may have been taken from them since it began
 		return u, nil, no(404, "gone")
 	}
 	s, err := c.a.disk.Space(u.key)
@@ -752,7 +800,8 @@ func (c *call) uploadDone() error {
 		return c.received(u.id, s.Key, to, u.size)
 	}
 	c.note("upload", s.Key, to, "")
-	return c.ends(u.id, map[string]any{"path": to})
+	space, at := c.named(s.Key, to)
+	return c.ends(u.id, map[string]any{"space": space, "path": at})
 }
 
 // finish puts an upload into place and writes down what that did.

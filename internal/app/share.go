@@ -127,6 +127,9 @@ func (c *call) shareNew() error {
 			if p == "" { // everything at once is hardly ever what somebody means
 				return no(400, "all")
 			}
+			if err := c.theirs(s.Key); err != nil {
+				return err
+			}
 			if _, err := s.Stat(p); err != nil {
 				return err
 			}
@@ -144,6 +147,9 @@ func (c *call) shareNew() error {
 		}
 		s, p, err := c.where(q.To.Space, q.To.Path)
 		if err != nil {
+			return err
+		}
+		if err := c.theirs(s.Key); err != nil {
 			return err
 		}
 		if e, err := s.Stat(p); err != nil {
@@ -218,7 +224,8 @@ func (c *call) shareList() error {
 		m := map[string]any{"id": h.id, "kind": h.kind, "title": h.title, "message": h.message, "link": c.a.link(h.token), "password": h.password != "", "expires": h.expires, "maxViews": h.maxViews, "views": h.views, "downloads": h.downloads,
 			"notify": h.notify, "off": h.off, "comments": h.comments, "writing": h.writing, "created": h.created, "seen": h.seen, "over": c.a.over(h) != nil}
 		if h.kind == shareRequest {
-			m["to"] = map[string]any{"space": c.spaceName(h.space), "path": h.dir}
+			space, dir := c.named(h.space, h.dir)
+			m["to"] = map[string]any{"space": space, "path": dir}
 			m["maxFiles"], m["maxBytes"], m["files"], m["bytes"] = h.maxFiles, h.maxBytes, h.gotFiles, h.gotSize
 		} else if h.kind == shareSealed {
 			var n, size int64
@@ -239,7 +246,8 @@ func (c *call) shareList() error {
 					rows.Close()
 					return err
 				}
-				items = append(items, map[string]any{"space": c.spaceName(key), "path": p, "name": path.Base(p), "folder": folder, "gone": gone})
+				space, at := c.named(key, p)
+				items = append(items, map[string]any{"space": space, "path": at, "name": path.Base(p), "folder": folder, "gone": gone})
 			}
 			rows.Close()
 			m["items"] = items

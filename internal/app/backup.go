@@ -605,17 +605,17 @@ func (c *call) backup() error {
 	} else if err != nil {
 		return c.json(out)
 	}
+	b := &a.backups // first this and then the state: one that ends in between has written its state down before
+	b.mu.Lock()
+	if b.stop != nil {
+		out["running"] = map[string]any{"step": b.step, "began": b.began.Unix(), "files": b.at.Files, "bytes": b.at.Bytes, "sent": b.at.Sent, "of": max(b.of, b.at.Bytes)}
+	}
+	b.mu.Unlock()
 	s := a.backupState()
 	out["on"], out["kind"], out["name"] = true, t.Kind, t.name()
 	out["place"] = map[string]any{"kind": t.Kind, "url": t.URL, "bucket": t.Bucket, "id": t.ID, "host": t.Host, "port": t.Port, "user": t.User, "dir": t.Dir} // without what is secret
 	for k, v := range map[string]any{"paused": s.Paused, "hour": s.Hour, "saved": s.Saved, "done": s.Done, "tried": s.Tried, "took": s.Took, "files": s.Files, "bytes": s.Bytes, "sent": s.Sent, "kept": s.Kept, "left": s.Left, "days": s.Days, "trouble": s.Trouble, "looked": s.Looked, "pieces": s.Pieces, "bad": s.Bad, "late": a.backupLateNow(s)} {
 		out[k] = v
-	}
-	b := &a.backups
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.stop != nil {
-		out["running"] = map[string]any{"step": b.step, "began": b.began.Unix(), "files": b.at.Files, "bytes": b.at.Bytes, "sent": b.at.Sent, "of": max(b.of, b.at.Bytes)}
 	}
 	return c.json(out)
 }
@@ -933,6 +933,9 @@ func hiddenPath(p string) bool { return p == disk.Hidden || strings.HasPrefix(p,
 
 func (c *call) backupFiles() error {
 	s, dir, err := c.where(c.query("space"), c.query("path"))
+	if err == nil {
+		err = c.theirs(s.Key) // what others share comes back from their side
+	}
 	if err != nil {
 		return err
 	}
@@ -988,6 +991,9 @@ func (c *call) backupBack() error {
 	var paths []string
 	for _, p := range q.Paths {
 		to, p, err := c.where(q.Space, p)
+		if err == nil {
+			err = c.theirs(to.Key)
+		}
 		if err != nil {
 			return err
 		}

@@ -113,7 +113,11 @@ func (c *call) unpack() error {
 	}
 	var zips []one
 	for _, i := range q.Items {
-		s, p, err := c.where(i.Space, i.Path)
+		find := c.where
+		if q.To != nil && !q.Drop {
+			find = c.look
+		}
+		s, p, err := find(i.Space, i.Path)
 		if err != nil {
 			return err
 		}
@@ -138,7 +142,7 @@ func (c *call) unpack() error {
 		}
 		space, stem = q.To.Space, path.Base(dir)
 	}
-	return c.background(&job{What: "unpack", Title: stem, Space: space, Path: dir}, func(ctx context.Context, j *job) error {
+	return c.background(&job{What: "unpack", Title: stem, Space: space, Path: c.as(space, dir)}, func(ctx context.Context, j *job) error {
 		// first what is in all of them together
 		tops := [2]map[string]bool{{}, {}} // the folders on top, and those one level below
 		flat := [2]bool{}                  // whether there are files beside them

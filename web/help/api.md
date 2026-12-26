@@ -27,7 +27,7 @@ curl -H "Authorization: Bearer attic_…" \
 
 ## How it works
 
-- **Where things are.** `space` is `mine` (your files) or `shared` (the folder everybody shares). `path` is the way from there, such as `Reports/2026.pdf`, and empty for the top. In an address it has to be encoded: `%20` for a space, `%26` for &.
+- **Where things are.** `space` is `mine` (your files) or `shared` (the folder everybody shares), or something that one other person shares with you: that has a name such as `with-7`, which you find in the list of `shared`. `path` is the way from there, such as `Reports/2026.pdf`, and empty for the top. In an address it has to be encoded: `%20` for a space, `%26` for &.
 - **Questions with a body** are JSON, with `Content-Type: application/json`. A word Attic doesn’t know there is an error, so that a typing mistake doesn’t pass unseen.
 - **Times** are seconds since 1970, sizes are bytes.
 - **What a key may.** *Look*, *change* or *share*; each can do what the one before can. A key for one folder finds nothing (404) outside of it, and can’t use what looks at everything.

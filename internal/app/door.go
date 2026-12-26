@@ -7,6 +7,7 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -48,8 +49,9 @@ type call struct {
 	ip   string
 	done bool // answered already
 
-	together bool   // it is written for everybody who has the page open (live.go)
-	guest    string // what a visitor is called who writes (guest.go)
+	together bool     // it is written for everybody who has the page open (live.go)
+	guest    string   // what a visitor is called who writes (guest.go)
+	around   []circle // what others share with them (with.go), once it was asked for
 }
 
 func (c *call) json(v any) error {
@@ -90,8 +92,8 @@ func (c *call) query(name string) string {
 // asked hears in the tests what an address reads out of a question, and which errors it answers with: the reference has to know them all.
 var asked func(r *http.Request, what any)
 
-// space is one of the two folders somebody can name: their own and the one everybody shares. Nobody can name anybody
-// else's, there is no word for it.
+// space is one of the two folders somebody always has: their own and the one everybody shares. Nobody can name anybody else's,
+// there is no word for it; only what somebody shares with them has a name of its own (with.go).
 func (c *call) space(name string) (*disk.Space, error) {
 	switch name {
 	case "mine":
@@ -102,25 +104,38 @@ func (c *call) space(name string) (*disk.Space, error) {
 	return nil, no(400, "space")
 }
 
-// where is a space and a checked path in it.
+// where is a space and a checked path in it. Unless the question is one that only looks, they have to be allowed to change it, so that
+// nobody forgets to ask; look is for the few that change nothing there all the same.
 func (c *call) where(space, p string) (*disk.Space, string, error) {
+	looks := c.r != nil && slices.Contains([]string{"GET", "HEAD", "OPTIONS", "PROPFIND"}, c.r.Method)
+	return c.find(space, p, !looks)
+}
+func (c *call) look(space, p string) (*disk.Space, string, error) { return c.find(space, p, false) }
+
+func (c *call) find(space, p string, change bool) (*disk.Space, string, error) {
 	p, err := disk.Clean(p)
 	if err != nil {
 		return nil, "", err
+	}
+	if strings.HasPrefix(space, circlePrefix) {
+		g, ok := c.circle(space), false
+		if g == nil {
+			return nil, "", no(404, "gone")
+		}
+		if p, ok = g.in(p); !ok || !c.reach(g.key, p) {
+			return nil, "", no(404, "gone")
+		}
+		if change && !c.mayChange(g.key, p) {
+			return nil, "", no(403, "looks")
+		}
+		s, err := c.a.disk.Space(g.key)
+		return s, p, err
 	}
 	s, err := c.space(space)
 	if err == nil && !c.reach(s.Key, p) {
 		return nil, "", no(404, "gone")
 	}
 	return s, p, err
-}
-
-// spaceName is the other way round: what the person asking calls a space.
-func (c *call) spaceName(key string) string {
-	if isShared(key) {
-		return "shared"
-	}
-	return "mine"
 }
 
 // Shared is the name of the folder everybody shares. People's folders are in small letters, so nobody gets it by their name.

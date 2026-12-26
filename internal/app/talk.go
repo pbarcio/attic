@@ -109,16 +109,20 @@ func (c *call) talk() error {
 	if err != nil {
 		return err
 	}
+	if !c.mayChange(s.Key, p) { // what is said is for those who work on it
+		return c.json(map[string]any{"items": []any{}})
+	}
 	list, err := c.remarks("WHERE c.space = ? AND c.path = ?", s.Key, p)
 	return c.sayIf(err, map[string]any{"items": list})
 }
 
 // talkOpen is everything that isn't done yet, page by page.
 func (c *call) talkOpen() error {
+	mine, args := c.sees("c", true)
 	rows, err := c.a.db.Query(`SELECT c.id, c.space, c.path, coalesce(g.icon, ''), coalesce(p.name, c.name), c.person, c.text, c.quote, c.created,
 		(SELECT count(*) FROM comments r WHERE r.parent = c.id), max(c.created, coalesce((SELECT max(r.created) FROM comments r WHERE r.parent = c.id), 0)) AS latest
 		FROM comments c JOIN files f ON f.space = c.space AND f.path = c.path LEFT JOIN pages g ON g.space = c.space AND g.path = c.path LEFT JOIN people p ON p.id = c.person
-		WHERE c.space IN (?, ?) AND c.parent IS NULL AND c.done = 0 ORDER BY latest DESC, c.id DESC LIMIT 500`, c.p.Slug, c.a.shared(c.p))
+		WHERE `+mine+` AND c.parent IS NULL AND c.done = 0 ORDER BY latest DESC, c.id DESC LIMIT 500`, args...)
 	if err != nil {
 		return err
 	}
@@ -145,7 +149,8 @@ func (c *call) talkOpen() error {
 		if err := rows.Scan(&o.ID, &key, &o.Path, &o.Icon, &o.By, &who, &o.Text, &o.Quote, &o.Created, &o.Replies, &o.Latest); err != nil {
 			return err
 		}
-		o.Space, o.Me, o.Guest = c.spaceName(key), who == c.p.ID, who == 0
+		o.Space, o.Path = c.named(key, o.Path)
+		o.Me, o.Guest = who == c.p.ID, who == 0
 		out = append(out, o)
 	}
 	return c.sayIf(rows.Err(), map[string]any{"items": out})
@@ -237,15 +242,16 @@ func (c *call) talkNew() error {
 	}
 	c.note("comment", s.Key, p, "")
 	c.a.lives.about(s.Key, p, talked)
-	if isShared(s.Key) {
-		c.a.tellTalk(s.Key, p, max(q.Parent, id), c.p.ID, 0, c.p.Name, q.Text)
+	if owner := c.a.circleOwner(s.Key, p); owner != 0 || isShared(s.Key) {
+		c.a.tellTalk(s.Key, p, max(q.Parent, id), c.p.ID, owner, c.p.Name, q.Text)
 	}
 	return c.theOne(id)
 }
 
-// theirs finds a comment somebody wants to do something with, if they may see the page it is on.
-func (c *call) theirs(id int64) (key, p string, who int64, begins bool, err error) {
-	err = c.a.db.QueryRow("SELECT space, path, person, parent IS NULL FROM comments WHERE id = ? AND space IN (?, ?)", id, c.p.Slug, c.a.shared(c.p)).Scan(&key, &p, &who, &begins)
+// remark1 finds a comment somebody wants to do something with, if they may see the page it is on.
+func (c *call) remark1(id int64) (key, p string, who int64, begins bool, err error) {
+	mine, args := c.sees("comments", true)
+	err = c.a.db.QueryRow("SELECT space, path, person, parent IS NULL FROM comments WHERE id = ? AND "+mine, append([]any{id}, args...)...).Scan(&key, &p, &who, &begins)
 	if err == nil && !c.reach(key, p) {
 		err = no(404, "gone")
 	}
@@ -257,7 +263,7 @@ func (c *call) talkChange() error {
 		Text *string
 		Done *bool
 	}
-	key, p, who, begins, err := c.theirs(c.id())
+	key, p, who, begins, err := c.remark1(c.id())
 	if err != nil {
 		return err
 	}
@@ -333,7 +339,7 @@ func (c *call) talkPlaces() error {
 
 // talkDrop deletes a comment, with the answers to it. One's own; in one's own files all of them; and in the shared ones also what a guest has said.
 func (c *call) talkDrop() error {
-	key, p, who, _, err := c.theirs(c.id())
+	key, p, who, _, err := c.remark1(c.id())
 	if err != nil {
 		return err
 	}
@@ -456,7 +462,6 @@ func (a *App) tellTalk(key, p string, root, by, sharer int64, name, text string)
 		}
 	}
 	rows.Close()
-	at := a.pageAt(key, p) + "?talk=" + itoa(int(root))
 	title, short := page.Stem(p[strings.LastIndexByte(p, '/')+1:]), []rune(strings.Join(strings.Fields(text), " "))
 	if len(short) > 200 {
 		short = append(short[:200], '…')
@@ -465,6 +470,11 @@ func (a *App) tellTalk(key, p string, root, by, sharer int64, name, text string)
 		if id == 0 || id == by {
 			continue
 		}
+		at := a.pageAt(id, key, p)
+		if at == "" {
+			continue
+		}
+		at += "?talk=" + itoa(int(root))
 		a.soon(fmt.Sprintf("talk %d %s/%s", id, key, p), func(n int) {
 			if n == 1 {
 				a.tell(id, name+" commented on “"+title+"”", string(short), at)
@@ -475,16 +485,20 @@ func (a *App) tellTalk(key, p string, root, by, sharer int64, name, text string)
 	}
 }
 
-// pageAt is the address of a page for whoever lives here.
-func (a *App) pageAt(key, p string) string {
-	at := a.cfg.Public.String() + "/#/page/mine"
-	if isShared(key) {
-		at = a.cfg.Public.String() + "/#/page/shared"
+// pageAt is the address of a page for somebody who lives here; "" if they don't see it.
+func (a *App) pageAt(person int64, key, p string) string {
+	space, at := a.called(person, key, p)
+	if space == "" {
+		return ""
 	}
+	return a.cfg.Public.String() + "/#/page/" + space + escaped(at)
+}
+
+func escaped(p string) (out string) {
 	for _, part := range strings.Split(p, "/") {
-		at += "/" + url.PathEscape(part)
+		out += "/" + url.PathEscape(part)
 	}
-	return at
+	return out
 }
 
 // soon waits until nothing has come for a moment, and says then how much it was: fifty photos are one piece of news.

@@ -98,7 +98,7 @@ func (a *App) indexMove(key, from, to string) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, table := range []string{"files", "favorites", "opened", "pages", "page_order", "live", "guest_pages", "guest_links", "versions", "share_items", "comments"} {
+	for _, table := range []string{"files", "favorites", "opened", "pages", "page_order", "live", "guest_pages", "guest_links", "circles", "versions", "share_items", "comments"} {
 		if !slices.Contains([]string{"versions", "share_items", "comments"}, table) { // something the index still had in the new place
 			if _, err := tx.Exec("DELETE FROM "+table+" WHERE space = ? AND "+below, key, to, to, to); err != nil {
 				return err
@@ -299,6 +299,14 @@ func (a *App) used(key string) (int64, error) {
 	return n, err
 }
 
+// payer is whose room it takes: who puts something into a folder somebody shares with them does it on that person's account.
+func (a *App) payer(p *Person, key string) (*Person, error) {
+	if key == p.Slug || isShared(key) {
+		return p, nil
+	}
+	return a.personBy("p.slug = ?", key)
+}
+
 // spare stays free on the disk, whatever comes.
 const spare = 2 << 30
 
@@ -307,8 +315,12 @@ func (a *App) room(p *Person, s *disk.Space, more int64) error {
 	if free, _ := a.disk.Free(); free >= 0 && free-more < spare {
 		return no(507, "full")
 	}
-	if s.Key == Shared || p.Quota == 0 {
+	if s.Key == Shared {
 		return nil
+	}
+	p, err := a.payer(p, s.Key)
+	if err != nil || p.Quota == 0 {
+		return err
 	}
 	used, err := a.used(s.Key)
 	if err != nil {

@@ -1,8 +1,26 @@
 # Sharing
 
+There are two ways: with **people who have an account here**, and with **a link** for everybody else. “Share” in the menu of a file, a folder or a page offers both.
+
+## With people here
+
+Choose “Share”, then “With people here”, and say for each of them whether they can look or change it. It stays where it is in your files. They find it under “Shared” and pages also under “Documents”, with your name beside it.
+
+- **Can look**: open, download and copy it. They don’t see earlier versions or comments, and nothing they do changes yours.
+- **Can change it**: also put things in, write on the pages at the same moment as you, rename, move and throw away what is in it. What they put in is yours, and takes up your room.
+- **The thing itself stays yours.** Only you can rename, move or delete it, make a link to it, or say who else sees it.
+- **Only that one thing.** They don’t see in which folder it is, what that folder is called, or what is beside it. When you move or rename it, they keep it.
+- **You see it too**: a sign beside the name, and “Shared with …” at the top of the folder and the folders in it. Under “Shares” is the whole list. They get a notification if they have set one up.
+
+A page takes the pages below it along. If you throw something away it is gone for the others as well, and comes back for them when you bring it back. What they throw away is in your trash: both of you can bring it back, and only you can delete it for good.
+
+It ends when you choose “Stop sharing”, or when they choose “Leave”. What they have copied stays with them.
+
+To choose somebody, you see the names of all who have an account here, and so do they. If nobody is there yet, whoever looks after the server can invite people under “People”.
+
 ## A link for others
 
-Choose “Share” in the menu of a file, a folder or a page. Whoever has the link can look and download, without an account. They see only what you shared, and nothing of where it is.
+Choose “Share”, then “With a link”. Whoever has the link can look and download, without an account. They see only what you shared, and nothing of where it is.
 
 - **It ends.** After 7 days, unless you choose something else.
 - **A password**, if the link could fall into the wrong hands. After ten wrong tries there is a pause.

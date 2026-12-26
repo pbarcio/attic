@@ -43,7 +43,8 @@ export const others = () => new P.Plugin({ key, state: {
  * p: the page (docs.js). o: what it wants to know:
  *   people(list)   who else is there     saved()       it was written down, by whomever
  *   heard()        the page was changed  head()        what is at the top of the file was changed
- *   moved(path)    it is somewhere else  gone(by)      it was thrown away
+ *   look           whoever is here can only look at it, and doesn't come in
+ *   moved(path, space)  it is somewhere else  gone(by)      it was thrown away
  *   talk()         something was said about it
  *   sent()         everything that was done here has reached the server, and somebody is there who writes it down
  *   door           for visitors who came with a link: { at, page(), more(), name() }: the addresses, what has to be in every one, and what they are called
@@ -53,7 +54,7 @@ export const others = () => new P.Plugin({ key, state: {
 export function live(p, o) {
   const { view } = p.editor, door = o.door || { at: '/api/live', page: () => `/api/page?${where(p)}`, more: () => '' };
   const line1 = (more = '') => `${door.at}/${id}?${[more, door.more()].filter(Boolean).join('&')}`;
-  let id = '', me = '', ready = false, off = false, ended = false, paused = false, state = null; // state: when the page isn't on the screen any more
+  let id = '', me = '', ready = false, off = !!o.look, ended = false, paused = false, state = null; // state: when the page isn't on the screen any more
   let was = view.state.doc, since = [], known = true, turn = 0, merged = null, outside = false; // was: the page when it was last written down; since: what was done after that; known: p.saved is that page
   let mended = false, ill = '', who = [], queue = [], pumping = null, opening = null, line = null, tries = 0, fails = 0, lately = 0, going = Promise.resolve();
   let pushing = 0, resting = 0, again = 0, merging = 0, spot = '', composed = 0;
@@ -226,7 +227,7 @@ export function live(p, o) {
     if (m.who) { if (m.who.some((x) => !who.some((y) => y.id === x.id))) spot = ''; ({ who } = m); people(); if (outside) queue.push({ outside: true }); if (together()) push(); }
     if ('saved' in m) await saved(m);
     if (m.outside) await other(m.now);
-    if (m.moved) o.moved(m.moved);
+    if (m.moved) o.moved(m.moved, m.space);
     if ('gone' in m) { off = true; hang(); who = []; people(); o.gone(m.gone); }
     if (m.talk) o.talk();
   }

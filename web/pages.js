@@ -1,7 +1,7 @@
 // The smaller pages: home, favorites, recent, search, trash, activity.
 import { h, icon, get, post, del, size, when, exact, many, tile, titled, empty, act, sure, toast, menu, quick, kind, brief, remember, wholeRows, marked } from './lib.js';
 import { me, to, show, refreshMe } from './app.js';
-import { listing, open, itemMenu, placeName, placeLink } from './files.js';
+import { listing, open, itemMenu, placeName, placeLink, isWith } from './files.js';
 import { chooseFiles } from './upload.js';
 import { soon } from './todo.js';
 
@@ -37,28 +37,28 @@ export async function search(_, { q = '' }) {
 }
 
 export async function trash() {
-  const { items } = await get('/api/trash'), now = Date.now() / 1000;
+  const { items } = await get('/api/trash'), now = Date.now() / 1000, own = items.filter((i) => !isWith(i.space)); // the rest is for whoever it belongs to
   const back = async (list) => { await post('/api/trash/restore', { ids: list.map((i) => i.id) }); toast(list.length === 1 ? `“${brief(list[0].name)}” is back` : 'They’re back'); refreshMe(); await show(); };
   const drop = async (list, all) => {
-    if (!await sure(all ? 'Empty the trash?' : 'Delete it for good?', all ? `${many(items.length, 'thing')} will be deleted for good, also what others threw away in Shared. Nobody can bring them back.` : `Nobody can bring “${brief(list[0].name, 60)}” back.`, 'Delete for good', { danger: true })) return;
+    if (!await sure(all ? 'Empty the trash?' : 'Delete it for good?', all ? `${many(own.length, 'thing')} will be deleted for good, also what others threw away in Shared. Nobody can bring them back.` : `Nobody can bring “${brief(list[0].name, 60)}” back.`, 'Delete for good', { danger: true })) return;
     await del('/api/trash', all ? { all: true } : { ids: list.map((i) => i.id) });
     toast(all ? 'The trash is empty' : `“${brief(list[0].name)}” is deleted for good`);
     refreshMe(); await show();
   };
-  return [h('div.head', h('div', h('h1', 'Trash'), h('p', items.length ? `${size(items.reduce((n, i) => n + i.size, 0))}. Everything is deleted for good after 30 days.` : '')), items.length > 0 && h('button.btn.ghost', { onclick: act(() => drop(items, true)) }, icon('trash'), 'Empty the trash')),
+  return [h('div.head', h('div', h('h1', 'Trash'), h('p', items.length ? `${size(items.reduce((n, i) => n + i.size, 0))}. Everything is deleted for good after 30 days.` : '')), own.length > 0 && h('button.btn.ghost', { onclick: act(() => drop(own, true)) }, icon('trash'), 'Empty the trash')),
     items.length ? h('div.panel', items.map((i) => h('div.r.gone', h('div.n', tile(i), h('div', h('span.name', { title: i.name }, i.name), h('small', `${placeName(i)} · ${size(i.size)}`))), h('span', { title: placeName(i) }, `${placeName(i)}${i.space === 'shared' && i.by ? ` · ${i.by}` : ''}`), h('span', size(i.size)), h('span', { title: `Thrown away ${exact(i.at)}` }, `${many(Math.max(0, Math.ceil((i.until - now) / 86400)), 'day')} left`),
-      quick(i.name, (at) => menu(at, [['back', 'Bring it back', () => back([i])], ['trash', 'Delete for good', () => drop([i]), true]])))))
+      quick(i.name, (at) => menu(at, [['back', 'Bring it back', () => back([i])], !isWith(i.space) && ['trash', 'Delete for good', () => drop([i]), true]])))))
       : empty('trash', 'The trash is empty', 'What you delete stays here for 30 days.')].filter(Boolean);
 }
 
 const DID = { page: ['page', 'made the page'], write: ['edit', 'wrote on'], comment: ['talk', 'commented on'], upload: ['up', 'uploaded'], folder: ['folder', 'made the folder'], move: ['move', 'moved'], copy: ['copy', 'copied'], trash: ['trash', 'threw away'], restore: ['back', 'brought back'], delete: ['trash', 'deleted for good'], version: ['clock', 'brought back an earlier version of'],
-  signin: ['key', 'signed in'], signoutall: ['out', 'signed out all other devices'], join: ['user', 'moved in'], recovery: ['warn', 'signed in with the recovery code'], recoverynew: ['key', 'made a new recovery code'], share: ['link', 'shared'], short: ['link', 'made the short link'], opened: ['eye', 'opened'], received: ['inbox', 'sent'], passkey: ['key', 'added a passkey'], link: ['key', 'connected the sign-in service'], invite: ['users', 'invited'], server: ['server', 'added the server'], servertrust: ['server', 'trusted the fingerprint of'], serveropen: ['server', 'opened the server'], serverdrop: ['server', 'removed the server'], fetch: ['inbox', 'copied from a server'], unpack: ['box', 'unpacked'], key: ['key', 'made the key'], backup: ['history', 'set up the backup'], backupoff: ['history', 'turned the backup off'], backupkey: ['key', 'looked at the recovery kit'], backupback: ['back', 'brought back from the backup'], person: ['users', 'changed an account'], persongone: ['users', 'removed an account'] };
+  signin: ['key', 'signed in'], signoutall: ['out', 'signed out all other devices'], join: ['user', 'moved in'], recovery: ['warn', 'signed in with the recovery code'], recoverynew: ['key', 'made a new recovery code'], share: ['link', 'shared'], with: ['users', 'shared'], withend: ['users', 'stopped sharing'], withleft: ['users', 'left'], short: ['link', 'made the short link'], opened: ['eye', 'opened'], received: ['inbox', 'sent'], passkey: ['key', 'added a passkey'], link: ['key', 'connected the sign-in service'], invite: ['users', 'invited'], server: ['server', 'added the server'], servertrust: ['server', 'trusted the fingerprint of'], serveropen: ['server', 'opened the server'], serverdrop: ['server', 'removed the server'], fetch: ['inbox', 'copied from a server'], unpack: ['box', 'unpacked'], key: ['key', 'made the key'], backup: ['history', 'set up the backup'], backupoff: ['history', 'turned the backup off'], backupkey: ['key', 'looked at the recovery kit'], backupback: ['back', 'brought back from the backup'], person: ['users', 'changed an account'], persongone: ['users', 'removed an account'] };
 export async function activity(_, { who = 'me' }) {
   const all = who === 'all' && me.role === 'owner', box = h('div.panel');
   let last = 0;
   const line = (a) => {
     const [pic, text] = DID[a.what] || ['pulse', a.what], name = a.path?.split('/').pop();
-    return h('div.up.act', icon(pic), h('div', h('b', { title: a.path }, `${a.who === '' ? 'Somebody' : a.you ? 'You' : a.who} ${text} ${a.private ? 'something of their own' : name ? `“${name}”` : a.what === 'invite' ? a.detail : /^(server|key$)/.test(a.what) ? `“${a.detail}”` : ['share', 'opened', 'short'].includes(a.what) ? `“${a.detail}”` : ''}`), h('small', [exact(a.at), a.via && `with the key “${a.via}”`, a.space && a.path && placeName(a), ['signin', 'received', 'fetch'].includes(a.what) && a.detail, ['signin', 'recovery', 'join', 'opened', 'received', 'serveropen'].includes(a.what) && a.ip].filter(Boolean).join(' · '))));
+    return h('div.up.act', icon(pic), h('div', h('b', { title: a.path }, `${a.who === '' ? 'Somebody' : a.you ? 'You' : a.who} ${text} ${a.private ? 'something of their own' : name ? `“${name}”` : a.what === 'invite' ? a.detail : /^(server|key$)/.test(a.what) ? `“${a.detail}”` : ['share', 'opened', 'short'].includes(a.what) ? `“${a.detail}”` : ''}${a.what === 'with' && a.detail && !a.private ? ` with ${a.detail}` : ''}`), h('small', [exact(a.at), a.via && `with the key “${a.via}”`, a.space && a.path && placeName(a), ['signin', 'received', 'fetch'].includes(a.what) && a.detail, ['signin', 'recovery', 'join', 'opened', 'received', 'serveropen'].includes(a.what) && a.ip].filter(Boolean).join(' · '))));
   };
   const more = h('button.btn.ghost', { style: { margin: '18px auto', display: 'flex' }, onclick: act(() => load()) }, 'Show more');
   const load = async () => { const { items } = await get(`/api/activity?who=${all ? 'all' : 'me'}&before=${last}`); box.append(...items.map(line)); last = items.at(-1)?.id || 0; more.hidden = items.length < 100; };

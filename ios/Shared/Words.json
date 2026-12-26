@@ -47,6 +47,7 @@
  "linktaken": "There is a link with that name already.",
  "locked": "This ZIP file has a password. Unpack it on your computer.",
  "long": "That is too long.",
+ "looks": "It is shared with you to look at. You can’t change it.",
  "name": "That name doesn’t work. It can’t have a / or \\ in it.",
  "namepassword": "A link with a name can be guessed. Give it a password.",
  "needpassword": "Please enter the password.",

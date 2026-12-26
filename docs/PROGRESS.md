@@ -127,7 +127,8 @@ What to know when touching it:
 - [x] 1. An encrypted backup to a second place (`internal/backup`, `internal/app/backup.go`, `restore.go`, `web/backup.js`)
 - [x] 2. Search inside files, including scans (`internal/text`, `internal/app/reader.go`, `internal/db/text.go`)
 - [x] 3. All open checklist items in one place (`internal/page/tasks.go`, `internal/app/tasks.go`, `web/todo.js`)
-- [ ] 4. Sharing a folder with certain people
+- [x] 4. Sharing a folder, a file or a page with certain people (`internal/app/with.go`, `web/with.js`)
+- [ ] The app for the iPhone: what others share (spaces such as `with-7` in the list of Shared, `by`, `look` and `root` of an item), and sharing with people. It shows such a folder already, but offers things there that the server then refuses
 
 The backup:
 - What lies over there is described at the top of `internal/backup/box.go`, and for people in `web/help/backup.md`. Whoever changes the format raises `format`: an older Attic then says that it is too old instead of guessing.
@@ -153,3 +154,12 @@ To do:
 - `page.Tasks` reads lines, it isn't a whole Markdown reader. What is in code, or in a paragraph that looks like one, it has to know, or `Tick` changes a letter in an example.
 - A box is found again by its number *and* its words. If the page has changed, the only one with the same words is taken; if there are several or none, nothing is ticked (`taskgone`).
 - A tick goes through `pagePut`, as if a program had changed the file: whoever has the page open gets it as a change of somebody else.
+
+Sharing with certain people:
+- Nothing is copied or moved. A row in `circles` says which thing of whose files it is, and `circle_people` who is in it. The others see a space of its own, `with-7`, with only that in it.
+- Two rules, at the top of `with.go`: what comes in goes through `where` (to change something) or `look`, what goes out through `as` or `named`. Lists out of the database ask with `sees`. Whoever writes a new handler and takes `space` and `path` from a table instead tells somebody the names of folders that are none of their business.
+- `TestWith` looks for exactly that: the folder above is called Zebra, what lies beside it Quokka, and none of the answers to the others may have either word in it, whatever they ask, also over WebDAV and MCP.
+- In the trash a circle is put aside (`circlesAway`): something new at the same place is another thing, and nobody sees it by mistake.
+- Moved into Shared, or to somebody else, a thing isn't in its circle any more, and links of others to it end.
+- Whoever may only look doesn't come into a page that is being written on together: the website asks every 15 seconds instead.
+- `pw/with.mjs`, the walk with three people, isn't in the repository; what it does is in `with_test.go` too, without a browser.

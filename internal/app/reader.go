@@ -599,8 +599,9 @@ func (c *call) inFiles(words []string) ([]map[string]any, error) {
 	if len(words) == 0 || len(words) > 10 {
 		return out, nil
 	}
+	mine, args := c.sees("t", false)
 	rows, err := c.a.reader.db.Query(`SELECT t.space, t.path, t.size, t.mtime, b.body FROM words JOIN texts t ON t.id = words.rowid JOIN bodies b ON b.id = t.id
-		WHERE words MATCH ? AND t.space IN (?, ?) AND EXISTS (SELECT 1 FROM attic.files f WHERE f.space = t.space AND f.path = t.path) ORDER BY bm25(words, 2.0, 1.0) LIMIT 60`, everyWord(words), c.p.Slug, c.a.shared(c.p))
+		WHERE words MATCH ? AND `+mine+` AND EXISTS (SELECT 1 FROM attic.files f WHERE f.space = t.space AND f.path = t.path) ORDER BY bm25(words, 2.0, 1.0) LIMIT 60`, append([]any{everyWord(words)}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -620,9 +621,13 @@ func (c *call) inFiles(words []string) ([]map[string]any, error) {
 		if bit == "" { // it is only in the name, and by that it is found anyway
 			continue
 		}
-		one := map[string]any{"space": c.spaceName(key), "path": p, "name": path.Base(p), "size": size, "time": at, "text": bit}
+		space, at1 := c.named(key, p)
+		one := map[string]any{"space": space, "path": at1, "name": path.Base(p), "size": size, "time": at, "text": bit}
 		if pg > 0 {
 			one["page"] = pg
+		}
+		if g := c.through(key, p); g != nil && c.theirs(key) != nil {
+			one["by"], one["look"], one["root"] = g.by, !g.change, g.is(p)
 		}
 		out = append(out, one)
 	}

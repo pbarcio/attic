@@ -100,7 +100,7 @@ type tool struct {
 	do               func(*call, toolIn) (any, error)
 }
 
-const spaceIs = `string "mine" (the person's own files) or "shared" (the folder everybody in this Attic shares)`
+const spaceIs = `string "mine" (the person's own files), "shared" (the folder everybody in this Attic shares), or a name such as "with-7": something another person shares with them. The top of "shared" lists those`
 
 var tools []tool
 
@@ -131,7 +131,8 @@ func init() {
 
 type thing struct {
 	Space, Path, Name, Text string
-	Folder                  bool
+	By                      string
+	Folder, Look            bool
 	Size, Time              int64
 	Page                    int
 	Tags                    []string
@@ -202,6 +203,14 @@ func toolList(c *call, in toolIn) (any, error) {
 			fmt.Fprintf(&b, "… and %d more\n", len(l.Items)-i)
 			break
 		}
+		if t.Space != in.Space {
+			may := "can be changed"
+			if t.Look {
+				may = "only to look at"
+			}
+			fmt.Fprintf(&b, "%s: from %s, %s\n", t.line(true), t.By, may)
+			continue
+		}
 		b.WriteString(t.line(false) + "\n")
 	}
 	if b.Len() == 0 {
@@ -259,7 +268,7 @@ func toolReadPage(c *call, in toolIn) (any, error) {
 }
 
 func toolReadFile(c *call, in toolIn) (any, error) {
-	s, p, err := c.where(in.Space, in.Path)
+	s, p, err := c.look(in.Space, in.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -511,7 +520,7 @@ var errTold = errors.New("told")
 
 // in plain words, for whoever can't look them up on the website
 var toolWords = map[string]string{"gone": "It isn't there (or the key doesn't reach it).", "scope": "The key isn't allowed to do that.", "exists": "There is something with that name already.", "name": "That name doesn't work.", "nopage": "That isn't a page. Pages end in .md.", "folder": "That is a folder.",
-	"quota": "There isn't enough room left.", "full": "There isn't enough room on the disk.", "space": `space has to be "mine" or "shared".`, "inside": "A folder can't go into itself.", "big": "That is too large.", "nopicture": "There is no picture of it.", "taskgone": "That item isn't on the page any more, says something else, or is there more than once. Look at the list or the page again.", "long": "That is too long.", "fixed": "That property has more in it than a word or a list: change it with edit_page.", "question": "Something is missing or wrong in the question.", "all": "Name files or folders, not everything."}
+	"quota": "There isn't enough room left.", "full": "There isn't enough room on the disk.", "space": `space has to be "mine", "shared", or one such as "with-7" that is at the top of "shared".`, "looks": "The person may look at that, but not change it.", "owner": "Only the person it belongs to can do that.", "inside": "A folder can't go into itself.", "big": "That is too large.", "nopicture": "There is no picture of it.", "taskgone": "That item isn't on the page any more, says something else, or is there more than once. Look at the list or the page again.", "long": "That is too long.", "fixed": "That property has more in it than a word or a list: change it with edit_page.", "question": "Something is missing or wrong in the question.", "all": "Name files or folders, not everything."}
 
 func (t tool) schema() map[string]any {
 	props := map[string]any{}
@@ -522,7 +531,7 @@ func (t tool) schema() map[string]any {
 			p["items"] = map[string]any{"type": "string"}
 		}
 		if strings.HasSuffix(name, "space") {
-			p["enum"] = []string{"mine", "shared"}
+			p["pattern"] = "^(mine|shared|with-[0-9]+)$"
 		}
 		props[name] = p
 	}

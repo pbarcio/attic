@@ -131,3 +131,13 @@ export function facts(o) {
   draw();
   return { el, draw, look, add, /** The page is left: what was taken away can't be put back from elsewhere. */ end() { undoing?.remove(); }, tag() { writing = 'tags'; draw(); if (touch) el.scrollIntoView({ block: 'center' }); } };
 }
+/** The same for somebody who can only look. */
+export function plain(o) {
+  const el = h('div'), draw = () => {
+    const list = props(o.head()).filter((p) => p.key !== 'icon'), tags = list.find((p) => isTags(p.key)), rest = list.filter((p) => p !== tags);
+    el.className = list.length ? 'traits' : '';
+    el.replaceChildren(...[tags?.values.length > 0 && h('div.fact-tags', h('span.tgs', tags.values.map((v) => tag(v)))), ...rest.map((p) => { const k = kindOf(p); return h('div.fact', h('span.fact-name', icon(p.fixed ? 'code' : KINDS[k][1]), h('span', p.key)), h('div.fact-is', h('span.fact-said', shown(p.list ? p.values : p.values[0] ?? '', k)))); })].filter(Boolean));
+  };
+  draw();
+  return { el, draw, look: draw, end() {}, tag() {} };
+}

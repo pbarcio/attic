@@ -90,7 +90,7 @@ function next() {
     const u = queue.find((x) => x.state === 'wait' && !x.job);
     if (!u) break;
     u.state = 'run';
-    run(u).then((ok) => { u.state = ok === 'skipped' ? ok : 'done'; u.path = ok?.path; }, (e) => { if (u.state !== 'skipped') { u.state = 'bad'; u.text = e.message; if (!(e instanceof Trouble)) console.error(e); } })
+    run(u).then((ok) => { u.state = ok === 'skipped' ? ok : 'done'; u.path = ok?.path; u.space = ok?.space || u.space; }, (e) => { if (u.state !== 'skipped') { u.state = 'bad'; u.text = e.message; if (!(e instanceof Trouble)) console.error(e); } })
       .finally(() => {
         const mine = u.to.arrived && queue.filter((x) => x.to === u.to); // all that belong together: then something is done with them
         if (mine && mine.every((x) => x.state === 'done' || x.state === 'skipped')) { const { arrived: then } = u.to, paths = mine.map((x) => x.path).filter(Boolean); u.to.arrived = null; if (paths.length) then(paths).catch(oops); }
@@ -192,6 +192,8 @@ function taken(u, there) {
   return mine;
 }
 
+/** Has it arrived where one can share it? What was put into a folder of somebody else is for them to share. */
+const mine = (u) => u.state === 'done' && !u.to.share && !u.to.seal && !u.job && !/^with-/.test(u.space);
 /** What was just uploaded, as things to share: files, and of folders only the folder. */
 function tops(list) {
   const out = new Map();
@@ -243,7 +245,7 @@ function paint() {
   if (page) { const live = queue.filter((u) => u.state !== 'skipped'); page({ ...sum(live), getting: !!picking, lines: (live.length > 60 ? few() : live).map(line) }); return; }
   if (!queue.length && !picking) { panel?.el.remove(); panel = null; return; }
   if (!panel) {
-    panel = { share: h('button.btn.ghost.small', { hidden: true, onclick: () => { const d = queue.filter((u) => u.path !== undefined && u.state === 'done' && !u.to.seal && !u.job); dispatchEvent(new CustomEvent('attic:share', { detail: tops(d) })); } }, 'Share'), title: h('b'), sub: h('small'), bar: h('i'), list: h('div.uploads-list', { hidden: innerWidth < 700 }) };
+    panel = { share: h('button.btn.ghost.small', { hidden: true, onclick: () => { const d = queue.filter((u) => u.path !== undefined && mine(u)); dispatchEvent(new CustomEvent('attic:share', { detail: tops(d) })); } }, 'Share'), title: h('b'), sub: h('small'), bar: h('i'), list: h('div.uploads-list', { hidden: innerWidth < 700 }) };
     panel.el = h('section.uploads', { 'aria-label': 'Uploads' }, h('div.uploads-head', h('span.done', icon('check')), h('div', panel.title, panel.sub), panel.share, h('button.icon-btn', { 'aria-label': 'Show or hide the list', onclick: () => { panel.list.hidden = !panel.list.hidden; } }, icon('list')),
       h('button.icon-btn', { 'aria-label': 'Close', onclick: close }, icon('x'))), h('div.bar', panel.bar), panel.list);
     document.body.append(panel.el);
@@ -256,7 +258,7 @@ function paint() {
   const [doing, did] = live.every((u) => u.job && u.what === live[0].what) && DOING[live[0]?.what] || (live.some((u) => u.job) ? ['Bringing in', 'Arrived'] : ['Uploading', 'Uploaded']);
   panel.title.textContent = open.length ? `${doing} ${live.length > 1 ? many(open.length, open[0].job ? 'thing' : 'file') : brief(live[0].file.name)}` : bad.length ? `${many(bad.length, bad[0].job ? 'thing' : 'file')} didn’t arrive` : live.length === 1 ? did : live.some((u) => u.job) ? `${many(live.length, 'thing')} arrived` : `${many(live.length, 'file')} uploaded`;
   panel.sub.textContent = open.length ? all === 0 && open.every((u) => !u.at) && open.some((u) => u.state === 'run') ? 'Looking through it' : `${size(at)} of ${size(all)}${left}` : bad.length ? (bad.every((u) => u.job) ? bad[0].text : 'Tap the arrow to try again') : `${live.length === 1 ? `${brief(live[0].file.name)} · ` : ''}${size(all)}`;
-  panel.share.hidden = open.length > 0 || !live.some((u) => u.state === 'done' && !u.to.share && !u.to.seal && !u.job);
+  panel.share.hidden = open.length > 0 || !live.some(mine);
   panel.bar.style.width = `${all ? (at / all) * 100 : 100}%`;
   put(panel.list, few().map(line));
   if (!open.length && !bad.length) { clearTimeout(panel.end); panel.end = setTimeout(() => { if (!queue.some((u) => u.state === 'run' || u.state === 'wait' || u.state === 'bad')) { queue.length = 0; draw(); } }, 9000); }

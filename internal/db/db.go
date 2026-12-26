@@ -128,6 +128,13 @@ CREATE TABLE backup_files (space TEXT NOT NULL, path TEXT NOT NULL, size INTEGER
 CREATE TABLE page_tasks (page INTEGER NOT NULL REFERENCES pages(id) ON DELETE CASCADE, n INTEGER NOT NULL, text TEXT NOT NULL, under TEXT NOT NULL, due TEXT NOT NULL, done INTEGER NOT NULL, PRIMARY KEY (page, n)) WITHOUT ROWID;
 CREATE INDEX page_tasks_due ON page_tasks (due) WHERE done = 0;
 UPDATE pages SET mtime = 0;
+`, `
+CREATE TABLE circles (id INTEGER PRIMARY KEY AUTOINCREMENT, owner INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, space TEXT NOT NULL, path TEXT NOT NULL, created INTEGER NOT NULL);
+CREATE UNIQUE INDEX circles_path ON circles (space, path);
+CREATE INDEX circles_owner ON circles (owner);
+CREATE TABLE circle_people (circle INTEGER NOT NULL REFERENCES circles(id) ON DELETE CASCADE, person INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, change INTEGER NOT NULL, since INTEGER NOT NULL, PRIMARY KEY (circle, person)) WITHOUT ROWID;
+CREATE INDEX circle_people_person ON circle_people (person);
+ALTER TABLE trash ADD COLUMN person INTEGER NOT NULL DEFAULT 0;
 `}
 
 // Broken says whether the file itself is damaged.

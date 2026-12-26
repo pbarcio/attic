@@ -62,11 +62,14 @@ func (c *call) throwAway(s *disk.Space, p string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := c.a.db.Exec("INSERT INTO trash (id, space, path, name, folder, size, created, by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", id, s.Key, p, e.Name, e.Dir, size, c.a.now().Unix(), c.p.Name); err != nil {
+	if _, err := c.a.db.Exec("INSERT INTO trash (id, space, path, name, folder, size, created, by, person) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", id, s.Key, p, e.Name, e.Dir, size, c.a.now().Unix(), c.p.Name, c.p.ID); err != nil {
 		s.Untrash(id, p) // better back where it was than somewhere nobody finds it
 		return "", err
 	}
 	if err := talkAway(c.a.db, id, s.Key, p); err != nil {
+		return "", err
+	}
+	if err := circlesAway(c.a.db, id, s.Key, p); err != nil {
 		return "", err
 	}
 	if _, err := c.a.db.Exec("DELETE FROM live WHERE space = ? AND "+below, s.Key, p, p, p); err != nil {
@@ -103,8 +106,18 @@ func (c *call) trash() error {
 	return c.json(map[string]any{"ids": ids})
 }
 
+// trashed is the condition for what somebody finds in the trash: of what others share with them only what they have thrown away themselves.
+func (c *call) trashed() (string, []any) {
+	q, args := "trash.space IN (?, ?)", []any{c.p.Slug, c.a.shared(c.p)}
+	if q2, args2 := c.seesOthers("trash", true); q2 != "" {
+		q, args = "("+q+" OR trash.person = ? AND "+q2+")", append(append(args, c.p.ID), args2...)
+	}
+	return q, args
+}
+
 func (c *call) trashList() error {
-	rows, err := c.a.db.Query("SELECT id, space, path, name, folder, size, created, by FROM trash WHERE space IN (?, ?) ORDER BY created DESC, name LIMIT 1000", c.p.Slug, c.a.shared(c.p))
+	mine, args := c.trashed()
+	rows, err := c.a.db.Query("SELECT id, space, path, name, folder, size, created, by FROM trash WHERE "+mine+" ORDER BY created DESC, name LIMIT 1000", args...)
 	if err != nil {
 		return err
 	}
@@ -121,7 +134,8 @@ func (c *call) trashList() error {
 		if err := rows.Scan(&t.ID, &t.Space, &t.Path, &t.Name, &t.Folder, &t.Size, &t.At, &t.By); err != nil {
 			return err
 		}
-		out = append(out, map[string]any{"id": t.ID, "space": c.spaceName(t.Space), "path": t.Path, "name": t.Name, "folder": t.Folder, "size": t.Size, "at": t.At, "by": t.By, "until": t.At + int64(trashFor.Seconds())})
+		t.Space, t.Path = c.named(t.Space, t.Path)
+		out = append(out, map[string]any{"id": t.ID, "space": t.Space, "path": t.Path, "name": t.Name, "folder": t.Folder, "size": t.Size, "at": t.At, "by": t.By, "until": t.At + int64(trashFor.Seconds())})
 	}
 	if err := rows.Err(); err != nil {
 		return err
@@ -132,7 +146,8 @@ func (c *call) trashList() error {
 // inTrash finds something in the trash, if whoever asks may.
 func (c *call) inTrash(id string) (*disk.Space, string, error) {
 	var key, p string
-	if err := c.a.db.QueryRow("SELECT space, path FROM trash WHERE id = ? AND space IN (?, ?)", id, c.p.Slug, c.a.shared(c.p)).Scan(&key, &p); err != nil {
+	mine, args := c.trashed()
+	if err := c.a.db.QueryRow("SELECT space, path FROM trash WHERE id = ? AND "+mine, append([]any{id}, args...)...).Scan(&key, &p); err != nil {
 		return nil, "", err
 	}
 	s, err := c.a.disk.Space(key)
@@ -157,6 +172,9 @@ func (c *call) trashBack() error {
 		if err := talkBack(c.a.db, id, s.Key, p, at); err != nil {
 			return err
 		}
+		if err := circlesBack(c.a.db, id, s.Key, p, at); err != nil {
+			return err
+		}
 		if _, err := c.a.db.Exec("DELETE FROM trash WHERE id = ?", id); err != nil {
 			return err
 		}
@@ -167,6 +185,7 @@ func (c *call) trashBack() error {
 			return err
 		}
 		c.note("restore", s.Key, at, "")
+		_, at = c.named(s.Key, at)
 		back = append(back, at)
 	}
 	return c.json(map[string]any{"paths": back})
@@ -202,6 +221,9 @@ func (c *call) trashEmpty() error {
 		if err != nil {
 			return err
 		}
+		if err := c.theirs(s.Key); err != nil { // that is for whoever it belongs to
+			return err
+		}
 		if err := s.TrashDrop(id); err != nil {
 			return err
 		}
@@ -209,6 +231,9 @@ func (c *call) trashEmpty() error {
 			return err
 		}
 		c.note("delete", s.Key, p, "")
+	}
+	if err := circlesEnd(c.a.db); err != nil {
+		return err
 	}
 	return talkEnds(c.a.db, 0)
 }
@@ -219,6 +244,9 @@ func (c *call) versions() error {
 	s, p, err := c.where(c.query("space"), c.query("path"))
 	if err != nil {
 		return err
+	}
+	if !c.mayChange(s.Key, p) { // what it was before is for whoever may bring it back
+		return c.json(map[string]any{"items": []any{}})
 	}
 	rows, err := c.a.db.Query("SELECT id, size, mtime, created, by FROM versions WHERE space = ? AND path = ? ORDER BY created DESC, mtime DESC, rowid DESC", s.Key, p)
 	if err != nil {
@@ -239,7 +267,8 @@ func (c *call) versions() error {
 
 func (c *call) version() (s *disk.Space, p string, mtime int64, err error) {
 	var key string
-	if err = c.a.db.QueryRow("SELECT space, path, mtime FROM versions WHERE id = ? AND space IN (?, ?)", c.r.PathValue("id"), c.p.Slug, c.a.shared(c.p)).Scan(&key, &p, &mtime); err != nil {
+	mine, args := c.sees("versions", true)
+	if err = c.a.db.QueryRow("SELECT space, path, mtime FROM versions WHERE id = ? AND "+mine, append([]any{c.r.PathValue("id")}, args...)...).Scan(&key, &p, &mtime); err != nil {
 		return
 	}
 	s, err = c.a.disk.Space(key)
@@ -337,6 +366,9 @@ func (a *App) tidy() {
 	// sealed files go with their link, a week after it has ended; other links stay in the list until somebody deletes them
 	if _, err := a.db.Exec("DELETE FROM shares WHERE kind = ? AND expires <> 0 AND expires < ?", shareSealed, old(7*24*time.Hour)); err != nil {
 		a.log.Printf("tidying: %v", err)
+	}
+	if err := circlesEnd(a.db); err != nil {
+		a.log.Printf("tidying what is shared: %v", err)
 	}
 	if err := talkEnds(a.db, old(versionsFor)); err != nil {
 		a.log.Printf("tidying: %v", err)

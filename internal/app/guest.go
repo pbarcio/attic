@@ -207,7 +207,7 @@ func (c *call) guestNews(r *room, who *listener) {
 	if _, err := c.a.db.Exec("INSERT INTO activity (at, person, who, what, space, path, detail, ip) VALUES (?, ?, ?, 'write', ?, ?, '', ?)", now.Unix(), h.p.ID, name, r.key, r.path, c.ip); err != nil {
 		c.a.log.Printf("activity: %v", err)
 	}
-	at, title := c.a.pageAt(r.key, r.path), page.Stem(r.path[strings.LastIndexByte(r.path, '/')+1:])
+	at, title := c.a.pageAt(h.p.ID, r.key, r.path), page.Stem(r.path[strings.LastIndexByte(r.path, '/')+1:])
 	c.a.soon(fmt.Sprintf("write %d %s/%s", h.p.ID, r.key, r.path), func(n int) {
 		if n > 1 {
 			name = itoa(n) + " guests"

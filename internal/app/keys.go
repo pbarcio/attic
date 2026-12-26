@@ -34,12 +34,20 @@ func (c *call) reach(key, p string) bool {
 	return c.s == nil || c.s.Space == "" || (key == c.s.Space && disk.Within(p, c.s.Dir))
 }
 
-// loose says no to moving or throwing away the very folder a key is for.
+// loose says no to moving or throwing away the very folder a key is for, or the very thing somebody else shares.
 func (c *call) loose(key, p string) error {
 	if c.s != nil && c.s.Space == key && c.s.Dir == p {
 		return no(403, "scope")
 	}
-	return nil
+	if c.theirs(key) == nil {
+		return nil
+	}
+	for _, g := range c.circles() {
+		if g.change && g.key == key && g.holds(p) && !g.is(p) {
+			return nil
+		}
+	}
+	return no(403, "owner")
 }
 
 // via is the name of the key something was done with; "" if it was the person.
@@ -77,7 +85,9 @@ func (c *call) keyList() error {
 		}
 		m := map[string]any{"id": id, "name": name, "may": strings.Fields(scope), "home": home, "expires": expires, "created": created, "seen": seen, "ip": ip}
 		if space != "" {
-			m["space"], m["path"] = c.spaceName(space), dir
+			if m["space"], m["path"] = c.named(space, dir); m["space"] == "" { // it was in something nobody shares with them any more
+				m["lost"] = true
+			}
 		}
 		out = append(out, m)
 	}
@@ -105,7 +115,7 @@ func (c *call) keyNew() error {
 	}
 	space, dir := "", ""
 	if q.In != nil {
-		s, p, err := c.where(q.In.Space, q.In.Path)
+		s, p, err := c.look(q.In.Space, q.In.Path)
 		if err != nil {
 			return err
 		}
@@ -276,5 +286,5 @@ func (c *call) put() error {
 	if err != nil {
 		return err
 	}
-	return c.json(map[string]any{"path": to, "size": in.at})
+	return c.json(map[string]any{"path": c.as(c.query("space"), to), "size": in.at})
 }
