@@ -139,7 +139,9 @@ func (c *call) shareNew() error {
 			}{s, p})
 		}
 		if q.Title == "" {
-			q.Title = path.Base(keys[0].p)
+			if q.Title = path.Base(keys[0].p); page.Is(q.Title) {
+				q.Title = page.Stem(q.Title)
+			}
 		}
 	case shareRequest:
 		if q.Title == "" {

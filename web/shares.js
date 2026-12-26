@@ -67,7 +67,7 @@ async function made(share, title, text, kind = 'shares') {
 export async function shareDialog(items, more, people) {
   const with1 = h('input.sw', { type: 'checkbox', checked: true });
   const set = options('files', undefined, { pages: items.some((i) => /\.md$/i.test(i.path)) || !!more }), what = items.length === 1 ? items[0].name : many(items.length, 'thing');
-  set.title.placeholder = items[0].name;
+  set.title.placeholder = items[0].name.replace(/(.)\.md$/i, '$1');
   if (items.length > 1) set.title.value = '';
   if (more !== undefined) set.title.value = items[0].name; // a page: its title, not the name of the file
   const both = items.length === 1 && items[0].space === 'mine' && !status.demo;

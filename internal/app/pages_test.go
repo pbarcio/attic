@@ -269,6 +269,10 @@ func TestSharedPage(t *testing.T) {
 		os.WriteFile(filepath.Join(h.dir, "files/sam", f), []byte(f), 0o644)
 	}
 	h.a.readPages()
+	sam.must("POST", "/api/shares", obj{"kind": "files", "items": one("mine", "Documents/Trip.md")})
+	if s := sam.must("GET", "/api/shares", nil).m["items"].([]any)[0].(obj); s["title"] != "Trip" {
+		t.Fatal("a page is called by its title, not by its file: ", s["title"])
+	}
 	open := func(paths ...string) (*browser, string) {
 		var items []any
 		for _, p := range paths {

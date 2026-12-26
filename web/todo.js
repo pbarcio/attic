@@ -49,7 +49,7 @@ export async function page() {
   count();
   const after = (done) => { open += done ? -1 : 1; count(); };
   // something new
-  const what = h('input', { placeholder: 'Something to do', 'aria-label': 'Something to do', maxlength: '500', autocomplete: 'off', enterkeyhint: 'done' }), until = h('input', { type: 'date', 'aria-label': 'Until when', title: 'Until when' });
+  const what = h('input', { placeholder: 'Something to do', 'aria-label': 'Something to do', maxlength: '500', autocomplete: 'off', enterkeyhint: 'done' }), until = h('input.none', { type: 'date', 'aria-label': 'Until when', title: 'Until when', oninput: () => until.classList.toggle('none', !until.value) });
   const form = h('form.todo-new', { onsubmit: async (e) => {
     e.preventDefault();
     if (!what.value.trim()) { what.focus(); return; }
