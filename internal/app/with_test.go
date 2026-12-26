@@ -402,6 +402,16 @@ func TestWithByOtherDoors(t *testing.T) {
 		return []string{"Destination", h.a.cfg.Public.String() + "/dav" + p, "Overwrite", "T"}
 	}
 
+	// ---- in Apple's Files, with an app from before there was this
+	for ua, n := range map[string]int{"AtticFiles/5 CFNetwork/3896.300.31 Darwin/27.3.0": 1, "Attic/5 CFNetwork/3896.300.31 Darwin/27.3.0": 3, "": 3} {
+		if l := kim.must("GET", "/api/files?space=shared", nil, "User-Agent", ua).m["items"].([]any); len(l) != n {
+			t.Errorf("%q sees %d things in Shared, not %d: %v", ua, len(l), n, l)
+		}
+	}
+	if l := kim.must("GET", "/api/files?space=shared&with=1", nil, "User-Agent", "AtticFiles/6").m["items"].([]any); len(l) != 3 {
+		t.Errorf("the new one: %v", l)
+	}
+
 	// ---- like a disk
 	if a := key.davIs(207, "PROPFIND", "/Shared/", "", "Depth", "1"); !strings.Contains(string(a.raw), "/dav/Shared/House/<") || !strings.Contains(string(a.raw), "/dav/Shared/House%20%28Sam%29/") && !strings.Contains(string(a.raw), "/dav/Shared/House%20(Sam)/") {
 		t.Errorf("among the shared ones: %s", a.raw)

@@ -102,7 +102,10 @@ func (c *call) list() error {
 	if g != nil && !away { // their own, by the name others have for it
 		said["mine"] = p
 	}
-	if isShared(s.Key) && p == "" && (c.s == nil || c.s.Space == "") { // what somebody shares with certain people is found in the same place
+	// What somebody shares with certain people is found in the same place. The part of the app in Apple's Files took everything in this list for a thing of Shared
+	// itself until build 5, and would have changed another one with the same name: it hears of them only if it says that it knows better.
+	early := strings.HasPrefix(c.r.UserAgent(), "AtticFiles/") && c.query("with") == ""
+	if isShared(s.Key) && p == "" && !early && (c.s == nil || c.s.Space == "") {
 		more, err := c.rootItems(c.circles())
 		if err != nil {
 			return err
