@@ -101,7 +101,16 @@ Everybody with an account who may see a page can write on it at the same moment.
 - [x] The page (`web/live.js`): who is here, their cursors, saving (one save is for all), catching up after being away, putting a change by another program into the page while it is being written on
 - [x] One can write it as Markdown while the others don't: half-written signs (`**wor`) are left alone when others change the same line
 - [x] Alone on a page only the saves go over the line, as before, and a sign of life every 25 seconds
-- [ ] For visitors of a share link (each link would have to allow it, off by default)
+- [x] For visitors of a share link: “Writing”, a switch on each link, off by default (`internal/app/guest.go`, `web/along.js`)
+
+Visitors who write (`guest.go` says it all at the top of each part):
+- They only ever write inside a session, never by themselves. Their name in it is signed and says which version they came at: they can't ask for steps from before that.
+- The steps come from somebody unknown, so whoever hears them does them through `sane()` (`web/meet.js`): one that can't be done, or would make something the schema doesn't know, does nothing, for everybody in the same way. `node tools/test/sane.mjs 20000` throws wrong ones at it. The attributes of the schema are checked by `validate` (`web/markdown.js`).
+- If a session can't be read any more all the same, the first of those who live here begins it anew from the file (`broken`). Visitors can't.
+- A picture or link that came in while visitors were writing may only open what lies directly in the page's own folder, was put there about then, and is no page of its own (`guest_links`, `guestSees`): else a visitor could write `![](../secret.pdf)` and look at it.
+- What was there before the first visitor wrote stays in the history as a version of its own, whoever writes the page down (`pages.guest`, `keep` in `liveSave`).
+- Limits per link and for all: a tank that fills again (`pay`), 30 visitors on a page, how deep a page may be nested, how much may lie there unsaved.
+- What a visitor has written and nobody has heard of stays in the tab (`kept()` in `web/live.js`): only that. What has reached the server comes from there after a reload, and who comes back asks how much of theirs had arrived (`me` and `v` in `POST /api/live`), or it would be there twice.
 
 What to know when touching it:
 - What comes over the line has to be answered in order; `turn` counts the saves, `v` the steps. The first message of a line says both, or somebody who was away while another one saved is refused as "behind" for ever.

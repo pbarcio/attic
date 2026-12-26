@@ -7,7 +7,7 @@
 //   moved()             the cursor is somewhere else
 //   picture(src)        where the browser gets a picture ('' if it can't be shown)
 //   follow(href, e)     a link was pressed
-//   upload(file)        puts a file to the page, gives { href, name, image }
+//   upload(file)        puts a file to the page, gives { href, name, image }. Visitors have none
 //   find(words)         pages to link to: [{ title, href, where, icon }]
 //   below(title)        makes a page below this one, gives { title, href }
 //   tools               more plugins, for writing (blocks.js, tables.js, find.js): who only reads doesn't load them
@@ -256,6 +256,7 @@ const comingPlugin = new Plugin({ key: coming, state: { init: () => DecorationSe
   return set;
 } }, props: { decorations(s) { return this.getState(s); } } });
 async function bring(view, env, files, pos = view.state.selection.from) {
+  if (!env.upload) { toast('Files can only be added by whoever shares the page.', { bad: true }); return; }
   for (const file of files) {
     const id = {};
     view.dispatch(view.state.tr.setMeta(coming, { add: id, pos, name: file.name }));
@@ -343,7 +344,7 @@ const run = (command) => (view) => { command(view.state, view.dispatch, view); }
 const ENTRIES = (env) => [
   ['h1', 'Large heading', '#', 'title h1', run(heading(1))], ['h2', 'Heading', '##', 'title h2', run(heading(2))], ['h3', 'Small heading', '###', 'title h3', run(heading(3))],
   ['list2', 'List', '-', 'bullets points', run(list(N.bullets))], ['numbers', 'Numbered list', '1.', 'ordered', run(list(N.numbers))], ['checks', 'Checklist', '[ ]', 'todo tasks boxes', run(list(N.bullets, false))],
-  ['image', 'Picture or file', '', 'image photo upload attachment', (v) => chooseFile(v, env)], ['sheet', 'Table', '', 'rows columns grid', run(insert(table, 3))], ['code', 'Code', '```', 'program source', run(insert(() => N.pre.create(), 1))],
+  env.upload && ['image', 'Picture or file', '', 'image photo upload attachment', (v) => chooseFile(v, env)], ['sheet', 'Table', '', 'rows columns grid', run(insert(table, 3))], ['code', 'Code', '```', 'program source', run(insert(() => N.pre.create(), 1))],
   ['idea', 'Note', '', 'callout info box', run(wrap(N.callout, { kind: 'NOTE' }))], ['warn', 'Warning', '', 'callout attention box', run(wrap(N.callout, { kind: 'WARNING' }))], ['fold', 'Section that folds', '', 'toggle details collapse hide', run(foldIt)], ['quote', 'Quote', '>', 'blockquote', run(wrap(N.quote))], ['rule', 'Line', '---', 'divider separator hr', run(insert(() => N.rule.create()))],
   env.find && ['link', 'Link to a page', '[[', 'mention', (v) => linkAt(v, env)], env.below && ['pages', 'New page below this one', '', 'child nested sub', async (v) => { const p = await env.below(); if (p) v.dispatch(v.state.tr.replaceSelectionWith(schema.text(p.title, [M.link.create({ href: p.href })]), false).insertText(' ')); }],
   ['graph', 'Diagram', '', 'mermaid chart flow', run(insert(() => N.pre.create({ lang: 'mermaid' }, schema.text('graph LR\n  A[Start] --> B{Good?}\n  B -->|Yes| C[Done]\n  B -->|No| A')), 1))], ['sum', 'Formula', '$$', 'math equation latex', run(insert(() => N.math.create(), 1))],
@@ -529,7 +530,7 @@ export function edit(options) {
     if (below && !(lastChild.type === N.paragraph && !lastChild.content.size)) tr.insert(tr.doc.content.size, N.paragraph.create());
     view.dispatch(tr.setSelection(P.Selection.atEnd(tr.doc)).scrollIntoView());
   }, at(pos) { const { state } = view; view.dispatch(state.tr.setSelection(P.Selection.near(state.doc.resolve(Math.min(pos + 1, state.doc.content.size))))); view.focus(); const el1 = view.nodeDOM(pos), r = el1 instanceof Element && el1.getBoundingClientRect(); if (r && (r.top < 80 || r.top > innerHeight * 0.75)) scrollBy(0, r.top - innerHeight / 3); },
-  replace: (doc) => view.updateState(begin(doc)), show: goTo, look: () => view.dispatch(view.state.tr.setMeta('look', true)), destroy: () => { gone(); removeEventListener('scroll', gone); if (env.write) document.querySelectorAll('.pop, .bubble, .dock').forEach((x) => x.remove()); view.destroy(); } };
+  replace: (doc) => view.updateState(begin(doc)), stop() { env.write = false; view.setProps({ editable: () => false }); document.querySelectorAll('.pop, .bubble, .dock').forEach((x) => x.remove()); }, show: goTo, look: () => view.dispatch(view.state.tr.setMeta('look', true)), destroy: () => { gone(); removeEventListener('scroll', gone); if (env.write) document.querySelectorAll('.pop, .bubble, .dock').forEach((x) => x.remove()); view.destroy(); } };
 }
 const loose = (s) => { try { s = decodeURIComponent(s); } catch { /* as it is */ } return s.toLowerCase().replace(/^h-/, '').replace(/[^\p{L}\p{N}]+/gu, ''); };
 /** The heading a link like #the-plan means, out of a list of things with a text. Other programs write such names in their own way, so it doesn't have to be letter for letter. */

@@ -10,7 +10,9 @@ import (
 	"errors"
 	"io/fs"
 	"net/http"
+	"path"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -47,24 +49,36 @@ type lives struct {
 	mu    sync.Mutex
 	rooms map[string]*room // the sessions with somebody in them
 	ended bool
-	open  sync.Map // the same ones by their page. Whoever writes a file looks in here, and must not have to wait for mu: that may be held by somebody who waits for the database
+	tanks map[int64]*tank // what visitors may still do (guest.go)
+	open  sync.Map        // the same ones by their page. Whoever writes a file looks in here, and must not have to wait for mu: that may be held by somebody who waits for the database
 }
 
 func spotOf(key, p string) string { return key + "\x00" + p }
 
 type room struct {
 	id, key, path string
-	all           []*listener // in the order they came
-	looks         atomic.Bool // somebody is about to look at the file
+	all           []*listener     // in the order they came
+	looks         atomic.Bool     // somebody is about to look at the file
+	told          map[string]bool // the visitors whoever has shared the page has heard of
 }
 
 type listener struct {
 	me, name, device string
-	person           int64
+	person           int64  // 0: a visitor, who came with a link
+	share            int64  // that link
+	visitor          string // and who of those that have it
 	color            int
 	news             chan []byte
 	over             chan struct{} // closed when nothing comes any more
 	once             sync.Once
+}
+
+// called is the name the others read.
+func (l *listener) called() string {
+	if l.share != 0 {
+		return guestLabel(l.name)
+	}
+	return l.name
 }
 
 func (l *listener) end() { l.once.Do(func() { close(l.over) }) }
@@ -82,6 +96,26 @@ func (r *room) tell(what any, but string) {
 	}
 }
 
+// apart says something else to visitors than to the others: they needn't know where the page is, or who has done what with it. nil: nothing.
+// Whoever has moved, or is gone, they find out about by themselves. lives.mu is held.
+func (r *room) apart(what, guests any) {
+	b, err := json.Marshal(what)
+	g, err2 := json.Marshal(guests)
+	if err != nil || err2 != nil {
+		return
+	}
+	for _, l := range r.all {
+		switch {
+		case l.share == 0:
+			l.hear(b)
+		case guests != nil:
+			l.hear(g)
+		default:
+			l.end()
+		}
+	}
+}
+
 func (l *listener) hear(b []byte) {
 	select {
 	case l.news <- b:
@@ -95,6 +129,7 @@ func (r *room) who() {
 	type one struct {
 		ID     string `json:"id"`
 		Name   string `json:"name"`
+		Guest  bool   `json:"guest,omitempty"`
 		Me     bool   `json:"me,omitempty"`
 		Device string `json:"device,omitempty"` // only for whoever it belongs to
 		Color  int    `json:"color"`
@@ -102,7 +137,7 @@ func (r *room) who() {
 	for _, l := range r.all {
 		list := make([]one, len(r.all))
 		for i, x := range r.all {
-			if list[i] = (one{ID: x.me, Name: x.name, Color: x.color}); x.person == l.person {
+			if list[i] = (one{ID: x.me, Name: x.called(), Guest: x.share != 0, Color: x.color}); x.same(l) {
 				list[i].Me, list[i].Device = true, x.device
 			}
 		}
@@ -130,7 +165,7 @@ func (l *lives) moved(key, from, to string) {
 			l.open.Delete(spotOf(key, r.path))
 			r.path = to + r.path[len(from):]
 			l.open.Store(spotOf(key, r.path), r)
-			r.tell(map[string]any{"moved": r.path}, "")
+			r.apart(map[string]any{"moved": r.path}, nil)
 		}
 	}
 }
@@ -139,7 +174,7 @@ func (l *lives) gone(key, p, by string) {
 	defer l.mu.Unlock()
 	for id, r := range l.rooms {
 		if r.key == key && disk.Within(r.path, p) {
-			r.tell(map[string]any{"gone": by}, "")
+			r.apart(map[string]any{"gone": by}, map[string]any{"gone": ""})
 			for _, x := range r.all {
 				x.end()
 			}
@@ -197,17 +232,44 @@ func (a *App) changedOutside(key, p string) {
 
 // liveName is what somebody is called in a session: a word by chance, with something behind it that only the server can make. So nobody
 // can take the steps of somebody else for theirs.
-func (c *call) liveName() string {
+//
+// The one of a visitor begins with another sign, and holds the version they came in at: what was written and taken out again before that
+// is none of their business.
+func (c *call) liveName(v int64) string {
 	n := token()[:10]
+	if c.sh != nil {
+		n = guestMark + n + "." + strconv.FormatInt(v, 36) + "."
+	}
 	return n + c.liveSign(n)
 }
 func (c *call) liveSign(n string) string {
+	who := itoa(int(c.whose()))
+	if c.sh != nil {
+		who = "guest " + itoa(int(c.sh.id)) + " " + c.sh.visitor
+	}
 	m := hmac.New(sha256.New, c.a.secret)
-	m.Write([]byte("live " + itoa(int(c.p.ID)) + " " + n))
+	m.Write([]byte("live " + who + " " + n))
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))[:16]
 }
 func (c *call) liveIs(name string) bool {
-	return len(name) == 26 && hmac.Equal([]byte(name[10:]), []byte(c.liveSign(name[:10])))
+	n := len(name) - 16
+	return n >= 10 && n < 40 && strings.HasPrefix(name, guestMark) == (c.sh != nil) && hmac.Equal([]byte(name[n:]), []byte(c.liveSign(name[:n])))
+}
+
+// liveFrom is that version. For those who live here it is the first one.
+func liveFrom(name string) int64 {
+	if part := strings.Split(name, "."); len(part) == 3 {
+		v, _ := strconv.ParseInt(part[1], 36, 64)
+		return v
+	}
+	return 0
+}
+
+func (c *call) whose() int64 {
+	if c.p != nil {
+		return c.p.ID
+	}
+	return 0
 }
 
 // session is a row of the table live.
@@ -215,16 +277,28 @@ type session struct {
 	id, key, path         string
 	v, saved, turn        int64 // turn: how often it was written down
 	rev, text, fixes, sum string
+	guest                 bool // what was there before the first visitor wrote is a version
 }
 
-const sessionRow = "SELECT id, space, path, v, saved, rev, text, fixes, sum, turn FROM live WHERE "
+const sessionRow = "SELECT id, space, path, v, saved, rev, text, fixes, sum, turn, guest FROM live WHERE "
 
 func (x *session) row() []any {
-	return []any{&x.id, &x.key, &x.path, &x.v, &x.saved, &x.rev, &x.text, &x.fixes, &x.sum, &x.turn}
+	return []any{&x.id, &x.key, &x.path, &x.v, &x.saved, &x.rev, &x.text, &x.fixes, &x.sum, &x.turn, &x.guest}
 }
 
 // liveOf finds the session somebody asks for, if they may see its page.
 func (c *call) liveOf(id, me string) (x session, s *disk.Space, err error) {
+	if c.sh != nil { // it has to be the one of the page they name, by way of their link
+		s, p, err := c.sharedPage(c.sh.writing)
+		if err != nil {
+			return x, nil, err
+		}
+		err = c.a.db.QueryRow(sessionRow+"id = ? AND space = ? AND path = ?", id, s.Key, p).Scan(x.row()...)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && !c.liveIs(me) {
+			err = no(410, "over")
+		}
+		return x, s, err
+	}
 	err = c.a.db.QueryRow(sessionRow+"id = ? AND space IN (?, ?)", id, c.p.Slug, c.a.shared(c.p)).Scan(x.row()...)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && (!c.reach(x.key, x.path) || !c.liveIs(me)) {
 		return x, nil, no(410, "over")
@@ -262,11 +336,23 @@ func (a *App) liveSteps(id string, after int64) ([]batch, error) {
 
 // liveJoin begins the session of a page, or tells how far it is.
 func (c *call) liveJoin() error {
-	var q struct{ Space, Path, Rev string }
+	var q struct {
+		Space, Path, Rev string
+		Broken           string // a session that can't be read: a visitor who means no good could make one like that
+		Me               string // who comes back says who they were, and which version they knew:
+		V                int64  // of what they did after that they may not have heard that it arrived
+	}
 	if err := c.read(&q); err != nil {
 		return err
 	}
-	s, p, err := c.where(q.Space, q.Path)
+	var s *disk.Space
+	var p string
+	var err error
+	if c.sh != nil {
+		s, p, err = c.sharedPage(c.sh.writing)
+	} else {
+		s, p, err = c.where(q.Space, q.Path)
+	}
 	if err != nil {
 		return err
 	}
@@ -279,6 +365,15 @@ func (c *call) liveJoin() error {
 	c.a.lives.mu.Lock()
 	defer c.a.lives.mu.Unlock()
 	is, now := rev(text), c.a.now().Unix()
+	if c.sh != nil {
+		if err := c.a.lives.pay(c.sh.id, 20000+len(text), c.a.now()); err != nil {
+			return err
+		}
+	} else if q.Broken != "" {
+		if err := c.liveBroken(q.Broken, s.Key, p); err != nil {
+			return err
+		}
+	}
 	var x session
 	err = c.a.db.QueryRow(sessionRow+"space = ? AND path = ?", s.Key, p).Scan(x.row()...)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -301,7 +396,14 @@ func (c *call) liveJoin() error {
 	if err != nil {
 		return err
 	}
-	out := map[string]any{"id": x.id, "me": c.liveName(), "v": x.v, "saved": x.saved, "turn": x.turn, "rev": x.rev, "fixes": json.RawMessage(x.fixes), "sum": x.sum, "steps": list}
+	out := map[string]any{"id": x.id, "me": c.liveName(x.saved), "v": x.v, "saved": x.saved, "turn": x.turn, "rev": x.rev, "fixes": json.RawMessage(x.fixes), "sum": x.sum, "steps": list}
+	if q.Me != "" {
+		var n int
+		if err := c.a.db.QueryRow("SELECT coalesce(sum(n), 0) FROM live_steps WHERE live = ? AND by = ? AND v > ?", x.id, q.Me, q.V).Scan(&n); err != nil {
+			return err
+		}
+		out["mine"] = n
+	}
 	if x.rev != q.Rev {
 		out["text"] = x.text
 	}
@@ -309,6 +411,25 @@ func (c *call) liveJoin() error {
 		out["outside"] = is
 	}
 	return c.json(out)
+}
+
+// liveBroken begins anew, from what is in the file. That is only for pages visitors have written on. pageMu and lives.mu are held.
+func (c *call) liveBroken(id, key, p string) error {
+	res, err := c.a.db.Exec("DELETE FROM live WHERE id = ?1 AND space = ?2 AND path = ?3 AND EXISTS (SELECT 1 FROM guest_pages WHERE space = ?2 AND path = ?3)", id, key, p)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil
+	}
+	if r := c.a.lives.rooms[id]; r != nil {
+		for _, l := range r.all {
+			l.end()
+		}
+		delete(c.a.lives.rooms, id)
+		c.a.lives.open.Delete(spotOf(key, p))
+	}
+	return nil
 }
 
 // liveEvents says what happens, as long as somebody listens.
@@ -322,7 +443,12 @@ func (c *call) liveEvents() error {
 	if err != nil {
 		return err
 	}
-	l, mine := &c.a.lives, &listener{me: me, name: c.p.Name, device: device(c.r.UserAgent()), person: c.p.ID, news: make(chan []byte, liveQueue), over: make(chan struct{})}
+	l, mine := &c.a.lives, &listener{me: me, device: device(c.r.UserAgent()), person: c.whose(), news: make(chan []byte, liveQueue), over: make(chan struct{})}
+	if c.sh != nil {
+		mine.name, mine.share, mine.visitor = guestCalled(c.query("name")), c.sh.id, c.sh.visitor
+	} else {
+		mine.name = c.p.Name
+	}
 	err = func() error {
 		l.mu.Lock()
 		defer l.mu.Unlock()
@@ -332,18 +458,18 @@ func (c *call) liveEvents() error {
 		r, all, own := l.rooms[x.id], 0, 0
 		for _, o := range l.rooms {
 			for _, y := range o.all {
-				if all++; y.person == c.p.ID {
+				if all++; y.same(mine) {
 					own++
 				}
 			}
 		}
-		if all >= liveOfAll || own >= liveOfOne || r != nil && len(r.all) >= liveOnPage {
+		if all >= liveOfAll || own >= liveOfOne || r != nil && len(r.all) >= liveOnPage || c.sh != nil && !l.fits(r, mine) {
 			return no(429, "wait")
 		}
 		// what happened since: again from the database, now that nothing can come in between
 		var is, oldest, saved, turn int64
 		var rev string
-		if err := c.a.db.QueryRow("SELECT v, path, saved, turn, rev, coalesce((SELECT min(s.v - s.n) FROM live_steps s WHERE s.live = live.id), v) FROM live WHERE id = ?", x.id).Scan(&is, &x.path, &saved, &turn, &rev, &oldest); errors.Is(err, sql.ErrNoRows) || err == nil && (v > is || v < oldest) {
+		if err := c.a.db.QueryRow("SELECT v, path, saved, turn, rev, coalesce((SELECT min(s.v - s.n) FROM live_steps s WHERE s.live = live.id), v) FROM live WHERE id = ?", x.id).Scan(&is, &x.path, &saved, &turn, &rev, &oldest); errors.Is(err, sql.ErrNoRows) || err == nil && (v > is || v < oldest || v < liveFrom(me)) {
 			return no(410, "over")
 		} else if err != nil {
 			return err
@@ -370,7 +496,11 @@ func (c *call) liveEvents() error {
 		for used[mine.color] {
 			mine.color++
 		}
-		b, err := json.Marshal(map[string]any{"since": list, "saved": saved, "turn": turn, "rev": rev}) // it may have been written down while they were away
+		first := map[string]any{"since": list, "saved": saved, "turn": turn, "rev": rev} // it may have been written down while they were away
+		if c.sh != nil {
+			first["name"] = path.Base(x.path) // and it may be called something else
+		}
+		b, err := json.Marshal(first)
 		if err != nil {
 			return err
 		}
@@ -406,7 +536,13 @@ func (c *call) liveEvents() error {
 			}
 		case <-tick.C:
 			now := &call{a: c.a, w: c.w, r: c.r, ip: c.ip} // are they still who they were, and may they still see it?
-			if now.whoAsks(false) != nil || now.p == nil || now.p.ID != c.p.ID {
+			if c.sh != nil {
+				h, err := now.shareBy()
+				if err != nil || !now.isIn(h) {
+					return nil
+				}
+				now.sh = h
+			} else if now.whoAsks(false) != nil || now.p == nil || now.p.ID != c.p.ID {
 				return nil
 			}
 			if _, _, err := now.liveOf(x.id, me); err != nil || !send([]byte(":\n\n")) {
@@ -484,8 +620,9 @@ func (c *call) liveAdd(id, me string, v int64, steps []json.RawMessage, at spots
 		return 0, err
 	}
 	defer tx.Rollback()
-	var is, saved int64
-	if err := tx.QueryRow("SELECT v, saved FROM live WHERE id = ?", id).Scan(&is, &saved); errors.Is(err, sql.ErrNoRows) {
+	var is, saved, load int64
+	var key, p string
+	if err := tx.QueryRow("SELECT v, saved, load, space, path FROM live WHERE id = ?", id).Scan(&is, &saved, &load, &key, &p); errors.Is(err, sql.ErrNoRows) {
 		return 0, no(410, "over")
 	} else if err != nil {
 		return 0, err
@@ -503,11 +640,19 @@ func (c *call) liveAdd(id, me string, v int64, steps []json.RawMessage, at spots
 	if err != nil {
 		return 0, err
 	}
+	if c.sh != nil {
+		if load+int64(len(list)) > guestAhead || deep(list, guestDeep) {
+			return 0, no(413, "big")
+		}
+		if err := guestWrote(tx, key, p, c.a.now()); err != nil {
+			return 0, err
+		}
+	}
 	v += int64(len(steps))
 	if _, err := tx.Exec("INSERT INTO live_steps (live, v, n, by, steps) VALUES (?, ?, ?, ?, ?)", id, v, len(steps), me, list); err != nil {
 		return 0, err
 	}
-	if _, err := tx.Exec("UPDATE live SET v = ? WHERE id = ?", v, id); err != nil {
+	if _, err := tx.Exec("UPDATE live SET v = ?, load = load + ? WHERE id = ?", v, len(list), id); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -543,6 +688,14 @@ func (c *call) liveDo() error {
 	}
 	c.a.lives.mu.Lock()
 	defer c.a.lives.mu.Unlock()
+	var news func()
+	if c.sh != nil {
+		r, l, err := c.guestIn(x.id, q.Me, 0, q.Steps)
+		if err != nil {
+			return err
+		}
+		news = func() { c.guestNews(r, l) }
+	}
 	if len(q.Steps) == 0 {
 		if r := c.a.lives.rooms[x.id]; r != nil && len(q.At) > 0 {
 			r.tell(map[string]any{"at": q.At, "by": q.Me, "v": q.V}, q.Me)
@@ -550,6 +703,9 @@ func (c *call) liveDo() error {
 		return nil
 	}
 	v, err := c.liveAdd(x.id, q.Me, q.V, q.Steps, q.At)
+	if err == nil && news != nil {
+		news()
+	}
 	return c.sayIf(err, map[string]any{"v": v})
 }
 
@@ -574,7 +730,7 @@ func (c *call) liveSave() error {
 	if len(q.Fixes) == 0 {
 		q.Fixes = json.RawMessage("[]")
 	}
-	if !bytes.HasPrefix(q.Fixes, []byte("[")) || len(q.Sum) > 40 || len(q.Has) > 40 {
+	if !bytes.HasPrefix(q.Fixes, []byte("[")) || len(q.Sum) > 40 || len(q.Has) > 40 || strings.ContainsRune(q.Text, 0) { // nobody could read that page any more
 		return no(400, "question")
 	}
 	c.a.pageMu.Lock()
@@ -582,6 +738,24 @@ func (c *call) liveSave() error {
 	x, s, err := c.liveOf(c.r.PathValue("id"), q.Me)
 	if err != nil {
 		return err
+	}
+	if c.sh != nil {
+		if len(q.Fixes) > guestFixes || deep(q.Fixes, guestDeep) {
+			return no(413, "big")
+		}
+		c.a.lives.mu.Lock()
+		r, l, err := c.guestIn(x.id, q.Me, 50000+len(q.Text)+len(q.Fixes), q.Steps)
+		if err == nil {
+			c.guest = l.called()
+			err = guestWrote(c.a.db, x.key, x.path, c.a.now())
+		}
+		if err == nil && len(q.Steps) > 0 { // else they only write down what others have done
+			c.guestNews(r, l)
+		}
+		c.a.lives.mu.Unlock()
+		if err != nil {
+			return err
+		}
 	}
 	was, e, err := c.a.readPage(s, x.path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -608,18 +782,30 @@ func (c *call) liveSave() error {
 	at := e.Time.Unix()
 	if was != q.Text {
 		c.together = x.saved > 0 // who writes first begins a version, as always; the others go on with it
-		if at, err = c.pagePut(s, x.path, e, q.Text, false, 0); err != nil {
+		keep := false            // but what was there before a visitor wrote is one in any case, whoever writes it down
+		if !x.guest {
+			if err := c.a.db.QueryRow("SELECT ? OR EXISTS (SELECT 1 FROM live_steps WHERE live = ? AND v > ? AND substr(by, 1, 1) = ?)", c.sh != nil, x.id, x.saved, guestMark).Scan(&keep); err != nil {
+				return err
+			}
+		}
+		if at, err = c.pagePut(s, x.path, e, q.Text, keep, 0); err != nil {
 			return err
 		}
+		x.guest = x.guest || keep
 	}
 	is := rev(q.Text)
 	c.a.lives.mu.Lock()
 	defer c.a.lives.mu.Unlock()
-	if _, err := c.a.db.Exec("UPDATE live SET saved = ?, turn = ?, rev = ?, text = ?, fixes = ?, sum = ?, seen = ? WHERE id = ?", v, x.turn+1, is, q.Text, string(q.Fixes), q.Sum, c.a.now().Unix(), x.id); err != nil {
+	if _, err := c.a.db.Exec("UPDATE live SET saved = ?, turn = ?, rev = ?, text = ?, fixes = ?, sum = ?, seen = ?, guest = ?, load = 0 WHERE id = ?", v, x.turn+1, is, q.Text, string(q.Fixes), q.Sum, c.a.now().Unix(), x.guest, x.id); err != nil {
 		return err
 	}
 	if _, err := c.a.db.Exec("DELETE FROM live_steps WHERE live = ? AND v <= ?", x.id, v-liveKept); err != nil {
 		return err
+	}
+	if x.guest { // steps of visitors may be large ones
+		if _, err := c.a.db.Exec("DELETE FROM live_steps WHERE live = ?1 AND v <= ?2 AND (SELECT sum(length(steps)) FROM live_steps WHERE live = ?1) > ?3", x.id, v, 2*guestAhead); err != nil {
+			return err
+		}
 	}
 	said := map[string]any{"saved": v, "turn": x.turn + 1, "rev": is, "time": at, "by": q.Me, "has": q.Has}
 	if r := c.a.lives.rooms[x.id]; r != nil {

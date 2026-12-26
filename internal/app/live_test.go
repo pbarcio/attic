@@ -18,21 +18,23 @@ type ear struct {
 	me    string
 	news  chan obj
 	stop  func()
-	who   int // people there, when it last heard of it
-	first obj // what it was told first
+	who   int    // people there, when it last heard of it
+	first obj    // what it was told first
+	door  string // the address, and what has to be in every question. A visitor has another one
+	more  string
 }
 
 // listen opens a page together with others. from: the version it knows; -1: the one it has just been told.
 func (b *browser) listen(space, p string) (*ear, obj) {
 	b.h.t.Helper()
 	m := b.must("POST", "/api/live", obj{"space": space, "path": p}).m
-	e := &ear{b: b, id: m["id"].(string), me: m["me"].(string)}
+	e := &ear{b: b, id: m["id"].(string), me: m["me"].(string), door: "/api/live"}
 	e.hear(int(m["v"].(float64)))
 	return e, m
 }
 
 func (e *ear) at(v int) string {
-	return "/api/live/" + e.id + "?me=" + url.QueryEscape(e.me) + "&v=" + fmt.Sprint(v)
+	return e.door + "/" + e.id + "?me=" + url.QueryEscape(e.me) + "&v=" + fmt.Sprint(v) + e.more
 }
 
 func (e *ear) hear(v int) {
@@ -115,7 +117,7 @@ func doing(names ...string) []obj {
 
 func (e *ear) do(v int, names ...string) int {
 	e.b.h.t.Helper()
-	return int(e.b.must("POST", "/api/live/"+e.id, obj{"me": e.me, "v": v, "steps": doing(names...)}).m["v"].(float64))
+	return int(e.b.must("POST", e.door+"/"+e.id+"?"+e.more, obj{"me": e.me, "v": v, "steps": doing(names...)}).m["v"].(float64))
 }
 
 func TestLive(t *testing.T) {
@@ -159,6 +161,12 @@ func TestLive(t *testing.T) {
 	}
 	if x := a.done(3); x != "a1 a2 b1" {
 		t.Fatal(x)
+	}
+	// who comes back hears how much of what they did had arrived
+	for v, n := range []float64{2, 2, 0} { // a1 and a2 went together
+		if m := sam.must("POST", "/api/live", obj{"space": "shared", "path": p, "me": a.me, "v": v}).m; m["mine"] != n {
+			t.Fatal(v, m["mine"])
+		}
 	}
 	// where somebody is goes to the others
 	kim.must("POST", "/api/live/"+b.id, obj{"me": b.me, "v": 3, "at": []int{4, 9}})

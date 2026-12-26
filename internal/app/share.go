@@ -29,7 +29,7 @@ type share struct {
 	token, kind, title, message, password string
 	p                                     *Person // whose it is
 	expires, maxViews, views, downloads   int64
-	notify, off, comments                 bool
+	notify, off, comments, writing        bool
 	created, seen                         int64
 	space, dir                            string // request: where the files go
 	maxFiles, maxBytes, gotFiles, gotSize int64
@@ -43,10 +43,10 @@ const (
 	visitFor     = 12 * time.Hour
 )
 
-const shareRow = "h.id, h.token, h.kind, h.title, h.message, h.password, h.expires, h.max_views, h.views, h.downloads, h.notify, h.off, h.created, h.seen, h.space, h.dir, h.max_files, h.max_bytes, h.got_files, h.got_bytes, h.comments"
+const shareRow = "h.id, h.token, h.kind, h.title, h.message, h.password, h.expires, h.max_views, h.views, h.downloads, h.notify, h.off, h.created, h.seen, h.space, h.dir, h.max_files, h.max_bytes, h.got_files, h.got_bytes, h.comments, h.writing"
 
 func (h *share) row() []any {
-	return []any{&h.id, &h.token, &h.kind, &h.title, &h.message, &h.password, &h.expires, &h.maxViews, &h.views, &h.downloads, &h.notify, &h.off, &h.created, &h.seen, &h.space, &h.dir, &h.maxFiles, &h.maxBytes, &h.gotFiles, &h.gotSize, &h.comments}
+	return []any{&h.id, &h.token, &h.kind, &h.title, &h.message, &h.password, &h.expires, &h.maxViews, &h.views, &h.downloads, &h.notify, &h.off, &h.created, &h.seen, &h.space, &h.dir, &h.maxFiles, &h.maxBytes, &h.gotFiles, &h.gotSize, &h.comments, &h.writing}
 }
 
 func (h *share) sender() sender { return sender{p: h.p, share: h.id, visitor: h.visitor} }
@@ -64,6 +64,7 @@ type wish struct {
 	Expires, Views       int64
 	Notify, Off          bool
 	Comments             *bool // may whoever has it comment on pages; nil: as it is
+	Writing              *bool // and write on them
 	MaxFiles, MaxBytes   int64
 	Kind                 string
 	Items                []place
@@ -175,8 +176,8 @@ func (c *call) shareNew() error {
 	} else if there > 0 {
 		return no(409, "linktaken")
 	}
-	res, err := tx.Exec("INSERT INTO shares (token, kind, person, title, message, password, expires, max_views, notify, created, space, dir, max_files, max_bytes, comments) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		tok, q.Kind, c.p.ID, q.Title, q.Message, password, q.Expires, q.Views, q.Notify, c.a.now().Unix(), dirSpace, dir, q.MaxFiles, q.MaxBytes, q.Comments != nil && *q.Comments && q.Kind == shareFiles)
+	res, err := tx.Exec("INSERT INTO shares (token, kind, person, title, message, password, expires, max_views, notify, created, space, dir, max_files, max_bytes, comments, writing) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		tok, q.Kind, c.p.ID, q.Title, q.Message, password, q.Expires, q.Views, q.Notify, c.a.now().Unix(), dirSpace, dir, q.MaxFiles, q.MaxBytes, q.Comments != nil && *q.Comments && q.Kind == shareFiles, q.Writing != nil && *q.Writing && q.Kind == shareFiles)
 	if err != nil {
 		return err
 	}
@@ -215,7 +216,7 @@ func (c *call) shareList() error {
 	out := []map[string]any{}
 	for _, h := range list {
 		m := map[string]any{"id": h.id, "kind": h.kind, "title": h.title, "message": h.message, "link": c.a.link(h.token), "password": h.password != "", "expires": h.expires, "maxViews": h.maxViews, "views": h.views, "downloads": h.downloads,
-			"notify": h.notify, "off": h.off, "comments": h.comments, "created": h.created, "seen": h.seen, "over": c.a.over(h) != nil}
+			"notify": h.notify, "off": h.off, "comments": h.comments, "writing": h.writing, "created": h.created, "seen": h.seen, "over": c.a.over(h) != nil}
 		if h.kind == shareRequest {
 			m["to"] = map[string]any{"space": c.spaceName(h.space), "path": h.dir}
 			m["maxFiles"], m["maxBytes"], m["files"], m["bytes"] = h.maxFiles, h.maxBytes, h.gotFiles, h.gotSize
@@ -285,8 +286,12 @@ func (c *call) shareChange() error {
 	if q.Comments != nil {
 		h.comments = *q.Comments && h.kind == shareFiles
 	}
-	_, err = c.a.db.Exec("UPDATE shares SET title = ?, message = ?, password = ?, expires = ?, max_views = ?, notify = ?, off = ?, max_files = ?, max_bytes = ?, comments = ? WHERE id = ?",
-		q.Title, q.Message, h.password, q.Expires, q.Views, q.Notify, q.Off, q.MaxFiles, q.MaxBytes, h.comments, h.id)
+	if q.Writing != nil {
+		h.writing = *q.Writing && h.kind == shareFiles
+	}
+	_, err = c.a.db.Exec("UPDATE shares SET title = ?, message = ?, password = ?, expires = ?, max_views = ?, notify = ?, off = ?, max_files = ?, max_bytes = ?, comments = ?, writing = ? WHERE id = ?",
+		q.Title, q.Message, h.password, q.Expires, q.Views, q.Notify, q.Off, q.MaxFiles, q.MaxBytes, h.comments, h.writing, h.id)
+	c.a.lives.sent(h.id) // whoever may still come does so by themselves
 	return err
 }
 
@@ -296,6 +301,7 @@ func (c *call) shareDrop() error {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n > 0 {
+		c.a.lives.sent(c.id())
 		c.a.unseal()
 	}
 	return nil
@@ -556,7 +562,7 @@ func (c *call) shareOpen() error {
 	}
 	out := map[string]any{"kind": h.kind, "title": h.title, "message": h.message, "by": h.p.Name, "expires": h.expires, "password": h.password != ""}
 	if h.kind == shareFiles {
-		out["comments"] = h.comments
+		out["comments"], out["writing"] = h.comments, h.writing
 	}
 	if h.kind == shareRequest {
 		out["maxFiles"], out["maxBytes"] = max(h.maxFiles-h.gotFiles, 0), max(h.maxBytes-h.gotSize, 0)
@@ -682,7 +688,7 @@ func (c *call) linked(key, top, p, link string) (string, error) {
 	if page.Is(to) || (!embed && !disk.Within(to, page.Stem(p))) {
 		return "", no(404, "gone")
 	}
-	return to, nil
+	return to, c.a.guestSees(key, p, to)
 }
 
 func (c *call) sharedList() error {

@@ -6,7 +6,7 @@
 // server says to itself) everybody writes by themselves, and Attic asks what to do if two did at once.
 import * as P from '/vendor/prose.js';
 import { schema, read, write } from './markdown.js';
-import { at, hear, enter, bring, adopt, keep, between, heard, sum, sumOf } from './meet.js';
+import { at, hear, enter, bring, adopt, keep, between, heard, sane, sum, sumOf } from './meet.js';
 import { h, get, post, put, where, Trouble } from './lib.js';
 
 let never = false, silent = 0, worked = false; // never: nothing comes through here
@@ -45,12 +45,17 @@ export const others = () => new P.Plugin({ key, state: {
  *   heard()        the page was changed  head()        what is at the top of the file was changed
  *   moved(path)    it is somewhere else  gone(by)      it was thrown away
  *   talk()         something was said about it
+ *   sent()         everything that was done here has reached the server, and somebody is there who writes it down
+ *   door           for visitors who came with a link: { at, page(), more(), name() }: the addresses, what has to be in every one, and what they are called
+ *   named(name)    what the file is called: visitors don't hear where it goes
+ *   over(e)        it is over for good. Without this everybody writes by themselves from then on
  */
 export function live(p, o) {
-  const { view } = p.editor;
+  const { view } = p.editor, door = o.door || { at: '/api/live', page: () => `/api/page?${where(p)}`, more: () => '' };
+  const line1 = (more = '') => `${door.at}/${id}?${[more, door.more()].filter(Boolean).join('&')}`;
   let id = '', me = '', ready = false, off = false, ended = false, paused = false, state = null; // state: when the page isn't on the screen any more
   let was = view.state.doc, since = [], known = true, turn = 0, merged = null, outside = false; // was: the page when it was last written down; since: what was done after that; known: p.saved is that page
-  let who = [], queue = [], pumping = null, opening = null, line = null, tries = 0, fails = 0, lately = 0, going = Promise.resolve();
+  let mended = false, ill = '', who = [], queue = [], pumping = null, opening = null, line = null, tries = 0, fails = 0, lately = 0, going = Promise.resolve();
   let pushing = 0, resting = 0, again = 0, merging = 0, spot = '', composed = 0;
 
   const now = () => state || view.state, doc = () => now().doc, page = () => at(now());
@@ -111,20 +116,28 @@ export function live(p, o) {
         else if (!(e instanceof Trouble)) broken(e);
         if (tries > 1) { who = []; people(); }
         if (never) id = ''; // each one by themselves, then
+        if ((off || never) && !ended) o.over?.(off ? e : new Trouble('line'));
         else if (!off) again = setTimeout(open, Math.min(30000, 400 * 2 ** tries++) * (0.7 + Math.random() * 0.6));
       } finally { opening = null; }
     })();
     return opening;
   }
   async function join() {
-    const d = await post('/api/live', { space: p.space, path: p.path, rev: p.rev }), t = d.text ?? p.saved, r = read(t);
+    const from = p.sent || { me, v: page().v }, d = await post(o.door ? `${door.at}?${door.more()}` : door.at, { ...(from.me && page().mine.length && { me: from.me, v: from.v }), ...(!o.door && { space: p.space, path: p.path, ...(ill && { broken: ill }) }), rev: p.rev }), t = d.text ?? p.saved, r = read(t);
+    ill = '';
     if (ended) throw new Trouble('offline');
     sync();
-    const base = through(r.doc, heard(schema, d.fixes)), list = d.steps.flatMap((b) => heard(schema, b.steps).map((step) => ({ step, by: b.by })));
-    if (d.sum && sumOf(base) !== d.sum) { off = true; throw new Trouble('over'); } // two that read the same text differently can't write together
-    const all = through(base, list.map((x) => x.step));
+    const { doc: base } = sane(r.doc, d.fixes), list = [];
+    let all = base;
+    for (const b of d.steps) { const x = sane(all, b.steps); all = x.doc; list.push(...x.steps.map((step) => ({ step, by: b.by }))); }
+    if (d.sum && sumOf(base) !== d.sum) { // two that read the same text differently can't write together
+      if (o.door || mended) { off = true; throw new Trouble('over'); }
+      ill = d.id; mended = true; // unless it is because of a visitor: then it begins anew
+      throw new Trouble('over', 410);
+    }
     if (p.tried?.text === t) confirm(p.tried.n); // it was written down, only the answer got lost
-    p.tried = null;
+    else confirm(d.mine); // the same, if it went to the others
+    p.tried = p.sent = null;
     const before = doc();
     apply(enter(now(), all, d.v).tr);
     ({ id, me, turn } = d);
@@ -135,10 +148,10 @@ export function live(p, o) {
     if (d.outside) queue.push({ outside: d.outside });
   }
   /** What was done by whoever is here is known now. */
-  function confirm(n) { const s = page(); apply(hear(now(), s.mine.slice(0, n).map(({ step }) => ({ step, by: 'me' })), 'me', s.v).tr); }
+  function confirm(n) { const s = page(); if (n) apply(hear(now(), s.mine.slice(0, n).map(({ step }) => ({ step, by: 'me' })), 'me', s.v).tr); }
 
   async function listen() {
-    const stop = new AbortController(), res = await quick(fetch(`/api/live/${id}?me=${encodeURIComponent(me)}&v=${page().v}`, { signal: stop.signal, credentials: 'same-origin' }).catch(() => { throw new Trouble('offline'); }), 15000).catch((e) => { stop.abort(); throw e; });
+    const stop = new AbortController(), res = await quick(fetch(line1(`me=${encodeURIComponent(me)}&v=${page().v}${door.name ? `&name=${encodeURIComponent(door.name())}` : ''}`), { signal: stop.signal, credentials: 'same-origin' }).catch(() => { throw new Trouble('offline'); }), 15000).catch((e) => { stop.abort(); throw e; });
     if (!res.ok) { const { error } = await res.json().catch(() => ({})); if (res.status === 401) dispatchEvent(new Event('attic:out')); throw new Trouble(error || 'trouble', res.status); }
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader(), my = { stop };
     let got = null, rest = '';
@@ -165,7 +178,7 @@ export function live(p, o) {
   }
   const hang = () => { ready = false; line?.stop.abort(); line = null; };
   /** Something doesn't fit. Coming in anew puts it right: what was written here is kept. */
-  function broken(e) { console.warn('writing together:', e); hang(); id = ''; queue = []; if (++fails > 3) off = true; }
+  function broken(e) { console.warn('writing together:', e); hang(); id = ''; queue = []; if (++fails > 3) { off = true; o.over?.(new Trouble('over')); } }
 
   // -- what comes
 
@@ -194,10 +207,13 @@ export function live(p, o) {
     return pumping;
   }
   async function take(m) {
-    const list = (m.since || []).filter((b) => b.v > page().v).flatMap((b) => heard(schema, b.steps).map((step) => ({ step, by: b.by })));
+    let last = page().v; // what was done here comes twice: as the answer, and with the news
+    const news = (m.since || []).filter((b) => b.v > last && (last = b.v)), list = [];
+    let last1 = page().doc;
+    for (const b of news) { const x = news.every((y) => y.by === me) ? { steps: heard(schema, b.steps) } : sane(last1, b.steps); last1 = x.doc; list.push(...x.steps.map((step) => ({ step, by: b.by }))); }
     if (list.length) {
       sync();
-      const { v } = page(), last = m.since.at(-1).v;
+      const { v } = page();
       if (v + list.length !== last) throw new Error(`${v} and ${list.length} aren't ${last}`);
       const { tr, steps } = hear(now(), list, me), before = doc();
       apply(tr);
@@ -205,6 +221,7 @@ export function live(p, o) {
       steps.forEach((step, i) => since.push({ step, by: list[i].by, v: v + i + 1 }));
       if (list.some((x) => x.by !== me)) { show(); rest(); }
     }
+    if (m.name) o.named?.(m.name);
     if (m.at) there(m);
     if (m.who) { if (m.who.some((x) => !who.some((y) => y.id === x.id))) spot = ''; ({ who } = m); people(); if (outside) queue.push({ outside: true }); if (together()) push(); }
     if ('saved' in m) await saved(m);
@@ -237,7 +254,7 @@ export function live(p, o) {
     if (t === undefined) {
       t = write(was, p.page);
       if (sum(t) !== m.has) { // other letters, or another head
-        const d = await get(`/api/page?${where(p)}`).catch(() => null);
+        const d = await get(door.page()).catch(() => null);
         t = d?.rev === m.rev ? d.text : undefined;
         if (t !== undefined) { sync(); letters(read(t), ...(p.source ? [] : [was, doc()])); show(); } // who writes it as text keeps their own
       }
@@ -253,7 +270,7 @@ export function live(p, o) {
     clearTimeout(merging);
     const later = (ms) => { merging = setTimeout(() => { if (outside) { queue.push({ outside: true, now: true }); pump(); } }, ms); };
     if (rank() && !mine1) { later(rank() * 2500); return; }
-    const d = await get(`/api/page?${where(p)}`).catch(() => null);
+    const d = await get(door.page()).catch(() => null);
     if (!d) { later(3000); return; }
     outside = false;
     if (d.rev === p.rev) return;
@@ -279,16 +296,16 @@ export function live(p, o) {
     const s = page(), n = Math.min(s.mine.length, 500), steps = s.mine.slice(0, n).map((x) => x.step.toJSON()), { anchor, head } = now().selection, here = p.source || n < s.mine.length || !spot && !view.hasFocus() ? null : [anchor, head], key1 = `${here}`;
     if (!n && (!here || key1 === spot)) return;
     try {
-      const r = await post(`/api/live/${id}`, { me, v: s.v, steps, ...(here && { at: here }) });
+      const r = await post(line1(), { me, v: s.v, steps, ...(here && { at: here }) });
       if (here) spot = key1;
       if (n) { queue.push({ since: [{ v: r.v, by: me, steps }] }); await pump(); }
     } catch (e) {
-      if (e.status === 410) { hang(); id = ''; open(); return; }
-      if (e.code !== 'behind') throw e;
-      await nap(60); // what is missing is on its way
+      if ([403, 404, 410].includes(e.status)) { hang(); if (e.status === 410) id = ''; open(); return; } // coming back tells what it is
+      if (e.code !== 'behind' && e.status !== 429) throw e;
+      await nap(e.status === 429 ? 2000 : 60); // what is missing is on its way
       await pump();
     }
-    if (page().mine.length) push();
+    if (page().mine.length) push(); else o.sent?.();
   }
   /** Writes the page down, with everything that was done. */
   const save = () => go(async () => {
@@ -300,14 +317,14 @@ export function live(p, o) {
       const s = page();
       if (s.mine.length > 1000) { // somebody has written for long without a connection
         const steps = s.mine.slice(0, 1000).map((x) => x.step.toJSON());
-        try { queue.push({ since: [{ v: (await post(`/api/live/${id}`, { me, v: s.v, steps })).v, by: me, steps }] }); } catch (e) { if (e.code !== 'behind' && e.status !== 410) throw e; i++; if (e.status === 410) { hang(); id = ''; } else { await nap(100); await open(); } }
+        try { queue.push({ since: [{ v: (await post(line1(), { me, v: s.v, steps })).v, by: me, steps }] }); } catch (e) { if (e.code !== 'behind' && e.status !== 410) throw e; i++; if (e.status === 410) { hang(); id = ''; } else { await nap(100); await open(); } }
         continue;
       }
       const steps = s.mine.map((x) => x.step.toJSON()), t = text(), d = doc(), r = read(t), same = r.doc.eq(d), { headNew } = p;
       if (t === p.saved && known && !steps.length && !since.length && !merged) return;
       p.headNew = false;
       try {
-        const m = await put(`/api/live/${id}`, { me, v: s.v, steps, text: t, base: p.rev, fixes: same ? [] : between(r.doc, d).steps.map((x) => x.toJSON()), sum: sumOf(d), has: sum(t) });
+        const m = await put(line1(), { me, v: s.v, steps, text: t, base: p.rev, fixes: same ? [] : between(r.doc, d).steps.map((x) => x.toJSON()), sum: sumOf(d), has: sum(t) });
         if (steps.length) queue.push({ since: [{ v: m.saved, by: me, steps }] });
         queue.push({ ...m, text: t });
         await pump();
@@ -322,7 +339,7 @@ export function live(p, o) {
     throw new Trouble('offline');
   });
   /** What others have done and nobody writes down (they went away) is written down here. */
-  function rest() { clearTimeout(resting); resting = setTimeout(() => { if (since.length && ready && !p.dirty) save().catch(() => {}); }, 6000 + rank() * 2000); }
+  function rest() { clearTimeout(resting); resting = setTimeout(() => { if (since.length && ready && !p.dirty) save().catch(() => {}); }, 6000 + rank() * 2000 + (o.door ? 15000 : 0)); }
 
   return {
     open, sync, text, mine, doc,
@@ -331,10 +348,18 @@ export function live(p, o) {
     /** Does this page belong to a session? Before that, everybody saves by themselves. */
     async joined() { if (opening && !id) await opening; return !!id && !off; },
     save, push,
+    /** What nobody knows of yet, for when the page is opened again. Not more than that: what has reached the server comes from there, and would be there twice. */
+    kept() {
+      sync();
+      const { v, doc: base, mine: list } = page(), t = write(base, p.page);
+      return list.length ? { me, v, base: t, fixes: between(read(t).doc, base).steps.map((x) => x.toJSON()), sum: sumOf(base), steps: list.map((x) => x.step.toJSON()), text: text() } : null;
+    },
     /** The page was written down without a session. */
     alone(n) { confirm(n); was = page().doc; since = []; known = true; open(); },
     /** Nobody looks at it: the others needn't be told, and it catches up later. */
     pause() { if (paused) return; paused = true; hang(); clearTimeout(again); who = []; people(); },
+    /** The same page, under another name. */
+    again() { hang(); clearTimeout(again); open(); },
     wake() { paused = false; tries = 0; if (ready && Date.now() - lately > 40000) hang(); open(); },
     /** Where somebody is. */
     goTo(who1) { const x = key.getState(view.state).all.get(who1); return x ? Math.min(x.h, doc().content.size) : -1; },

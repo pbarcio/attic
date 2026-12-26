@@ -60,6 +60,12 @@ func (a *App) indexPage(key string, e disk.Entry, text string) (id int64, err er
 		return 0, err
 	}
 	defer tx.Rollback()
+	var had map[string]bool
+	if err := tx.QueryRow("SELECT id FROM pages WHERE space = ? AND path = ?", key, e.Path).Scan(&id); err == nil {
+		had = map[string]bool{}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return 0, err
+	}
 	if err := tx.QueryRow(`INSERT INTO pages (space, path, icon, mtime, size) VALUES (?, ?, ?, ?, ?) ON CONFLICT (space, path) DO UPDATE SET icon = excluded.icon, mtime = excluded.mtime, size = excluded.size RETURNING id`,
 		key, e.Path, page.Icon(text), e.Time.Unix(), e.Size).Scan(&id); err != nil {
 		return 0, err
@@ -68,6 +74,22 @@ func (a *App) indexPage(key string, e disk.Entry, text string) (id int64, err er
 		return 0, err
 	}
 	if _, err := tx.Exec("INSERT INTO page_text (rowid, title, body) VALUES (?, ?, ?)", id, page.Stem(e.Name), page.Plain(text)); err != nil {
+		return 0, err
+	}
+	rows, err := tx.Query("SELECT path, embed FROM page_links WHERE page = ?", id)
+	if err != nil {
+		return 0, err
+	}
+	for rows.Next() {
+		var to string
+		var embed bool
+		if err := rows.Scan(&to, &embed); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		had[to] = embed
+	}
+	if err := rows.Close(); err != nil {
 		return 0, err
 	}
 	if _, err := tx.Exec("DELETE FROM page_links WHERE page = ?", id); err != nil {
@@ -79,6 +101,9 @@ func (a *App) indexPage(key string, e disk.Entry, text string) (id int64, err er
 				return 0, err
 			}
 		}
+	}
+	if err := guestLinks(tx, id, key, e.Path, had, a.now()); err != nil {
+		return 0, err
 	}
 	if err := propsIn(tx, id, text); err != nil {
 		return 0, err
@@ -181,6 +206,15 @@ func (a *App) relink(key, from, to string) {
 		}
 	}
 	rows.Close()
+	for _, q := range []string{ // they are the same links as before, and no new ones
+		"UPDATE OR REPLACE guest_links SET dest = ? || substr(dest, length(?) + 1) WHERE space = ? AND " + strings.ReplaceAll(below, "path", "dest"),
+		"UPDATE OR REPLACE page_links SET path = ? || substr(path, length(?) + 1) WHERE page IN (SELECT id FROM pages WHERE space = ?) AND " + below,
+	} {
+		if _, err := a.db.Exec(q, to, from, key, from, from, from); err != nil {
+			a.log.Printf("links to %s: %v", from, err)
+			return
+		}
+	}
 	moved := func(p, from, to string) string {
 		if p == from || strings.HasPrefix(p, from+"/") {
 			return to + p[len(from):]
@@ -449,7 +483,11 @@ func (c *call) pageSaved(s *disk.Space, p, text string, begins bool) error {
 		return err
 	}
 	now := c.a.now().Unix()
-	_, err := c.a.db.Exec("UPDATE pages SET by = ?, saved = ?, began = iif(?, ?, began) WHERE space = ? AND path = ?", c.author(), now, begins, now, s.Key, p)
+	if c.sh != nil { // who of those that live here wrote last stays there: it is them who hear of comments
+		_, err := c.a.db.Exec("UPDATE pages SET guest = ?, saved = ?, began = iif(?, ?, began) WHERE space = ? AND path = ?", c.guest, now, begins, now, s.Key, p)
+		return err
+	}
+	_, err := c.a.db.Exec("UPDATE pages SET by = ?, guest = '', saved = ?, began = iif(?, ?, began) WHERE space = ? AND path = ?", c.author(), now, begins, now, s.Key, p)
 	return err
 }
 
@@ -490,9 +528,9 @@ func (c *call) pageSave() error {
 	return c.sayIf(err, map[string]any{"rev": rev(q.Text), "time": at})
 }
 
-// lastBy says who has written on a page last.
+// lastBy says who has written on a page last. A visitor is nobody by number.
 func (c *call) lastBy(key, p string) (who string, by int64, err error) {
-	err = c.a.db.QueryRow("SELECT p.by, coalesce(h.name, (SELECT k.name FROM sessions k WHERE k.id = -p.by), '') FROM pages p LEFT JOIN people h ON h.id = p.by WHERE p.space = ? AND p.path = ?", key, p).Scan(&by, &who)
+	err = c.a.db.QueryRow("SELECT iif(p.guest = '', p.by, 0), iif(p.guest = '', coalesce(h.name, (SELECT k.name FROM sessions k WHERE k.id = -p.by), ''), p.guest) FROM pages p LEFT JOIN people h ON h.id = p.by WHERE p.space = ? AND p.path = ?", key, p).Scan(&by, &who)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
@@ -513,11 +551,11 @@ func (c *call) pagePut(s *disk.Space, p string, e disk.Entry, text string, keep 
 	if err := c.a.db.QueryRow("SELECT began, saved FROM pages WHERE space = ? AND path = ?", s.Key, p).Scan(&began, &saved); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return 0, err
 	}
-	if err := c.a.room(c.p, s, int64(len(text))); err != nil {
+	if err := c.a.room(c.payer(), s, int64(len(text))); err != nil {
 		return 0, err
 	}
 	now := c.a.now()
-	begins := by != c.author() && !c.together || now.Sub(time.Unix(saved, 0)) > pagePause || now.Sub(time.Unix(began, 0)) > pageRun
+	begins := (by != c.author() || c.sh != nil && who != c.guest) && !c.together || now.Sub(time.Unix(saved, 0)) > pagePause || now.Sub(time.Unix(began, 0)) > pageRun
 	how := disk.Quietly
 	if begins || keep {
 		how = disk.Replace
@@ -538,7 +576,7 @@ func (c *call) pagePut(s *disk.Space, p string, e disk.Entry, text string, keep 
 	if err := c.pageSaved(s, p, text, begins); err != nil {
 		return 0, err
 	}
-	if begins {
+	if begins && c.sh == nil { // for visitors guestNews does it
 		c.note("write", s.Key, p, "")
 	}
 	e, err = s.Stat(p)
@@ -656,6 +694,9 @@ func (c *call) across(s *disk.Space, p string, to *disk.Space, dir, name string)
 		if at, err = c.a.move(to, at, dir, name, false); err != nil {
 			return "", err
 		}
+	}
+	if err := c.a.guestsAlong(s.Key, p, to.Key, at); err != nil {
+		return "", err
 	}
 	if err := c.a.indexTree(to, at); err != nil {
 		return "", err

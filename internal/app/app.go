@@ -91,7 +91,7 @@ func New(cfg Config, web fs.FS) (*App, error) {
 	a.unread, a.freshed = make(chan struct{}, 1), map[string]time.Time{}
 	a.jobs.all, a.jobs.turn, a.patience = map[string]*job{}, make(chan struct{}, jobsAtOnce), time.Second
 	a.davs.locks, a.davs.junk = map[string]webdav.LockSystem{}, map[string]*junk{}
-	a.lives.rooms = map[string]*room{}
+	a.lives.rooms, a.lives.tanks = map[string]*room{}, map[int64]*tank{}
 	a.lines.open, a.opened = map[int64]*held{}, map[string]time.Time{}
 	var secret string
 	if err := d.QueryRow("INSERT INTO settings (key, value) VALUES ('secret', ?) ON CONFLICT DO UPDATE SET value = value RETURNING value", token()).Scan(&secret); err != nil {

@@ -268,3 +268,34 @@ export function sum(s) {
 export const sumOf = (doc) => sum(JSON.stringify(doc.toJSON()));
 /** Steps as they came over the line. What isn't one is an error. */
 export const heard = (schema, list) => list.map((x) => Step.fromJSON(schema, x));
+
+const NOTHING = new ReplaceStep(0, 0, Slice.empty), DEEP = 100;
+/**
+ * Steps of others, done to doc. Not everybody has to mean well: with a share link, strangers may write too. What can't be done, or makes
+ * something no editor makes, everybody leaves out in the same way, and so all of them still have the same page. Gives it, and the steps.
+ */
+export function sane(doc, list) {
+  const steps = list.map((x) => {
+    try {
+      const step = Step.fromJSON(schema, x), places = ['from', 'to', 'gapFrom', 'gapTo', 'insert', 'pos'].map((k) => step[k]).filter((n) => n !== undefined);
+      if (!places.length || !places.every((n) => Number.isInteger(n) && n >= 0)) return NOTHING;
+      const { doc: next } = step.apply(doc), from = step.from ?? step.pos;
+      if (!next) return NOTHING;
+      check(next, from, step.getMap().map(Math.max(from, step.to ?? from + 1), 1), 0);
+      doc = next;
+      return step;
+    } catch { return NOTHING; }
+  });
+  return { doc, steps };
+}
+/** Is everything between two places what it says it is? */
+function check(node, from, to, depth) {
+  if (depth > DEEP) throw new RangeError('too deep');
+  node.forEach((n, at) => {
+    if (at + n.nodeSize < from || at > to) return;
+    n.type.checkContent(n.content); // the attributes were looked at when it was made
+    const marks = n.marks.reduce((all, m) => m.addToSet(all), []);
+    if (marks.length !== n.marks.length || !marks.every((m, i) => m.eq(n.marks[i])) || (n.isText && n.text.includes('\0'))) throw new RangeError('not as it should be');
+    check(n, from - at - 1, to - at - 1, depth + 1);
+  });
+}

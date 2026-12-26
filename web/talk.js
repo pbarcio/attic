@@ -306,7 +306,7 @@ export function talk(o) {
 
   const picked = () => {
     const s = getSelection(), v = o.view();
-    if (v.isDestroyed || card || !s.rangeCount || s.isCollapsed || !v.dom.contains(s.getRangeAt(0).commonAncestorContainer) || !s.toString().trim()) { pill?.remove(); pill = null; return; }
+    if (v.isDestroyed || v.editable || card || !s.rangeCount || s.isCollapsed || !v.dom.contains(s.getRangeAt(0).commonAncestorContainer) || !s.toString().trim()) { pill?.remove(); pill = null; return; }
     const r = s.getRangeAt(0), rects = r.getClientRects(), last = rects[rects.length - 1];
     if (!last) return;
     chosen = [v.posAtDOM(r.startContainer, r.startOffset), v.posAtDOM(r.endContainer, r.endOffset)]; // a finger on the button may take the selection away first

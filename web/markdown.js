@@ -5,7 +5,10 @@
 import { Schema, MarkdownIt, tableNodes } from '/vendor/prose.js';
 
 const text = (tag, cls) => ({ toDOM: () => [tag, cls ? { class: cls } : {}, 0] });
-const align = { align: { default: null, getFromDOM: (d) => d.style.textAlign || null, setDOMAttr: (v, a) => { if (v) a['data-align'] = v; } } };
+// what may be in the attributes: with several people on a page they come over the line, and not everybody has to mean well
+const text1 = (v) => { if (typeof v !== 'string' || v.includes('\0')) throw new RangeError('no text'); }, yes = 'boolean', number = (from = -1e9, to = 1e9) => (v) => { if (!Number.isInteger(v) || v < from || v > to) throw new RangeError('no such number'); }, or = (f) => (v) => { if (v !== null) f(v); };
+const wide = or((v) => { if (!Number.isFinite(v)) throw new RangeError('no such width'); });
+const align = { align: { default: null, validate: 'string|null', getFromDOM: (d) => d.style.textAlign || null, setDOMAttr: (v, a) => { if (v) a['data-align'] = v; } } };
 /** What is in a cell elsewhere can be several paragraphs; here it is one, with line breaks. (The element is a copy, nobody sees it.) */
 function flat(cell) {
   const BLOCK = 'p, div, li, h1, h2, h3, h4, h5, h6, ul, ol', make = (t) => cell.ownerDocument.createElement(t);
@@ -24,32 +27,32 @@ export const schema = new Schema({
   nodes: {
     doc: { content: 'block+' },
     paragraph: { content: 'inline*', group: 'block', parseDOM: [{ tag: 'p' }], ...text('p') },
-    heading: { attrs: { level: { default: 1 } }, content: 'inline*', group: 'block', defining: true, parseDOM: [1, 2, 3, 4, 5, 6].map((level) => ({ tag: `h${level}`, attrs: { level } })), toDOM: (n) => [`h${n.attrs.level}`, 0] },
+    heading: { attrs: { level: { default: 1, validate: number(1, 6) } }, content: 'inline*', group: 'block', defining: true, parseDOM: [1, 2, 3, 4, 5, 6].map((level) => ({ tag: `h${level}`, attrs: { level } })), toDOM: (n) => [`h${n.attrs.level}`, 0] },
     quote: { content: 'block+', group: 'block', defining: true, parseDOM: [{ tag: 'blockquote' }], ...text('blockquote') },
-    callout: { attrs: { kind: { default: 'NOTE' }, same: { default: false } }, content: 'block+', group: 'block', defining: true,
+    callout: { attrs: { kind: { default: 'NOTE', validate: text1 }, same: { default: false, validate: yes } }, content: 'block+', group: 'block', defining: true,
       parseDOM: [{ tag: 'div[data-callout]', getAttrs: (d) => ({ kind: d.dataset.callout }) }], toDOM: (n) => ['div', { class: `callout ${KIND(n.attrs.kind)}`, 'data-callout': n.attrs.kind }, 0] },
-    pre: { attrs: { lang: { default: '' } }, content: 'text*', marks: '', group: 'block', code: true, defining: true, parseDOM: [{ tag: 'pre', preserveWhitespace: 'full', getAttrs: (d) => ({ lang: d.dataset.lang || /language-(\S+)/.exec(d.querySelector('code')?.className || '')?.[1] || '' }) }], toDOM: (n) => ['pre', { 'data-lang': n.attrs.lang }, ['code', 0]] },
+    pre: { attrs: { lang: { default: '', validate: text1 } }, content: 'text*', marks: '', group: 'block', code: true, defining: true, parseDOM: [{ tag: 'pre', preserveWhitespace: 'full', getAttrs: (d) => ({ lang: d.dataset.lang || /language-(\S+)/.exec(d.querySelector('code')?.className || '')?.[1] || '' }) }], toDOM: (n) => ['pre', { 'data-lang': n.attrs.lang }, ['code', 0]] },
     math: { content: 'text*', marks: '', group: 'block', code: true, defining: true, parseDOM: [{ tag: 'div[data-math]', preserveWhitespace: 'full' }], toDOM: () => ['div', { 'data-math': '' }, 0] },
     raw: { content: 'text*', marks: '', group: 'block', code: true, defining: true, parseDOM: [{ tag: 'div[data-raw]', preserveWhitespace: 'full' }], toDOM: () => ['div', { 'data-raw': '', class: 'raw' }, 0] },
     rule: { group: 'block', parseDOM: [{ tag: 'hr' }], toDOM: () => ['hr'] },
-    fold: { attrs: { open: { default: false } }, content: 'summary block+', group: 'block', defining: true, parseDOM: [{ tag: 'div[data-fold]', getAttrs: (d) => ({ open: d.dataset.fold === 'open' }) }], toDOM: (n) => ['div', { class: 'folding', 'data-fold': n.attrs.open ? 'open' : '' }, ['div', 0]] },
+    fold: { attrs: { open: { default: false, validate: yes } }, content: 'summary block+', group: 'block', defining: true, parseDOM: [{ tag: 'div[data-fold]', getAttrs: (d) => ({ open: d.dataset.fold === 'open' }) }], toDOM: (n) => ['div', { class: 'folding', 'data-fold': n.attrs.open ? 'open' : '' }, ['div', 0]] },
     summary: { content: 'text*', marks: '', defining: true, parseDOM: [{ tag: 'div[data-summary]' }, { tag: 'summary' }], toDOM: () => ['div', { 'data-summary': '', class: 'summary' }, 0] },
-    footnote: { attrs: { id: {} }, content: 'block+', group: 'block', defining: true, parseDOM: [{ tag: 'div[data-footnote]', getAttrs: (d) => ({ id: d.dataset.footnote }) }], toDOM: (n) => ['div', { class: 'footnote', 'data-footnote': n.attrs.id }, 0] },
-    toc: { attrs: { src: { default: '[TOC]' } }, group: 'block', atom: true, selectable: true, parseDOM: [{ tag: 'div[data-toc]', getAttrs: (d) => ({ src: d.dataset.toc }) }], toDOM: (n) => ['div', { 'data-toc': n.attrs.src }] },
-    bullets: { attrs: { tight: { default: true } }, content: 'item+', group: 'block', parseDOM: [{ tag: 'ul' }], ...text('ul') },
-    numbers: { attrs: { start: { default: 1 }, tight: { default: true } }, content: 'item+', group: 'block', parseDOM: [{ tag: 'ol', getAttrs: (d) => ({ start: d.start || 1 }) }], toDOM: (n) => ['ol', n.attrs.start === 1 ? {} : { start: n.attrs.start }, 0] },
-    item: { attrs: { done: { default: null } }, content: 'block+', defining: true, parseDOM: [{ tag: 'li', getAttrs: (d) => { const b = d.querySelector(':scope > input[type=checkbox], :scope > p > input[type=checkbox], :scope > label input[type=checkbox]'); return { done: b ? b.checked : d.dataset.done ? d.dataset.done === 'yes' : null }; } }], toDOM: (n) => ['li', n.attrs.done === null ? {} : { 'data-done': n.attrs.done ? 'yes' : 'no' }, 0] },
+    footnote: { attrs: { id: { validate: text1 } }, content: 'block+', group: 'block', defining: true, parseDOM: [{ tag: 'div[data-footnote]', getAttrs: (d) => ({ id: d.dataset.footnote }) }], toDOM: (n) => ['div', { class: 'footnote', 'data-footnote': n.attrs.id }, 0] },
+    toc: { attrs: { src: { default: '[TOC]', validate: text1 } }, group: 'block', atom: true, selectable: true, parseDOM: [{ tag: 'div[data-toc]', getAttrs: (d) => ({ src: d.dataset.toc }) }], toDOM: (n) => ['div', { 'data-toc': n.attrs.src }] },
+    bullets: { attrs: { tight: { default: true, validate: yes } }, content: 'item+', group: 'block', parseDOM: [{ tag: 'ul' }], ...text('ul') },
+    numbers: { attrs: { start: { default: 1, validate: number() }, tight: { default: true, validate: yes } }, content: 'item+', group: 'block', parseDOM: [{ tag: 'ol', getAttrs: (d) => ({ start: d.start || 1 }) }], toDOM: (n) => ['ol', n.attrs.start === 1 ? {} : { start: n.attrs.start }, 0] },
+    item: { attrs: { done: { default: null, validate: 'boolean|null' } }, content: 'block+', defining: true, parseDOM: [{ tag: 'li', getAttrs: (d) => { const b = d.querySelector(':scope > input[type=checkbox], :scope > p > input[type=checkbox], :scope > label input[type=checkbox]'); return { done: b ? b.checked : d.dataset.done ? d.dataset.done === 'yes' : null }; } }], toDOM: (n) => ['li', n.attrs.done === null ? {} : { 'data-done': n.attrs.done ? 'yes' : 'no' }, 0] },
     ...tableSpecs,
     text: { group: 'inline' },
-    image: { inline: true, group: 'inline', draggable: true, attrs: { src: {}, alt: { default: '' }, title: { default: '' }, width: { default: null }, height: { default: null }, side: { default: '' } },
+    image: { inline: true, group: 'inline', draggable: true, attrs: { src: { validate: text1 }, alt: { default: '', validate: text1 }, title: { default: '', validate: text1 }, width: { default: null, validate: wide }, height: { default: null, validate: wide }, side: { default: '', validate: (v) => { if (v !== '' && !(typeof v === 'string' && SIDE.test(v))) throw new RangeError('no such side'); } } },
       parseDOM: [{ tag: 'img', getAttrs: (d) => ({ src: d.dataset.src || d.getAttribute('src') || '', alt: d.alt || '', title: d.title || '', width: +d.dataset.width || null, height: null, side: SIDE.test(d.dataset.side) ? d.dataset.side : '' }) }], toDOM: (n) => ['img', { 'data-src': n.attrs.src, alt: n.attrs.alt, title: n.attrs.title || null, 'data-width': n.attrs.width, 'data-side': n.attrs.side || null }] },
-    formula: { inline: true, group: 'inline', atom: true, attrs: { tex: { default: '' } }, parseDOM: [{ tag: 'span[data-tex]', getAttrs: (d) => ({ tex: d.dataset.tex }) }], toDOM: (n) => ['span', { 'data-tex': n.attrs.tex }] },
-    note: { inline: true, group: 'inline', atom: true, attrs: { id: {} }, parseDOM: [{ tag: 'sup[data-note]', getAttrs: (d) => ({ id: d.dataset.note }), priority: 60 }], toDOM: (n) => ['sup', { class: 'fn', 'data-note': n.attrs.id }] },
-    html: { inline: true, group: 'inline', atom: true, attrs: { src: {} }, parseDOM: [{ tag: 'span[data-html]', getAttrs: (d) => ({ src: d.dataset.html }) }], toDOM: (n) => ['span', { 'data-html': n.attrs.src, class: 'raw' }, n.attrs.src] },
+    formula: { inline: true, group: 'inline', atom: true, attrs: { tex: { default: '', validate: text1 } }, parseDOM: [{ tag: 'span[data-tex]', getAttrs: (d) => ({ tex: d.dataset.tex }) }], toDOM: (n) => ['span', { 'data-tex': n.attrs.tex }] },
+    note: { inline: true, group: 'inline', atom: true, attrs: { id: { validate: text1 } }, parseDOM: [{ tag: 'sup[data-note]', getAttrs: (d) => ({ id: d.dataset.note }), priority: 60 }], toDOM: (n) => ['sup', { class: 'fn', 'data-note': n.attrs.id }] },
+    html: { inline: true, group: 'inline', atom: true, attrs: { src: { validate: text1 } }, parseDOM: [{ tag: 'span[data-html]', getAttrs: (d) => ({ src: d.dataset.html }) }], toDOM: (n) => ['span', { 'data-html': n.attrs.src, class: 'raw' }, n.attrs.src] },
     br: { inline: true, group: 'inline', selectable: false, linebreakReplacement: true, parseDOM: [{ tag: 'br' }], toDOM: () => ['br'] },
   },
   marks: {
-    link: { attrs: { href: {}, title: { default: '' } }, inclusive: false, parseDOM: [{ tag: 'a[href]', getAttrs: (d) => ({ href: d.dataset.href || d.getAttribute('href'), title: d.title || '' }) }], toDOM: (m) => ['a', { 'data-href': m.attrs.href, href: /^(https?:|mailto:|tel:)/i.test(m.attrs.href) ? m.attrs.href : '#', title: m.attrs.title || null, rel: 'noopener noreferrer', target: '_blank' }, 0] },
+    link: { attrs: { href: { validate: text1 }, title: { default: '', validate: text1 } }, inclusive: false, parseDOM: [{ tag: 'a[href]', getAttrs: (d) => ({ href: d.dataset.href || d.getAttribute('href'), title: d.title || '' }) }], toDOM: (m) => ['a', { 'data-href': m.attrs.href, href: /^(https?:|mailto:|tel:)/i.test(m.attrs.href) ? m.attrs.href : '#', title: m.attrs.title || null, rel: 'noopener noreferrer', target: '_blank' }, 0] },
     strong: { parseDOM: [{ tag: 'strong' }, { tag: 'b', getAttrs: (d) => d.style.fontWeight !== 'normal' && null }, { style: 'font-weight', getAttrs: (v) => /^(bold(er)?|[6-9]\d\d)$/.test(v) && null }], ...text('strong') },
     em: { parseDOM: [{ tag: 'em' }, { tag: 'i' }, { style: 'font-style=italic' }], ...text('em') },
     strike: { parseDOM: [{ tag: 's' }, { tag: 'del' }, { tag: 'strike' }, { style: 'text-decoration=line-through' }], ...text('s') },

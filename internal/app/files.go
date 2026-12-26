@@ -179,6 +179,9 @@ func (c *call) copy() error {
 		if err != nil {
 			return err
 		}
+		if err := c.a.guestsAlong(s.Key, p, to.Key, at); err != nil {
+			return err
+		}
 		if err := c.a.indexTree(to, at); err != nil {
 			return err
 		}

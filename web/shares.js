@@ -26,7 +26,7 @@ function options(kind, s, more) {
   const limited = sw(s?.maxViews), views = h('input', { type: 'number', min: '1', value: String(s?.maxViews || 10), hidden: !s?.maxViews, 'aria-label': 'Views' });
   limited.addEventListener('change', () => { views.hidden = !limited.checked; });
   const notify = sw(s ? s.notify : kind === 'request' && me.topic), name = h('input', { autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: '60', placeholder: 'summer-party' });
-  const says = sw(s?.comments), pages = s ? s.comments || !!s.items?.some((i) => /\.md$/i.test(i.path)) : more?.pages;
+  const says = sw(s?.comments), writes = sw(s?.writing), pages = s ? s.comments || s.writing || !!s.items?.some((i) => /\.md$/i.test(i.path)) : more?.pages;
   const GB = 1e9, room = h('input', { type: 'number', min: '0.1', step: 'any', value: String((s?.maxBytes || 50 * GB) / GB), 'aria-label': 'GB' }), files = h('input', { type: 'number', min: '1', value: String(s?.maxFiles || 1000), 'aria-label': 'Files' });
   const el = [
     h('label.field', h('span', 'Title'), title), h('label.field', h('span', 'Message (if you like)'), message),
@@ -35,13 +35,14 @@ function options(kind, s, more) {
     h('label.opt', h('div', h('b', 'View limit'), h('small', 'Closes itself after so many visitors')), limited), views,
     h('label.opt', h('div', h('b', kind === 'request' ? 'Tell me when files arrive' : 'Tell me when it’s opened'), h('small', me.topic ? 'A notification on your phone' : 'Set up notifications in your account first')), notify),
     pages && h('label.opt', h('div', h('b', 'Comments'), h('small', 'Whoever has the link can say something about the page. They don’t see what you say among yourselves')), says),
+    pages && h('label.opt', h('div', h('b', 'Writing'), h('small', 'Whoever has the link can change the page, at the same moment as you. What was there before stays in the history')), writes),
     h('details.more', h('summary', 'More'), !s && h('label.field', h('span', 'A name for the link instead of random letters'), name),
       kind === 'request' && [h('label.field', h('span', 'At most so many GB'), room), h('label.field', h('span', 'At most so many files'), files)]),
   ];
   if (s && kind !== 'request') el.pop();
   const value = () => {
     if (locked.checked && !password.value && !s?.password) { password.focus(); throw new Error('Please enter a password.'); }
-    return { title: title.value, message: message.value, expires, views: limited.checked ? Math.max(1, Number(views.value) || 1) : 0, notify: notify.checked, ...(pages && { comments: says.checked }), ...(!s && { name: name.value }),
+    return { title: title.value, message: message.value, expires, views: limited.checked ? Math.max(1, Number(views.value) || 1) : 0, notify: notify.checked, ...(pages && { comments: says.checked, writing: writes.checked }), ...(!s && { name: name.value }),
       ...(!locked.checked ? { password: '' } : password.value ? { password: password.value } : {}), ...(kind === 'request' && { maxBytes: Math.round((Number(room.value) || 50) * GB), maxFiles: Math.round(Number(files.value) || 1000) }) };
   };
   return { el, value, title };
@@ -155,7 +156,7 @@ export async function page() {
     const link = !over && (!sealed || key), what = sealed ? `${many(s.files, 'file')}, ${size(s.bytes)} · ${many(s.views, 'view')}` : asks ? `Into ${s.to.path.split('/').pop() || SPACES[s.to.space]} · ${s.files ? `${many(s.files, 'file')}, ${size(s.bytes)} so far` : 'nothing yet'}` : `${s.items.length > 1 ? `${many(s.items.length, 'thing')} · ` : ''}${many(s.views, 'view')}${s.downloads ? ` · ${many(s.downloads, 'download')}` : ''}${s.seen ? ` · last ${when(s.seen).toLowerCase()}` : ''}`;
     return h('div.share', { class: over ? 'over' : '' }, sealed ? h('span.ic.k-code', icon('lock')) : asks ? h('span.ic.k-folder', icon('inbox')) : tile({ ...(first || { name: s.title }), until: 1 }), h('div', h('b', { title: s.title }, s.title), h('small', what),
       h('div.badges', s.off ? badge('x', 'Paused', 'warn') : s.expires && left <= 0 ? badge('clock', 'Over', 'warn') : full(s) ? badge('eye', 'All views used', 'warn') : s.expires ? badge('clock', left < DAY ? 'Less than a day left' : `${many(Math.ceil(left / DAY), 'day')} left`, left < 2 * DAY ? 'warn' : '') : badge('clock', 'Without an end'),
-        sealed && badge('lock', key ? 'Encrypted' : 'Encrypted, link only on the device it was made on'), s.password && badge('key', 'Password'), s.maxViews > 0 && !full(s) && badge('eye', `${s.views} of ${s.maxViews} views`), s.notify && badge('bell', 'Tells you'), s.items?.some((i) => i.gone) && badge('warn', s.items.every((i) => i.gone) ? 'The files are gone' : 'Some files are gone', 'warn'))),
+        sealed && badge('lock', key ? 'Encrypted' : 'Encrypted, link only on the device it was made on'), s.password && badge('key', 'Password'), s.maxViews > 0 && !full(s) && badge('eye', `${s.views} of ${s.maxViews} views`), s.writing && badge('edit', 'Others can write'), s.notify && badge('bell', 'Tells you'), s.items?.some((i) => i.gone) && badge('warn', s.items.every((i) => i.gone) ? 'The files are gone' : 'Some files are gone', 'warn'))),
     h('div.btns', link && h('button.btn.ghost.small', { onclick: act(() => copyText(s.link)) }, icon('copy'), 'Copy link'), quick(s.title, (at) => menu(at, [
       link && ['copy', 'Copy the link', () => copyText(s.link)], link && !sealed && ['qr', 'QR code, send', () => made(s, s.title, 'The link is copied.')], link && ['eye', 'See what others see', () => { window.open(s.link, '_blank', 'noopener'); }],
       asks ? ['folder', 'Open the folder', () => { location.hash = to('files', s.to.space, s.to.path); }] : !!first && !first.gone && ['folder', 'Show in its folder', () => { location.hash = to('files', first.space, first.path.split('/').slice(0, -1).join('/')); }],

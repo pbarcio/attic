@@ -55,6 +55,7 @@ class One {
     const m = this.inbox.shift();
     if (!m) return;
     if ('saved' in m) { this.known = { doc: this.doc(m.saved), since: this.known.since.filter((x) => x.v > m.saved) }; const now = M.at(this.state); if (now.v === m.saved && write(now.doc, this.page) !== m.text) { others++; M.adopt(this.page, now.doc, read(m.text)); } return; }
+    if (m.by !== this.name) { const { steps } = M.sane(M.at(this.state).doc, m.steps); if (JSON.stringify(steps) !== JSON.stringify(m.steps)) throw new Error(`an honest step was left out: ${JSON.stringify(m.steps)}`); }
     const list = M.heard(schema, m.steps).map((step) => ({ step, by: m.by })), { v } = M.at(this.state), { tr, steps } = M.hear(this.state, list, this.name);
     this.go(tr);
     steps.forEach((step, i) => this.known.since.push({ v: v + i + 1, step }));

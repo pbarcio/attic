@@ -15,6 +15,7 @@ import { fromTemplate, fieldsIn, called, KNOWN } from './templates.js';
 import { counted, brief1, countDialog } from './count.js';
 import { talk, passages, spoken } from './talk.js';
 import { live, others } from './live.js';
+import { company, meet, status } from './here.js';
 import { props, setProp, isTags } from './props.js';
 import { facts } from './facts.js';
 import { asked, sifted, catalog, bar, about } from './sift.js';
@@ -303,10 +304,6 @@ export async function clean() { await flush().catch(() => {}); return !now?.dirt
 const text = (p) => p.live.text();
 /** Shows another text: somebody else has written, or the page was moved. */
 function show1(p, t) { p.folded = foldedNames(p.editor.view.state); p.page = read(t); p.editor.replace(p.page.doc); if (p.source) { p.shown = t; p.source.set(t); } p.talk.place(true); p.facts.draw(); }
-function status(p, what) {
-  p.badge.className = `badge ${{ saved: 'ok', saving: '', waiting: 'warn', quarrel: 'warn' }[what]}`;
-  p.badge.replaceChildren(icon({ saved: 'check', saving: 'up', waiting: 'warn', quarrel: 'warn' }[what]), { saved: 'Saved', saving: 'Saving', waiting: 'Kept on this device', quarrel: 'Not saved' }[what]);
-}
 async function store(p, more = {}) {
   clearTimeout(p.timer);
   p.first = 0;
@@ -314,7 +311,7 @@ async function store(p, more = {}) {
   p.saving = (async () => {
     p.live.sync();
     p.dirty = false;
-    status(p, 'saving');
+    status(p.badge, 'saving');
     try {
       if (await p.live.joined()) await p.live.save(); // with everybody who has the page open
       else {
@@ -329,7 +326,7 @@ async function store(p, more = {}) {
       }
       p.tries = 0;
       forget(p);
-      if (!p.dirty) { status(p, 'saved'); p.live.open(); }
+      if (!p.dirty) { status(p.badge, 'saved'); p.live.open(); }
       if (!p.source && !p.editor.view.isDestroyed) p.talk.settle();
     } catch (e) {
       if (e.status) p.tried = null;
@@ -337,8 +334,8 @@ async function store(p, more = {}) {
       if (p.gone) return;
       p.dirty = true;
       remember(draftKey(p), JSON.stringify({ text: text(p), base: p.rev, at: Date.now() }));
-      if (e.code === 'changed') { status(p, 'quarrel'); quarrel(p, e.params); return; }
-      status(p, 'waiting');
+      if (e.code === 'changed') { status(p.badge, 'quarrel'); quarrel(p, e.params); return; }
+      status(p.badge, 'waiting');
       if (!(e instanceof Trouble) || !(e.code === 'offline' || e.status >= 500)) throw e;
       if (p === now) p.timer = setTimeout(() => store(p).catch(oops), Math.min(60000, 2000 * 2 ** (p.tries = (p.tries || 0) + 1)));
     }
@@ -454,7 +451,7 @@ export async function page([space, ...rest], { at, talk: said } = {}) {
   post('/api/opened', { space, path }).catch(() => {});
   for (let k = up(key); k && k !== TOP; k = up(k)) opened.add(`${space}/${k}`);
   const old = draft({ space, path }), mine = old && old.text !== d.text ? old.text : null;
-  const p = { space, path, rev: mine ? old.base : d.rev, saved: d.text, time: d.time, page: read(mine ?? d.text), badge: h('span.badge.ok'), note: h('div'), here: h('button.here', { type: 'button', hidden: true, onclick: () => menu(p.here, p.people.map((x) => [face(x), x.me ? `You, ${x.device}` : x.name, () => meet(p, x)])) }), people: [], dirty: false, folded: (remember(foldKey({ space, path })) || '').split('\n') };
+  const p = { space, path, rev: mine ? old.base : d.rev, saved: d.text, time: d.time, page: read(mine ?? d.text), badge: h('span.badge.ok'), note: h('div'), here: company(async (x) => { if (p.source) await asText(p); meet(p, x); }), dirty: false, folded: (remember(foldKey({ space, path })) || '').split('\n') };
   if (old && !mine) forget(p);
   now = p;
   const toc = h('nav.toc', { 'aria-label': 'On this page' }), outline = (doc) => { listBtn.hidden = !contents(toc, p.editor, doc); };
@@ -467,7 +464,7 @@ export async function page([space, ...rest], { at, talk: said } = {}) {
     p.dirty = true;
     p.first ||= Date.now(); // who goes on writing is saved now and then too
     clearTimeout(p.timer);
-    if (!p.note.firstChild) { p.timer = setTimeout(() => store(p).catch(oops), soon1 ? 0 : Math.max(0, Math.min(1000, p.first + 10000 - Date.now()))); if (p.badge.textContent === 'Saved') status(p, 'saving'); } else remember(draftKey(p), JSON.stringify({ text: text(p), base: p.rev, at: Date.now() }));
+    if (!p.note.firstChild) { p.timer = setTimeout(() => store(p).catch(oops), soon1 ? 0 : Math.max(0, Math.min(1000, p.first + 10000 - Date.now()))); if (p.badge.textContent === 'Saved') status(p.badge, 'saving'); } else remember(draftKey(p), JSON.stringify({ text: text(p), base: p.rev, at: Date.now() }));
     p.live.push();
     p.redraw();
   };
@@ -489,8 +486,8 @@ export async function page([space, ...rest], { at, talk: said } = {}) {
     },
   });
   p.live = live(p, {
-    people: (list) => people(p, list), heard: () => p.redraw(), talk: () => p.talk.load().catch(() => {}), moved: (to1) => p.relocate(to1).catch(() => {}), gone: (by) => gone(p, by),
-    saved() { if (!p.live.mine() && !p.headNew && !p.saving) { p.dirty = false; clearTimeout(p.timer); forget(p); status(p, 'saved'); } },
+    people: p.here.set, sent() { if (!p.headNew) forget(p); }, heard: () => p.redraw(), talk: () => p.talk.load().catch(() => {}), moved: (to1) => p.relocate(to1).catch(() => {}), gone: (by) => gone(p, by),
+    saved() { if (!p.live.mine() && !p.headNew && !p.saving) { p.dirty = false; clearTimeout(p.timer); forget(p); status(p.badge, 'saved'); } },
     head() { known(p); if (p === now) { p.facts.look(); drawIcon(pic, headValue(p.page.head, 'icon')); drawTree(); } },
   });
   const name = h('textarea.doc-title', { rows: 1, 'aria-label': 'Title', maxlength: '200', spellcheck: 'false', placeholder: 'Untitled' }, title), grow = () => { name.style.height = 'auto'; name.style.height = `${name.scrollHeight}px`; };
@@ -557,28 +554,12 @@ export async function page([space, ...rest], { at, talk: said } = {}) {
   };
   p.stop = watch(p);
   counting(p);
-  status(p, 'saved');
-  if (mine) { p.dirty = true; status(p, 'waiting'); store(p).catch(oops); } else p.live.open();
+  status(p.badge, 'saved');
+  if (mine) { p.dirty = true; status(p.badge, 'waiting'); store(p).catch(oops); } else p.live.open();
   outline(p.page.doc);
   setTimeout(() => { grow(); if (at) goTo(p, at); if (fresh === path) { fresh = ''; if (/^Untitled( \(\d+\))?$/.test(title)) { name.focus(); name.select(); } else p.editor.focus(true); } });
-  return framed(h('div.doc-bar', crumbs, h('div.btns', p.here, p.badge, listBtn, talkBtn, h('button.btn.ghost.small.only-wide', { title: 'Write it as Markdown, and back (Ctrl /)', onclick: act(() => asText(p)) }, icon('code'), 'Markdown'), h('button.btn.ghost.small.only-wide', { onclick: act(() => past(p, side)) }, icon('history'), 'History'), h('button.btn.primary.small.give', { 'aria-label': 'Share', onclick: act(async () => { await flush(); await share(node()); }) }, icon('link'), h('span', 'Share')), h('button.icon-btn', { 'aria-label': 'More', onclick: more }, icon('more')))), p.note,
+  return framed(h('div.doc-bar', crumbs, h('div.btns', p.here.el, p.badge, listBtn, talkBtn, h('button.btn.ghost.small.only-wide', { title: 'Write it as Markdown, and back (Ctrl /)', onclick: act(() => asText(p)) }, icon('code'), 'Markdown'), h('button.btn.ghost.small.only-wide', { onclick: act(() => past(p, side)) }, icon('history'), 'History'), h('button.btn.primary.small.give', { 'aria-label': 'Share', onclick: act(async () => { await flush(); await share(node()); }) }, icon('link'), h('span', 'Share')), h('button.icon-btn', { 'aria-label': 'More', onclick: more }, icon('more')))), p.note,
     p.cols = h('div.doc-cols', article, toc, side), p.count);
-}
-const face = (x) => h('span.ava', { class: `who-${x.color % 8}` }, [...x.name][0].toUpperCase());
-/** Who else has the page open. */
-function people(p, list) {
-  p.people = list;
-  p.here.hidden = !list.length;
-  p.here.setAttribute('aria-label', p.here.title = `Here too: ${list.map((x) => (x.me ? `you, ${x.device}` : x.name)).join(', ')}`);
-  p.here.replaceChildren(...list.slice(0, 3).map(face), ...(list.length > 3 ? [h('span.ava.more', `+${list.length - 3}`)] : []));
-}
-/** Goes to where somebody is writing. */
-async function meet(p, x) {
-  if (p.source) await asText(p);
-  const pos = p.live.goTo(x.id), { view } = p.editor;
-  if (pos < 0) { toast(`${x.me ? 'You haven’t' : `${x.name} hasn’t`} put the cursor anywhere${x.me ? ' there' : ''} yet.`); return; }
-  reveal(view, pos);
-  scrollBy({ top: view.coordsAtPos(pos).top - innerHeight / 3, behavior: 'smooth' });
 }
 /** Somebody has thrown the page away that is open here. Nothing that is written on it can be saved there any more. */
 function gone(p, by) {

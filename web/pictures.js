@@ -31,11 +31,11 @@ export const pictureView = (env, large) => (node, view, pos) => {
   const dom = h('span.pic');
   let img = null, frame = null, grip = null;
   const draw = () => {
-    const n = node, src = env.picture(n.attrs.src), missing = (text) => { img = frame = null; dom.replaceChildren(h('span.missing', icon('image'), h('span', n.attrs.alt || brief(n.attrs.src)), h('small', text))); };
+    const n = node, src = env.picture(n.attrs.src), missing = (text, again) => { img = frame = null; dom.again = again; dom.replaceChildren(h('span.missing', icon('image'), h('span', n.attrs.alt || brief(n.attrs.src)), h('small', text))); };
     dom.className = `pic ${n.attrs.side}${dom.classList.contains('chosen') ? ' chosen' : ''}`;
     if (!src) { missing('A picture on another website'); return; }
     img = h('img', { alt: n.attrs.alt, title: n.attrs.title || null, loading: 'lazy', decoding: 'async', src, width: n.attrs.width, height: n.attrs.width && n.attrs.height, draggable: false });
-    img.addEventListener('error', () => missing('The picture isn’t there'));
+    img.addEventListener('error', () => missing('The picture isn’t there', draw));
     const own = img;
     if (!env.write) img.addEventListener('click', () => { if (!own.closest('a')) large(own.src); });
     frame = h('span.frame', img, grip);

@@ -35,28 +35,33 @@ function hero(s, line, ...buttons) {
 // ---- pages: shown as what they are, with the ones below them
 
 const isPage = (i) => !i.folder && /.\.md$/i.test(i.name) && i.size < 3e6, stem = (n) => n.replace(/\.md$/i, ''), up = (p) => p.split('/').slice(0, -1).join('/');
-let shown = null, said = null;
-/** One page. i: { item, path, name }; trail: how one came here: [[name, f], …] */
-async function paper(s, i, trail, put) {
-  const [{ edit, jump }, { read, headValue }, { talk, passages }, res] = await Promise.all([import('./editor.js'), import('./markdown.js'), s.comments ? import('./talk.js') : {}, fetch(rawUrl(i, 'text=1'))]);
+let shown = null, said = null, pen = null;
+/** One page. i: { item, path, name }; trail: how one came here: [[name, f], …]; put(i, back, writes) shows another one, or the same one to write on. */
+async function paper(s, i, trail, put, writes) {
+  await pen?.flush(); // what is written there is written down first
+  const [{ edit, jump }, { read, headValue }, { talk, passages }, { along, called: pen1, introduce, kept } = {}, res] = await Promise.all([import('./editor.js'), import('./markdown.js'), s.comments ? import('./talk.js') : {}, s.writing ? import('./along.js') : {}, fetch(rawUrl(i, 'text=1'))]);
   if (!res.ok) throw new Trouble('gone');
   const { doc, head } = read(await res.text()), pic = headValue(head, 'icon'), title = stem(i.name), folders = s.items.filter((x) => x.folder), top = s.items.find((x) => x.item === i.item);
   const at = i.path && top.folder ? `${top.name}/${i.path}` : i.name; // where it is, seen from the folder the shared things are in
   const spot = (p) => { const f = folders.find((x) => p.startsWith(`${x.name}/`)); if (f) return { item: f.item, path: p.slice(f.name.length + 1), name: p.split('/').pop(), share: token }; return s.items.find((x) => x.name === p); };
   const linked = (src, how, more = '') => `/api/s/${token}/${how}?item=${i.item}&path=${encodeURIComponent(i.path)}&link=${encodeURIComponent(src)}${more}`;
-  said?.end(); said = null;
-  shown?.destroy();
-  shown = edit({
-    doc, write: false, marks: talk ? [passages((id) => said.look(id))] : [],
+  const about = `item=${i.item}&path=${encodeURIComponent(i.path)}`, name = h('h1.doc-title', title);
+  const around = {
     picture: (src) => { if (/^data:image\/(png|jpeg|gif|webp);/i.test(src)) return src; const p = resolve(up(at), src); return !p ? '' : /\.(gif|svg)$/i.test(p) || !hasPicture({ name: p }) ? linked(src, 'raw') : linked(src, 'thumb', '&large=1'); },
     follow: (href) => {
       if (href.startsWith('#')) { jump(href.slice(1)); return; }
       const p = resolve(up(at), href), x = p && spot(p);
       if (p && /\.md$/i.test(p)) { if (x) act(() => put(x))(); else toast('That page wasn’t shared with you.', { bad: true }); } else if (p) save(linked(href, 'raw', '&download=1')); else if (/^(https?:|mailto:|tel:)/i.test(href)) window.open(href, '_blank', 'noopener,noreferrer'); else toast('That link leads nowhere here.', { bad: true });
     },
-  });
+  };
+  const next = s.writing && (writes || (!pen && kept(about) && pen1())) ? await along(`/api/s/${token}`, about, { around, ...(talk && { say: (view, range) => said.press(view, range), look: (id) => said.look(id), talk: () => said.load().catch(() => {}) }), named: (t) => { name.textContent = document.title = t; }, done: () => put(i, true) }) : null;
+  await pen?.leave();
+  said?.end(); said = null;
+  shown?.destroy();
+  pen = next;
+  shown = pen ? pen.editor : edit({ doc, write: false, marks: talk ? [passages((id) => said.look(id))] : [], ...around });
   const mine = spot(`${stem(at)}/x.md`), dir = mine && up(mine.path), below = mine ? (await get(`/api/s/${token}/files?item=${mine.item}&path=${encodeURIComponent(dir)}`).catch(() => ({ items: [] }))).items.filter(isPage) : [];
-  const side = h('aside.past', { hidden: true }), n = h('span', 'Comments'), about = `item=${i.item}&path=${encodeURIComponent(i.path)}`, called = () => remember('guest') || '';
+  const side = h('aside.past', { hidden: true }), n = h('span', 'Comments'), called = () => remember('guest') || '';
   if (talk) {
     const { view: own } = shown;
     said = talk({
@@ -66,23 +71,23 @@ async function paper(s, i, trail, put) {
     said.load().catch(oops);
   }
   document.title = title;
+  const small = (label, sign, onclick) => h('button.btn.ghost.small', { title: label, 'aria-label': label, onclick }, icon(sign), !s.writing && label); // with four of them there is no room for all the words
   return [trail.length > 0 && h('div.crumbs', trail.flatMap(([name, f], n) => [n > 0 && icon('chev'), h('a', { href: '#', onclick: (e) => { e.preventDefault(); act(f)(e); } }, name)]), icon('chev'), h('b', title)),
-    h('div.doc-head', pic && h('span.doc-icon', pic), h('h1.doc-title', title)), h('div.by', h('span', `${s.by} shared this with you · ${when(i.time || res.headers.get('Last-Modified') && Date.parse(res.headers.get('Last-Modified')) / 1000)}`), ...badges(s), talk && h('button.btn.ghost.small', { onclick: () => said.toggle() }, icon('talk'), n), h('button.btn.ghost.small', { onclick: () => print() }, icon('print'), 'Print'), h('button.btn.ghost.small', { onclick: () => save(rawUrl(i, 'download=1')) }, icon('down'), 'Download')),
-    !trail.length && s.message && h('p.dialog-text', s.message), side, shown.el,
+    h('div.doc-head', pic && h('span.doc-icon', pic), name), h('div.by', h('span', `${s.by} shared this with you · ${when(i.time || res.headers.get('Last-Modified') && Date.parse(res.headers.get('Last-Modified')) / 1000)}`), ...badges(s), talk && h('button.btn.ghost.small', { onclick: () => said.toggle() }, icon('talk'), n), ...(pen ? [] : [small('Print', 'print', () => print()), small('Download', 'down', () => save(rawUrl(i, 'download=1'))), s.writing && h('button.btn.primary.small', { onclick: act(async () => { if (pen1() || await introduce()) await put(i, true, true); }) }, icon('edit'), 'Write along')])),
+    !trail.length && s.message && h('p.dialog-text', s.message), pen?.bar, pen?.note, side, shown.el, pen && h('div.doc-rest', { onclick: () => shown.focus(true, true) }),
     below.length > 0 && h('section.below', h('h2', below.length === 1 ? 'One more page' : `${below.length} more pages`), h('div.sheets', below.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).map((x) => h('button.sheet', { onclick: act(() => put({ ...x, item: mine.item, share: token })) }, h('span.sheet-pic', icon('page')), h('b', stem(x.name)), h('small', when(x.time))))))];
 }
 /** A page, with or without the ones below it. Going back works as on any website. */
 async function book(s, first) {
   const trail = [];
-  const put = async (x, back) => {
-    const same = trail.findIndex((t) => t.item === x.item && t.path === x.path);
-    if (same >= 0) trail.length = same;
-    const parts = await paper(s, x, trail.map((t) => [stem(t.name), () => put(t)]), put);
-    trail.push(x);
+  const put = async (x, back, writes) => {
+    const same = trail.findIndex((t) => t.item === x.item && t.path === x.path), stay = same >= 0 && same === trail.length - 1, before = same >= 0 ? trail.slice(0, same) : [...trail];
+    const parts = await paper(s, x, before.map((t) => [stem(t.name), () => put(t)]), put, writes);
+    trail.splice(0, trail.length, ...before, x);
     if (!back) history.pushState({ page: trail.map(({ item, path, name, time }) => ({ item, path, name, time })) }, '');
     page(...parts, h('p.foot-note', `From ${s.by}’s own server with Attic.`));
     document.querySelector('.pub').classList.add('paper');
-    scrollTo(0, 0);
+    if (!stay) scrollTo(0, 0);
   };
   await put(first, true);
   history.replaceState({ page: [first] }, '');
@@ -110,10 +115,10 @@ async function files(s) {
       !items.length && empty('folder', s.items.length ? 'This folder is empty' : 'The files are gone', s.items.length ? '' : `${s.by} may have deleted them.`)].filter(Boolean));
   }
   /** A page among other files. */
-  async function read1(i) {
-    const parts = await paper(s, i, [[crumbs.length ? crumbs.at(-1).name : s.title, () => (crumbs.length ? back(crumbs.length) : back(0))]], read1);
+  async function read1(i, stay, writes) {
+    const parts = await paper(s, i, [[crumbs.length ? crumbs.at(-1).name : s.title, async () => { await pen?.leave(); said?.end(); shown?.destroy(); said = shown = pen = null; await (crumbs.length ? back(crumbs.length) : back(0)); }]], read1, writes);
     body.replaceChildren(...parts.flat().filter(Boolean));
-    scrollTo({ top: body.offsetTop - 20 });
+    if (!stay) scrollTo({ top: body.offsetTop - 20 });
   }
   async function into(i) {
     const slow = setTimeout(() => body.replaceChildren(spinner()), 250);

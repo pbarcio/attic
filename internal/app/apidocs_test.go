@@ -120,7 +120,7 @@ func TestReferenceHasAll(t *testing.T) {
 	}
 	for _, rt := range routes {
 		name := rt.method + " " + rt.path
-		usable := (rt.key != "" || rt.share || slices.Contains([]string{"/api/status", "/api/openapi.json"}, rt.path)) && !rt.dav
+		usable := (rt.key != "" || rt.share && !only(rt.path) || slices.Contains([]string{"/api/status", "/api/openapi.json"}, rt.path)) && !rt.dav
 		switch {
 		case usable && said[name] == "":
 			t.Errorf("a program can use %s, and the reference doesn't know it", name)

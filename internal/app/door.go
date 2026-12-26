@@ -48,7 +48,8 @@ type call struct {
 	ip   string
 	done bool // answered already
 
-	together bool // it is written for everybody who has the page open (live.go)
+	together bool   // it is written for everybody who has the page open (live.go)
+	guest    string // what a visitor is called who writes (guest.go)
 }
 
 func (c *call) json(v any) error {

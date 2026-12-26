@@ -52,6 +52,9 @@ func (c *call) via() string {
 
 // author is who writes a page. A program counts as somebody else: what it writes over is a version, also right after its person wrote.
 func (c *call) author() int64 {
+	if c.sh != nil {
+		return 0
+	}
 	if c.s != nil && c.s.Kind == "key" {
 		return -c.s.ID
 	}

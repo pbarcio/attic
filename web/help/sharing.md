@@ -9,9 +9,21 @@ Choose “Share” in the menu of a file, a folder or a page. Whoever has the li
 - **A view limit**: after so many visitors it closes itself.
 - **Tell me**: a notification on your phone when somebody opens it. That needs a topic under Account, “Notifications”.
 - **Comments**, for pages: whoever has the link can say something about the page or some of its words, with a name they choose. They see what came through this link and your answers, and nothing of what you say among yourselves.
+- **Writing**, for pages: whoever has the link can change the page, at the same moment as you. More about that below.
 - **A name** instead of a long random one, such as `/s/wedding`. Names can be guessed, so such a link needs a password.
 
 The link goes along when you move or rename what is in it. Under “Shares” you can change, pause and end your links. What somebody has downloaded stays with them.
+
+### Letting others write
+
+“Writing” is off until you turn it on for a link. Then whoever opens it can press “Write along”, says what they are called, and is on the page together with you: you see each other, and every word at once, as under “Writing together” in [Documents](documents.md).
+
+- **What they can do** is write on the pages this link leads to. They can’t rename or delete them, make new ones, or put in files of their own.
+- **What they can’t get at** is anything else of yours. A picture or link they write that leads to another file here stays empty for them.
+- **What was there before** is in the history of the page, from before the first visitor changed it. Names of visitors have “(guest)” behind them there and under “Activity”.
+- **It is over** the moment you turn it off, or pause or delete the link.
+
+Whoever gets the link can write, also if it was passed on. For a page that matters, add a password.
 
 ## Asking for files
 

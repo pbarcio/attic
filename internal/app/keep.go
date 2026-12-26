@@ -273,7 +273,14 @@ func (c *call) versionBack() error {
 		return err
 	}
 	if now != "" {
-		if err := c.a.versionNote(now, s.Key, at, before, c.p.Name); err != nil {
+		by := c.p.Name
+		if who, _, err := c.lastBy(s.Key, at); err == nil && who != "" { // of a page one knows who has written it
+			by = who
+		}
+		if err := c.a.versionNote(now, s.Key, at, before, by); err != nil {
+			return err
+		}
+		if _, err := c.a.db.Exec("UPDATE pages SET guest = '' WHERE space = ? AND path = ?", s.Key, at); err != nil {
 			return err
 		}
 	}
@@ -335,6 +342,9 @@ func (a *App) tidy() {
 		a.log.Printf("tidying: %v", err)
 	}
 	if err := a.liveEnds(); err != nil {
+		a.log.Printf("tidying: %v", err)
+	}
+	if err := a.guestsEnd(); err != nil {
 		a.log.Printf("tidying: %v", err)
 	}
 	a.unseal()

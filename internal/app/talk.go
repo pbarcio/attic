@@ -349,9 +349,9 @@ func (c *call) talkDrop() error {
 
 // ---- for whoever has a link
 
-// sharedPage is the page a guest may talk about.
-func (c *call) sharedPage() (*disk.Space, string, error) {
-	if !c.sh.comments {
+// sharedPage is the page a guest may talk about, or write on.
+func (c *call) sharedPage(may bool) (*disk.Space, string, error) {
+	if !may {
 		return nil, "", no(404, "gone")
 	}
 	s, p, _, err := c.inShare("")
@@ -366,7 +366,7 @@ func (c *call) sharedPage() (*disk.Space, string, error) {
 }
 
 func (c *call) sharedTalk() error {
-	s, p, err := c.sharedPage()
+	s, p, err := c.sharedPage(c.sh.comments)
 	if err != nil {
 		return err
 	}
@@ -383,7 +383,7 @@ func (c *call) sharedSay() error {
 	if err := c.read(&q); err != nil {
 		return err
 	}
-	s, p, err := c.sharedPage()
+	s, p, err := c.sharedPage(c.sh.comments)
 	if err != nil {
 		return err
 	}
@@ -456,15 +456,7 @@ func (a *App) tellTalk(key, p string, root, by, sharer int64, name, text string)
 		}
 	}
 	rows.Close()
-	space := "mine"
-	if isShared(key) {
-		space = "shared"
-	}
-	at := a.cfg.Public.String() + "/#/page/" + space
-	for _, part := range strings.Split(p, "/") {
-		at += "/" + url.PathEscape(part)
-	}
-	at += "?talk=" + itoa(int(root))
+	at := a.pageAt(key, p) + "?talk=" + itoa(int(root))
 	title, short := page.Stem(p[strings.LastIndexByte(p, '/')+1:]), []rune(strings.Join(strings.Fields(text), " "))
 	if len(short) > 200 {
 		short = append(short[:200], '…')
@@ -481,6 +473,18 @@ func (a *App) tellTalk(key, p string, root, by, sharer int64, name, text string)
 			}
 		})
 	}
+}
+
+// pageAt is the address of a page for whoever lives here.
+func (a *App) pageAt(key, p string) string {
+	at := a.cfg.Public.String() + "/#/page/mine"
+	if isShared(key) {
+		at = a.cfg.Public.String() + "/#/page/shared"
+	}
+	for _, part := range strings.Split(p, "/") {
+		at += "/" + url.PathEscape(part)
+	}
+	return at
 }
 
 // soon waits until nothing has come for a moment, and says then how much it was: fifty photos are one piece of news.
