@@ -20,6 +20,10 @@ To do something with several at once, select them: with the small box, or with <
 
 Press <kbd>/</kbd> or use the field at the top. A part of the name is enough. In your pages it also searches what is written, and their [tags and properties](documents.md).
 
+It looks into your files as well: PDFs, Word, Excel and PowerPoint, LibreOffice, books (EPUB), text and code. Scans, photos and screenshots are read too, so a bill is found by what is on it even if it is only a picture. The result shows the passage and the page. What has just come is found a few minutes later, and a pile of scans takes a little longer: they are read one after the other, on this server and nowhere else.
+
+To get at the words of a scan or a picture, open it and choose “Show the words in it” in the menu. From there they can be copied. Whoever runs the server chooses under “This server” whether scans and pictures are read, and in which languages.
+
 A star (“Favorite” in the menu) keeps something close by.
 
 ## Getting something back

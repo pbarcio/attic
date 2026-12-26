@@ -1,6 +1,6 @@
 # Running Attic
 
-One container, two folders, no other database. It needs about 15 MB of memory when nothing happens, and more for a moment while it makes a preview.
+One container, two folders, no other database. It needs about 15 MB of memory when nothing happens, and more for a moment while it makes a preview or reads a scan.
 
 ## The first start
 
@@ -115,13 +115,19 @@ People connect their account when they move in, or later under Account. Attic ne
 Attic can send an encrypted copy of everything to another place, every night: [the backup](backup.md). If you use something else to copy your disks, these are the two folders:
 
 - `/files`: everybody’s files, as they are. Trash and earlier versions are in the hidden folders `.attic`, in there.
-- `/data`: the database (people, links, favorites, activity), the key for servers, and `thumbs`, which can be left out.
+- `/data`: the database (people, links, favorites, activity), the key for servers, and `thumbs` and `text.db`, which can be left out: Attic makes them anew.
 
 A file of a running database can be broken in a copy. That is why Attic puts a whole copy into `/data/copies` every day. To bring one back, stop Attic, put the copy in the place of `attic.db`, delete `attic.db-wal` and `attic.db-shm`, and start it again.
 
 Files and pages are there as they are on the disk, also those from after the copy. Links, favorites and keys are as they were when it was made. What was thrown away or written over since then has lost its name: after about an hour it is in the trash as “Found again”.
 
 If only `/files` is left, nothing you wrote or put in is lost, only links, favorites and who may come in. Start with an empty `/data`. The first person gets the folder of their name back. Everybody you invite gets a new one, such as `alex-2`, because Attic never gives somebody a folder that was there before: move the files over from `alex` on the server.
+
+## Searching in files
+
+Attic reads what is in the files, so that they are found by it. What it finds is in `/data/text.db` and can be deleted at any time: it is read again.
+
+Pages that are only pictures are read with Tesseract, one at a time and with the lowest priority. That takes a second or two for each on a fast computer, longer on a small one, and 50 MB of memory, a little more with every language. If less than about 100 MB are free (of the machine, or of what the container may take), it waits. Under “This server” you can have only scans read and no photos, or neither, and choose the languages: English, German, French, Spanish, Italian, Portuguese and Dutch.
 
 ## Updates
 

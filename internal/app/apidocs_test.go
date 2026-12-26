@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -54,6 +55,9 @@ func fieldsOf(t reflect.Type) (out []string) {
 }
 
 func TestMain(m *testing.M) {
+	if len(os.Args) > 3 && os.Args[1] == "cage" { // as in main.go: the programs that read files are started through this one
+		log.Fatal(Cage(os.Args[2], os.Args[3], os.Args[4:]))
+	}
 	asked = func(r *http.Request, what any) {
 		heard.Lock()
 		defer heard.Unlock()
@@ -290,6 +294,9 @@ func TestReference(t *testing.T) {
 	sam.must("POST", "/api/favorites", m{"space": "mine", "path": "Reports", "on": true})
 	first(ask("searchFiles", m{"q": "repo"}, nil), "items")
 	first(ask("recentFiles", nil, nil), "items")
+	h.read()
+	ask("fileText", in("Scans/a.txt"), nil)
+	first(ask("searchPages", m{"q": "two"}, nil), "files")
 	first(ask("favorites", nil, nil), "items")
 
 	up := ask("beginUpload", nil, m{"space": "mine", "path": "Reports", "folder": "Films", "name": "film.mp4", "size": 5}).m["id"]

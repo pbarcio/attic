@@ -26,4 +26,4 @@ Attic keeps your files, pages and share links on a server you or somebody you kn
 
 ## What is in it
 
-Attic is free software under the MIT license. Thanks to the people behind [ProseMirror, Mermaid, Temml and markdown-it](/vendor/LICENSES.txt), the [Go packages](/vendor/LICENSES-GO.txt), the program libvips for the previews, and the font [Plus Jakarta Sans](/fonts/OFL.txt).
+Attic is free software under the MIT license. Thanks to the people behind [ProseMirror, Mermaid, Temml and markdown-it](/vendor/LICENSES.txt), the [Go packages](/vendor/LICENSES-GO.txt), the programs libvips for the previews, Poppler for the words in PDFs and Tesseract for those in pictures, and the font [Plus Jakarta Sans](/fonts/OFL.txt).

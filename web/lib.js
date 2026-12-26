@@ -242,6 +242,8 @@ export function wholeRows(grid) {
   return grid;
 }
 export const empty = (pic, title, text, ...more) => h('div.empty', h('div.empty-icon', icon(pic)), h('b', title), text && h('p', text), ...more);
+/** A passage in which words were found: the server puts two signs around them. */
+export const marked = (t) => t.split(/(\x02[^\x03]*\x03)/).map((x) => (x[0] === '\x02' ? h('mark', x.slice(1, -1)) : x));
 export const spinner = () => h('div.spinner', { 'aria-label': 'Loading' });
 export const copyText = async (text) => { await navigator.clipboard.writeText(text); toast('Copied'); };
 

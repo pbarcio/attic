@@ -76,6 +76,7 @@ func main() {
 	stop := make(chan struct{})
 	go a.Work(stop)
 	go a.Read(stop)
+	go a.ReadFiles(stop)
 	srv := &http.Server{Addr: ":" + cfg.Port, Handler: a.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}
 	small := &http.Server{Addr: ":" + cfg.SharePort, Handler: a.ShareHandler(), ReadHeaderTimeout: srv.ReadHeaderTimeout, IdleTimeout: srv.IdleTimeout, MaxHeaderBytes: srv.MaxHeaderBytes}
 	srv.RegisterOnShutdown(a.Hush)

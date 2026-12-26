@@ -69,6 +69,7 @@ type App struct {
 	davs     davs
 	lives    lives
 	backups  backups
+	reader   reader
 }
 
 // New opens the files and the database.
@@ -103,6 +104,13 @@ func New(cfg Config, web fs.FS) (*App, error) {
 	}
 	a.secret = []byte(secret)
 	a.thumbs = &thumbs{dir: filepath.Join(cfg.Data, "thumbs"), log: a.log}
+	a.reader.dir, a.reader.wake, a.reader.pass = filepath.Join(cfg.Data, "reading"), make(chan struct{}, 1), map[string]time.Time{}
+	if err := os.MkdirAll(a.reader.dir, 0o700); err != nil {
+		return nil, err
+	}
+	if a.reader.db, err = db.OpenText(filepath.Join(cfg.Data, "text.db"), filepath.Join(cfg.Data, "attic.db")); err != nil {
+		return nil, fmt.Errorf("text.db: %w", err)
+	}
 	if a.keys, err = webauthn.New(&webauthn.Config{RPID: cfg.Public.Hostname(), RPDisplayName: "Attic", RPOrigins: []string{cfg.Public.String()}}); err != nil {
 		return nil, err
 	}
@@ -126,7 +134,14 @@ func New(cfg Config, web fs.FS) (*App, error) {
 }
 
 // Close ends it.
-func (a *App) Close() { a.jobs.end(); a.backups.end(); a.db.Close() }
+func (a *App) Close() {
+	a.jobs.end()
+	a.backups.end()
+	a.reader.one.Lock() // it is through with the file it was at
+	defer a.reader.one.Unlock()
+	a.reader.db.Close()
+	a.db.Close()
+}
 
 func (a *App) newSetupCode() {
 	code := words(16)

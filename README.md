@@ -6,7 +6,7 @@
 
 Attic takes the place of a cloud drive, a page for sending files, and a wiki. It is one small container without any other database, and needs about 15 MB of memory when nothing happens.
 
-- **Files.** Uploads that go on after the connection broke, previews (also of iPhone photos and PDFs), a trash, earlier versions, favorites, search. On the disk they stay normal files in normal folders.
+- **Files.** Uploads that go on after the connection broke, previews (also of iPhone photos and PDFs), a trash, earlier versions, favorites. The search looks into PDFs, office files, scans and photos, too. On the disk they stay normal files in normal folders.
 - **Links.** With a password, an end date, a view limit, a QR code. Pages on which others can put files for you. Sealed links that not even the server can read.
 - **Documents.** A real editor with tables, checklists, code, diagrams and formulas, pages below pages, links that follow, comments, history, and several people writing on the same page at the same moment, with a link also without an account. Each page is a Markdown file.
 - **Connections.** WebDAV for the Finder and other programs, an API, and MCP, so that Claude can find and write things for you. Keys that open one folder only, or only from home.

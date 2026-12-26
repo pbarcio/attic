@@ -73,6 +73,11 @@ func (c *call) system() error {
 	}
 	out := map[string]any{"version": Version, "started": a.began.Unix(), "memory": mem.Sys - mem.HeapReleased, "address": a.cfg.Public.String(), "sharePort": a.cfg.SharePort, "passkeys": !a.cfg.NoPasskeys, "ntfy": a.cfg.Ntfy, "servers": a.cfg.Servers,
 		"files": files, "bytes": bytes, "pages": pages, "free": free, "total": total, "copied": copied, "you": c.ip, "home": a.cfg.home(c.r), "caged": caged(), "root": os.Geteuid() == 0}
+	reads, err := a.readingNow()
+	if err != nil {
+		return err
+	}
+	out["reading"] = reads
 	if a.cfg.Share != nil {
 		out["shareAddress"] = a.cfg.Share.String()
 	}

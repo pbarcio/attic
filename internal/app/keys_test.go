@@ -137,7 +137,7 @@ func TestKeyForOneFolder(t *testing.T) {
 	file, other := m{"space": "mine", "path": "Work/a.txt"}, m{"space": "mine", "path": "Private/a.txt"}
 	tries := map[string][]any{ // every one of these has to end with "it isn't there"
 		"GET /api/files": {"?space=mine", "?space=mine&path=Private", "?space=mine&path=Workshop", "?space=shared"}, "GET /api/raw": {"?space=mine&path=Private/a.txt", "?space=shared&path=all.txt", "?space=mine&path=Workshop/a.txt"},
-		"PUT /api/raw": {"?space=mine&path=x.txt", "?space=mine&path=Private/a.txt&how=replace", "?space=shared&path=x"}, "GET /api/thumb": {"?space=mine&path=Private/a.txt"}, "GET /api/zip": {"?space=mine&path=Private", "?space=mine&path=Work&path=Private", "?space=mine&path="},
+		"PUT /api/raw": {"?space=mine&path=x.txt", "?space=mine&path=Private/a.txt&how=replace", "?space=shared&path=x"}, "GET /api/thumb": {"?space=mine&path=Private/a.txt"}, "GET /api/text": {"?space=mine&path=Private/a.txt", "?space=shared&path=x"}, "GET /api/zip": {"?space=mine&path=Private", "?space=mine&path=Work&path=Private", "?space=mine&path="},
 		"GET /api/versions": {"?space=mine&path=Private/a.txt"}, "GET /api/page": {"?space=mine&path=Private/Page.md"},
 		"POST /api/folders": {m{"space": "mine", "path": "", "name": "x"}, m{"space": "shared", "path": "", "name": "x"}},
 		"POST /api/move":    {m{"items": []m{file}, "to": out}, m{"items": []m{other}, "to": in}, m{"items": []m{file, other}, "to": in}, m{"items": []m{file}, "to": m{"space": "mine", "path": ""}}},

@@ -1,5 +1,5 @@
 // The smaller pages: home, favorites, recent, search, trash, activity.
-import { h, icon, get, post, del, size, when, exact, many, tile, titled, empty, act, sure, toast, menu, quick, kind, brief, remember, wholeRows } from './lib.js';
+import { h, icon, get, post, del, size, when, exact, many, tile, titled, empty, act, sure, toast, menu, quick, kind, brief, remember, wholeRows, marked } from './lib.js';
 import { me, to, show, refreshMe } from './app.js';
 import { listing, open, itemMenu, placeName, placeLink } from './files.js';
 import { chooseFiles } from './upload.js';
@@ -27,10 +27,11 @@ export const recent = lists('Recent', '/api/recent', () => empty('clock', 'Nothi
 
 export async function search(_, { q = '' }) {
   if (!q.trim()) return empty('search', 'What are you looking for?', 'Part of a name is enough.');
-  const [{ items }, { items: inside }] = await Promise.all([get(`/api/search?q=${encodeURIComponent(q)}`), get(`/api/inside?q=${encodeURIComponent(q)}`)]);
-  const marked = (t) => t.split(/(\x02[^\x03]*\x03)/).map((x) => (x[0] === '\x02' ? h('mark', x.slice(1, -1)) : x));
+  const [{ items }, { items: inside, files }] = await Promise.all([get(`/api/search?q=${encodeURIComponent(q)}`), get(`/api/inside?q=${encodeURIComponent(q)}`)]);
+  const hits = files.map((f) => ({ ...f, found: { page: f.page, text: f.text } }));
   const pages = inside.length > 0 && h('section.section', h('div.row-head', h('h2', 'In your pages')), h('div.panel', inside.map((p) => h('a.found', { href: to('page', p.space, p.path) }, p.icon ? h('span.emo', p.icon) : icon('page'), h('div', h('b', p.name.replace(/\.md$/i, '')), h('p', marked(p.text)), h('small', `${placeName(p)} · ${when(p.time)}`), p.tags && h('span.tgs', p.tags.map((t) => h('span.tg', t))))))));
-  if (pages) return [h('div.head', h('h1', `“${q}”`)), pages, items.length > 0 && h('section.section', h('div.row-head', h('h2', 'Files and folders')), listing(items, { place: true }))].filter(Boolean);
+  const written = hits.length > 0 && h('section.section', h('div.row-head', h('h2', 'In your files')), h('div.panel', hits.map((i) => h('a.found', { href: placeLink(i), onclick: (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); act(() => open(i, hits))(e); } }, tile(i), h('div', h('b', i.name), h('p', marked(i.text)), h('small', [placeName(i), i.page && `${/\.(pp|od)/i.test(i.name) ? 'slide' : 'page'} ${i.page}`, when(i.time)].filter(Boolean).join(' · ')))))));
+  if (pages || written) return [h('div.head', h('h1', `“${q}”`)), pages, written, items.length > 0 && h('section.section', h('div.row-head', h('h2', 'Files and folders')), listing(items, { place: true }))].filter(Boolean);
   return [h('div.head', h('div', h('h1', `“${q}”`), h('p', items.length === 200 ? 'The first 200' : items.length ? many(items.length, 'match', 'matches') : ''))), items.length ? listing(items, { place: true }) : empty('search', 'Nothing found', 'Try fewer or other words.')];
 }
 

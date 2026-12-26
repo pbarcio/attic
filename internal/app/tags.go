@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/pbarcio/attic/internal/page"
 )
@@ -449,24 +448,26 @@ func (c *call) filter(q string) (words string, sqls []string, args []any, err er
 	return left.String(), sqls, args, nil
 }
 
-// inside searches what is written in the pages, and by their tags and properties.
+// inside searches what is written in the pages, by their tags and properties, and what is in other files.
 func (c *call) inside() error {
 	words, sqls, args, err := c.filter(c.query("q"))
 	if err != nil {
 		return err
 	}
-	var ask []string
-	for _, w := range strings.FieldsFunc(words, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.Is(unicode.M, r) }) {
-		ask = append(ask, `"`+w+`"*`) // only letters and digits: nothing in it means anything to the search
-	}
+	ask, files := asking(words), []map[string]any{}
 	if len(ask)+len(sqls) == 0 || len(ask) > 10 || len(sqls) > 10 {
-		return c.json(map[string]any{"items": []any{}})
+		return c.json(map[string]any{"items": []any{}, "files": files})
+	}
+	if len(sqls) == 0 { // files have no tags
+		if files, err = c.inFiles(ask); err != nil {
+			return err
+		}
 	}
 	q := "SELECT p.id, p.space, p.path, p.icon, p.mtime, substr(t.body, 1, 200) FROM pages p JOIN page_text t ON t.rowid = p.id WHERE p.space IN (?, ?)" + strings.Join(sqls, "") + " ORDER BY p.mtime DESC, p.path LIMIT 200"
 	args = append([]any{c.p.Slug, c.a.shared(c.p)}, args...)
 	if len(ask) > 0 {
 		q = "SELECT p.id, p.space, p.path, p.icon, p.mtime, snippet(page_text, 1, char(2), char(3), '…', 24) FROM page_text JOIN pages p ON p.id = page_text.rowid WHERE page_text MATCH ? AND p.space IN (?, ?)" + strings.Join(sqls, "") + " ORDER BY bm25(page_text, 8.0, 1.0) LIMIT 50"
-		args = append([]any{strings.Join(ask, " ")}, args...)
+		args = append([]any{everyWord(ask)}, args...)
 	}
 	rows, err := c.a.db.Query(q, args...)
 	if err != nil {
@@ -496,7 +497,7 @@ func (c *call) inside() error {
 			out[i]["tags"] = tags
 		}
 	}
-	return c.json(map[string]any{"items": out})
+	return c.json(map[string]any{"items": out, "files": files})
 }
 
 func (a *App) tagsOn(id int64) (out []string, err error) {

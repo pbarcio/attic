@@ -125,7 +125,7 @@ What to know when touching it:
 ## The next four (asked for on 2026-12-26: "start with those", "1-4.")
 
 - [x] 1. An encrypted backup to a second place (`internal/backup`, `internal/app/backup.go`, `restore.go`, `web/backup.js`)
-- [ ] 2. Search inside files, including scans
+- [x] 2. Search inside files, including scans (`internal/text`, `internal/app/reader.go`, `internal/db/text.go`)
 - [ ] 3. All open checklist items in one place
 - [ ] 4. Sharing a folder with certain people
 
@@ -138,3 +138,12 @@ The backup:
 - After `attic restore` the backup rests, so that two servers don't write to the same place. `/data/restoring` keeps Attic from starting with half of it.
 - A place in one's own network (SFTP, or S3 without https) can only be set up from home.
 - Tried out with Garage as a real S3 server, and with 20,000 small files and one of 1.2 GB: 24 seconds, about 60 MB of memory, the second time 3 seconds.
+
+Searching in files:
+- What was read is in `text.db`, not in `attic.db`: it can become large, and all of it can be read again. Whoever changes the tables or how files are read raises `textVersion`, and everything is read anew. It sees the other database as `attic`, only for looking, and every answer is checked against `attic.files`: what was moved or thrown away a moment ago isn't found.
+- The reader goes in rounds (`readFiles`): first what is quickly read, then scans and pictures one page at a time, with the lowest priority and only if there is memory (`roomy`). It leaves the slow part as soon as something new has come.
+- Something that was moved is recognized by its size, date and print, and isn't read again. That is why gone files are only forgotten after the new ones were looked at.
+- `pdftotext`, `pdftoppm`, `vipsthumbnail` and `tesseract` run in the cage. Office files, HTML and RTF are read in Go without holding them in memory (`TestBad` counts it).
+- Words in pictures below a certainty of 75 % (60 % in PDFs) are left out: leaves and bricks look like letters.
+- 20,000 text files and five large logs: two minutes, at most 59 MB of memory. A page of a scan: about a second, 50 MB in a process of its own.
+- The tests with the real programs (`TestScans`) only run where they are installed.

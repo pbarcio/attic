@@ -111,8 +111,9 @@ func (a *App) indexPage(key string, e disk.Entry, text string) (id int64, err er
 	return id, tx.Commit()
 }
 
-// look says that there may be pages nobody has read yet.
+// look says that there may be pages and files nobody has read yet.
 func (a *App) look() {
+	a.reader.poke()
 	select {
 	case a.unread <- struct{}{}:
 	default:

@@ -12,7 +12,7 @@ Only the newest version gets fixes.
 - Nobody sees the files of somebody else, owners included. (Whoever runs the server can: the files are on their disk.)
 - A key for an app can do what it was made for, and nothing else.
 - A file or a page from somebody else can’t do anything in your browser.
-- The program that makes previews of files from others has no network and can’t change anything. Where the system has Landlock, it doesn’t see other files either.
+- The programs that make previews of files from others, and read the words in PDFs and pictures, have no network and can’t change anything. Where the system has Landlock, it doesn’t see other files either.
 - Sealed links can’t be read by the server.
 
 ## How it is built

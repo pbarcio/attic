@@ -1,10 +1,31 @@
 // For owners: is this server set up well, and how is it?
-import { h, icon, get, size, when, exact, Trouble } from './lib.js';
+import { h, icon, get, put, size, when, exact, many, act, toast, Trouble } from './lib.js';
 import { to } from './app.js';
 
 const code = (t) => h('code', t);
 /** One thing that was looked at. state: ok, bad (do something about it) or tip (good to know). */
 const line = (state, title, ...text) => h('div.opt.check', { class: state }, icon({ ok: 'check', bad: 'warn', tip: 'idea' }[state]), h('div', h('b', title), h('small', ...text)));
+
+const LANGS = { eng: 'English', deu: 'German', fra: 'French', spa: 'Spanish', ita: 'Italian', por: 'Portuguese', nld: 'Dutch' };
+
+/** Finding files by what is in them: how far it is, and what else than text it reads. */
+function reading(r) {
+  let set = { scans: r.scans, langs: [...r.langs] };
+  const state = h('div'), choices = h('div.seg'), langs = h('div.opt.wrap');
+  const save = async (next) => { await put('/api/system/reading', next); set = next; draw(); toast('Saved'); };
+  const draw = () => {
+    state.replaceChildren(line(r.left || r.scansLeft ? 'tip' : 'ok', 'Files are found by what is in them', r.files ? `${many(r.files, 'file')} read, which takes ${size(r.bytes)} beside the database.` : 'Text, PDFs and office files are read a little while after they have come.',
+      r.left ? ` ${many(r.left, 'file')} to go.` : '', r.scansLeft ? ` ${many(r.scansLeft, 'scan or picture', 'scans and pictures')} to go, one after the other${r.rests ? '. It waits until there is more memory free' : ''}.` : ''));
+    if (!r.can) return choices.replaceChildren(), langs.replaceChildren();
+    choices.replaceChildren(...[['all', 'Scans and pictures'], ['pdf', 'Only scans'], ['none', 'Neither']].map(([k, n]) => h('button', { type: 'button', class: set.scans === k ? 'on' : '', 'aria-pressed': String(set.scans === k), onclick: act(() => set.scans !== k && save({ ...set, scans: k })) }, n)));
+    langs.hidden = set.scans === 'none';
+    langs.replaceChildren(h('div', h('b', 'Their languages'), h('small', 'Up to four. Each one takes a little more time and memory, and a change means that they are read again.')),
+      h('div.chips', r.all.map((l) => h('button.chip', { type: 'button', class: set.langs.includes(l) ? 'on' : '', 'aria-pressed': String(set.langs.includes(l)), disabled: set.langs.includes(l) ? set.langs.length === 1 : set.langs.length >= 4,
+        onclick: act(() => save({ ...set, langs: set.langs.includes(l) ? set.langs.filter((x) => x !== l) : [...set.langs, l] })) }, LANGS[l] || l))));
+  };
+  draw();
+  return h('section.panel.card', h('h2', 'Searching in files'), state, r.can && h('div.opt.wrap', h('div', h('b', 'Read the words in'), h('small', 'A PDF from a scanner is only a picture of paper. Attic can read what is on it, and on photos and screenshots too: here on this server, and only when nothing else is to do.')), choices), langs);
+}
 
 export async function system() {
   const [s, b] = await Promise.all([get('/api/system'), get('/api/backup').catch(() => ({ on: false }))]), low = s.total > 0 && s.free / s.total < 0.05 && s.free < 5e10;
@@ -26,5 +47,6 @@ export async function system() {
   const fact = (name, value, title) => h('div', { title }, h('b', value), h('small', name));
   return [h('div.head', h('div', h('h1', 'This server'), h('p', `Attic ${s.version}`))),
     h('div.facts', fact('files', s.files.toLocaleString()), fact('in all', size(s.bytes)), fact(s.pages === 1 ? 'page' : 'pages', s.pages.toLocaleString()), fact('of memory', size(s.memory)), fact('running since', when(s.started), exact(s.started))),
-    h('section.panel.card.pairs', h('h2', checks.some((c) => c?.classList.contains('bad')) ? 'Something needs you' : 'Everything is in order'), checks.filter(Boolean).sort((a, b) => b.classList.contains('bad') - a.classList.contains('bad')))];
+    h('section.panel.card.pairs', h('h2', checks.some((c) => c?.classList.contains('bad')) ? 'Something needs you' : 'Everything is in order'), checks.filter(Boolean).sort((a, b) => b.classList.contains('bad') - a.classList.contains('bad'))),
+    reading(s.reading)];
 }

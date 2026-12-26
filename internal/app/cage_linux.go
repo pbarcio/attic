@@ -16,7 +16,13 @@ func Cage(dir, program string, args []string) error {
 	runtime.LockOSThread() // the rules are for this thread, and the program takes its place
 	// if memory runs out, this goes first and not Attic
 	os.WriteFile("/proc/self/oom_score_adj", []byte("1000"), 0)
-	unix.Setrlimit(unix.RLIMIT_CPU, &unix.Rlimit{Cur: 40, Max: 45})
+	time := uint64(40) // seconds
+	if os.Getenv(quiet) != "" {
+		time = 120
+		unix.Setpriority(unix.PRIO_PROCESS, 0, 19)
+		unix.Syscall(unix.SYS_IOPRIO_SET, 1, 0, 3<<13) // the disk only when nobody else wants it
+	}
+	unix.Setrlimit(unix.RLIMIT_CPU, &unix.Rlimit{Cur: time, Max: time + 5})
 	unix.Setrlimit(unix.RLIMIT_FSIZE, &unix.Rlimit{Cur: 512 << 20, Max: 512 << 20})
 	unix.Setrlimit(unix.RLIMIT_CORE, &unix.Rlimit{})
 	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {

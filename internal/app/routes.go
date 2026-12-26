@@ -51,6 +51,7 @@ var routes = []route{
 	{method: "GET", path: "/api/thumb", who: person, key: mayLook, do: (*call).thumb},
 	{method: "GET", path: "/api/zip", who: person, key: mayLook, do: (*call).zip},
 	{method: "GET", path: "/api/search", who: person, key: mayLook, wide: true, do: (*call).search},
+	{method: "GET", path: "/api/text", who: person, key: mayLook, do: (*call).text},
 	{method: "GET", path: "/api/recent", who: person, key: mayLook, wide: true, do: (*call).recent},
 	{method: "GET", path: "/api/opened", who: person, do: (*call).openedList},
 	{method: "POST", path: "/api/opened", who: person, do: (*call).openedNote},
@@ -159,6 +160,7 @@ var routes = []route{
 
 	// for the owner
 	{method: "GET", path: "/api/system", who: owner, do: (*call).system},
+	{method: "PUT", path: "/api/system/reading", who: owner, real: true, do: (*call).readingSet},
 	{method: "GET", path: "/api/backup", who: owner, real: true, do: (*call).backup},
 	{method: "PUT", path: "/api/backup", who: owner, real: true, fresh: true, do: (*call).backupSet},
 	{method: "DELETE", path: "/api/backup", who: owner, real: true, fresh: true, do: (*call).backupOff},
