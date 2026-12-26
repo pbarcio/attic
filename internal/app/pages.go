@@ -184,7 +184,7 @@ func (a *App) Read(stop <-chan struct{}) {
 			return
 		case <-time.After(time.Second):
 		}
-		a.readPages()
+		a.safely("reading the pages", a.readPages)
 	}
 }
 
@@ -420,11 +420,11 @@ func (a *App) freshen(s *disk.Space) {
 	}
 	a.readMu.Unlock()
 	if ago > 5*time.Minute {
-		go func() {
+		go a.safely("reading the documents", func() {
 			if err := a.indexTree(s, Documents); err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, sql.ErrConnDone) {
 				a.log.Printf("reading the documents: %v", err)
 			}
-		}()
+		})
 	}
 }
 

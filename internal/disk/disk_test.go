@@ -3,6 +3,7 @@ package disk
 import (
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -219,5 +220,39 @@ func TestRights(t *testing.T) {
 				t.Errorf("with %03o %s: %v %v, not %v", mask, p, i.Mode().Perm(), err, m)
 			}
 		}
+
+// On FUSE and NFS a folder can't go while somebody still reads a file in it. It is gone for its person all the same.
+func TestDeletingWhatIsStillOpen(t *testing.T) {
+	was := removeAll
+	defer func() { removeAll = was }()
+	_, s, base := fresh(t)
+	put(t, s, "A/B", "f.txt", "f", Ask)
+	id, _, err := s.Trash("A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	removeAll = func(*os.Root, string) error { return &fs.PathError{Op: "RemoveAll", Path: "x", Err: syscall.ENOTEMPTY} }
+	if err := s.TrashDrop(id); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := s.Leftovers("trash"); len(l) != 0 {
+		t.Fatal("it is still in the trash: ", l)
+	}
+	l, _ := s.Leftovers("uploads")
+	if len(l) != 1 {
+		t.Fatal("it is nowhere: ", l)
+	}
+	removeAll = was
+	if err := s.Sweep(l[0].Name); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := os.ReadDir(filepath.Join(base, "sam", Hidden, "uploads")); len(l) != 0 {
+		t.Fatal("not swept: ", l)
+	}
+	removeAll = func(*os.Root, string) error { return fs.ErrPermission }
+	put(t, s, "", "g.txt", "g", Ask)
+	id, _, _ = s.Trash("g.txt")
+	if err := s.TrashDrop(id); !errors.Is(err, fs.ErrPermission) {
+		t.Fatal(err)
 	}
 }

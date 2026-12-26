@@ -6,9 +6,12 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"math/rand/v2"
+	"net"
 	"os"
 	"reflect"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -25,6 +28,33 @@ func TestGuestIsSeen(t *testing.T) {
 	}
 	if f, ok := in.Type.Elem().FieldByName("sessionFlags"); !ok || f.Type.Kind() != reflect.Uint16 {
 		t.Error("no sessionFlags")
+	}
+}
+
+// TestABrokenAnswerIsNoCrash: whatever the library stumbles over, it is a lost connection and not the end of Attic.
+func TestABrokenAnswerIsNoCrash(t *testing.T) {
+	ours, theirs := net.Pipe()
+	defer theirs.Close()
+	s := &smbSide{s: new(smb2.Session), raw: ours, in: map[string]*smb2.Share{"media": new(smb2.Share)}}
+	if err := s.alive(); !Lost(err) {
+		t.Errorf("alive: %v", err)
+	}
+	if _, err := s.list(t.Context(), "/Media/a"); !Lost(err) {
+		t.Errorf("list: %v", err)
+	}
+	if _, err := s.stat(t.Context(), "/Media/a"); !Lost(err) {
+		t.Errorf("stat: %v", err)
+	}
+	if _, err := s.open("/Media/a"); !Lost(err) {
+		t.Errorf("open: %v", err)
+	}
+	f := smbFile{new(smb2.File)}
+	if _, err := f.Read(make([]byte, 8)); !Lost(err) {
+		t.Errorf("read: %v", err)
+	}
+	s.end()
+	if _, err := ours.Write([]byte("x")); err == nil {
+		t.Error("the connection is still open")
 	}
 }
 
@@ -55,6 +85,26 @@ func TestSharedFolders(t *testing.T) {
 	if err != nil || names(top) != "Media,Private," && names(top) != "Private,Media," {
 		t.Fatalf("at the top is %s %v", names(top), err)
 	}
+	// closed while something is being asked: 2026-12-26 that was the end of a server that was running
+	var wait sync.WaitGroup
+	for range 150 {
+		wait.Go(func() {
+			x, err := Dial(ctx, sam, "")
+			if err != nil {
+				t.Errorf("one of many: %v", err)
+				return
+			}
+			for range 4 {
+				wait.Go(func() {
+					for x.alive() == nil {
+					}
+				})
+			}
+			time.Sleep(time.Duration(rand.IntN(3000)) * time.Microsecond)
+			x.Close()
+		})
+	}
+	wait.Wait()
 	in, left, err := c.List(ctx, "Media/Füße & Hände")
 	if err != nil || len(in) != 2 || left != 0 {
 		t.Errorf("in there is %s, %d left, %v", names(in), left, err)

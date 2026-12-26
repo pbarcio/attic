@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -231,11 +232,24 @@ func (s *Space) drop(kind, id string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.root.RemoveAll(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+	for n := 0; ; n++ {
+		err := removeAll(s.root, p)
+		if err == nil || errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if !errors.Is(err, syscall.ENOTEMPTY) {
+			return err
+		}
+		// Somebody is still reading a file in there. On Unraid (FUSE), and over NFS, such a file stays under another name until it is
+		// closed, and its folder can't go. It is out of the way at once, and Sweep takes the rest when nobody has it open any more.
+		if n == 3 {
+			return s.root.Rename(p, Hidden+"/uploads/"+newID())
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
-	return nil
 }
+
+var removeAll = (*os.Root).RemoveAll // a test has it fail
 
 // VersionRead opens an old version.
 func (s *Space) VersionRead(id string) (*os.File, error) {
