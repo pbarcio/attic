@@ -651,6 +651,54 @@ import XCTest
         XCTAssertFalse(text("others can write").exists)
     }
     /// Short links. A demo has none, so this needs a server that isn't one.
+    /// What somebody else shares: Kim lives on the demo server, too, and shares a folder to change, one to look at, and pages.
+    func testFromOthers() throws {
+        let there = api("GET", "/api/files?space=shared&with=1")["items"] as? [[String: Any]] ?? []
+        try XCTSkipUnless(there.contains { $0["by"] as? String == "Kim Example" }, "nobody else shares anything")
+        start(["-tab", "files"])
+        wait(text("Shared")).tap()
+        wait(text("Papers"))
+        shot("o-shared")
+        text("House").tap()
+        wait(text("Plan of the rooms"))
+        shot("o-house")
+        wait(button("What to do with Plan of the rooms.txt")).tap()
+        wait(app.buttons["Rename"].firstMatch)
+        XCTAssertFalse(app.buttons["Share a link"].exists, "what belongs to somebody else has no links")
+        shot("o-menu")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+        sleep(1)
+        app.navigationBars.buttons.firstMatch.tap()
+        wait(text("Papers")).tap()
+        wait(text("Contract"))
+        shot("o-look")
+        wait(button("What to do with Contract.txt")).tap()
+        wait(app.buttons["Copy to my files"].firstMatch)
+        XCTAssertFalse(app.buttons["Rename"].exists)
+        XCTAssertFalse(app.buttons["Throw away"].exists)
+        shot("o-look-menu")
+        app.buttons["Copy to my files"].firstMatch.tap()
+        wait(text("is in My files"))
+        shot("o-copied")
+        start(["-tab", "docs"])
+        for _ in 0..<5 where !text("From Kim").exists { app.swipeUp() }
+        wait(text("From Kim"))
+        shot("o-docs")
+    }
+    /// Words that are in a file, and the list of what is to do.
+    func testInside() {
+        api("POST", "/api/pages", ["space": "mine", "dir": "Documents", "title": "Weekend", "text": "- [ ] Sweep the chimney\n- [x] Buy firewood\n"])
+        start(["-tab", "home"])
+        wait(text("To do")).tap()
+        wait(app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Sweep the chimney'")).firstMatch, 20)
+        shot("i-todo")
+        start(["-tab", "home"])
+        let f = wait(app.searchFields.firstMatch)
+        f.tap()
+        f.typeText("greenhouse")
+        wait(text("In your files"), 20)
+        shot("i-found")
+    }
     func testShort() throws {
         try XCTSkipIf((api("GET", "/api/shorts")["items"] as? [Any]) == nil, "a demo")
         start(["-tab", "more"])
