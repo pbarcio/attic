@@ -63,5 +63,5 @@ export async function activity(_, { who = 'me' }) {
   const more = h('button.btn.ghost', { style: { margin: '18px auto', display: 'flex' }, onclick: act(() => load()) }, 'Show more');
   const load = async () => { const { items } = await get(`/api/activity?who=${all ? 'all' : 'me'}&before=${last}`); box.append(...items.map(line)); last = items.at(-1)?.id || 0; more.hidden = items.length < 100; };
   await load();
-  return [h('div.head', h('h1', 'Activity'), me.role === 'owner' && h('div.seg', h('a', { href: to('activity'), class: all ? '' : 'on' }, 'Mine'), h('a', { href: to('activity', { who: 'all' }), class: all ? 'on' : '' }, 'Everybody'))), box, more];
+  return [h('div.head', h('h1.same', 'Activity'), me.role === 'owner' && h('div.seg', h('a', { href: to('activity'), class: all ? '' : 'on' }, 'Mine'), h('a', { href: to('activity', { who: 'all' }), class: all ? 'on' : '' }, 'Everybody'))), box, more];
 }

@@ -39,6 +39,7 @@ type Session struct {
 	Kind  string
 	Seen  int64
 	Fresh int64 // when they last showed that it is them
+	App   int64 // a page of the website inside the app: the session of the app it belongs to
 	hash  string
 
 	// of a key for an app; see keys.go
@@ -47,6 +48,15 @@ type Session struct {
 	Space, Dir string // the only folder it is for; "": all of them
 	Home       bool
 	Expires    int64
+}
+
+// device is the session that stands for the whole device: a page inside the app belongs to the app. The app asks who is there (Face ID)
+// for its pages, too, so those are as fresh as it is.
+func (s *Session) device() int64 {
+	if s.App != 0 {
+		return s.App
+	}
+	return s.ID
 }
 
 const (
@@ -122,8 +132,8 @@ func (c *call) whoAsks(dav bool) error {
 		return nil
 	}
 	p, s := &Person{}, &Session{hash: hash(key)}
-	err := c.a.db.QueryRow("SELECT "+personRow+", s.id, s.kind, s.seen, s.fresh, s.name, s.scope, s.space, s.dir, s.home, s.expires FROM sessions s JOIN people p ON p.id = s.person WHERE s.hash = ? AND s.kind = ?", s.hash, kind).
-		Scan(append(p.row(), &s.ID, &s.Kind, &s.Seen, &s.Fresh, &s.Name, &s.Scope, &s.Space, &s.Dir, &s.Home, &s.Expires)...)
+	err := c.a.db.QueryRow("SELECT "+personRow+", s.id, s.kind, s.seen, max(s.fresh, coalesce((SELECT a.fresh FROM sessions a WHERE a.id = s.app), 0)), s.app, s.name, s.scope, s.space, s.dir, s.home, s.expires FROM sessions s JOIN people p ON p.id = s.person WHERE s.hash = ? AND s.kind = ?", s.hash, kind).
+		Scan(append(p.row(), &s.ID, &s.Kind, &s.Seen, &s.Fresh, &s.App, &s.Name, &s.Scope, &s.Space, &s.Dir, &s.Home, &s.Expires)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	} else if err != nil {

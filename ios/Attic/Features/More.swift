@@ -20,6 +20,10 @@ struct MoreView: View {
                 Button { adding = true } label: { Label("Another Attic", systemImage: "plus").font(.jakarta(15, .semibold)).foregroundStyle(Color.accentText) }
             }.listRowBackground(Color.panel).listRowSeparatorTint(Color.line)
             Section { line("On this device", "arrow.down.circle", .kept); line("To do", "checklist", .web("todo", "To do")); line("Shares", "link", .shares); line("Favorites", "star", .favorites); line("Trash", "trash", .trash); line("Activity", "waveform.path.ecg", .web("activity", "Activity")) }
+            Section {
+                if model.me?.role == "owner" { line("This server", "server.rack", .web("system", "This server")); line("People", "person.2", .web("people", "People")) }
+                line("Account", "person.crop.circle", .web("account", "Account"))
+            }
             Section { line("Settings", "gearshape", .settings); line("Help", "lightbulb", .web("help", "Help")) }
         }
         .canvas().navigationTitle("More").sheet(isPresented: $adding) { SignInView(more: true) }

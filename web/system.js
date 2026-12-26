@@ -45,7 +45,7 @@ export async function system() {
         : line('ok', 'Everything is backed up every night', b.done ? `Last ${when(b.done).toLowerCase()}, to ${b.name}. ` : 'The first one is on its way. ', h('a', { href: to('backup') }, 'Look into it')),
   ];
   const fact = (name, value, title) => h('div', { title }, h('b', value), h('small', name));
-  return [h('div.head', h('div', h('h1', 'This server'), h('p', `Attic ${s.version}`))),
+  return [h('div.head', h('div', h('h1.same', 'This server'), h('p', `Attic ${s.version}`))),
     h('div.facts', fact('files', s.files.toLocaleString()), fact('in all', size(s.bytes)), fact(s.pages === 1 ? 'page' : 'pages', s.pages.toLocaleString()), fact('of memory', size(s.memory)), fact('running since', when(s.started), exact(s.started))),
     h('section.panel.card.pairs', h('h2', checks.some((c) => c?.classList.contains('bad')) ? 'Something needs you' : 'Everything is in order'), checks.filter(Boolean).sort((a, b) => b.classList.contains('bad') - a.classList.contains('bad'))),
     reading(s.reading)];

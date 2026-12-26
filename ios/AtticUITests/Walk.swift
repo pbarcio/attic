@@ -685,6 +685,244 @@ import XCTest
         wait(text("From Kim"))
         shot("o-docs")
     }
+    /// Sharing with people on the same Attic: scratch/house.sh makes a server where Kim and Alex live, too, and Kim shares something.
+    func testPeople() throws {
+        let around = { self.api("GET", "/api/with") }, mine = { (around()["mine"] as? [[String: Any]] ?? []) }
+        try XCTSkipUnless((around()["people"] as? [Any])?.isEmpty == false, "nobody else lives there")
+        func may(_ path: String) -> [String: Bool] { Dictionary(uniqueKeysWithValues: (mine().first { $0["path"] as? String == path }?["people"] as? [[String: Any]] ?? []).map { ($0["name"] as! String, $0["change"] as! Bool) }) }
+        func choose(_ name: String, _ what: String) { wait(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "What \(name)")).firstMatch).tap(); wait(button(what)).tap(); sleep(1) }
+        for x in mine() { api("DELETE", "/api/with/\(x["id"]!)") }
+        api("POST", "/api/folders", ["space": "mine", "path": "House", "name": "Garden"])
+        start(["-share", "mine/House"])
+        wait(button("With people here"))
+        shot("q-link")
+        button("With people here").tap()
+        wait(text("They find it in Shared"))
+        sleep(1)
+        shot("q-people")
+        XCTAssertFalse(button("Share it").isEnabled)
+        choose("Kim Example", "Can change it")
+        choose("Alex", "Can look")
+        shot("q-chosen")
+        button("Share it").tap()
+        wait(text("“House” is shared with"))
+        shot("q-shared")
+        XCTAssertEqual(may("House"), ["Kim Example": true, "Alex Example-Longname": false])
+        // something inside it: they see it already
+        start(["-share", "mine/House/Garden"])
+        wait(button("With people here")).tap()
+        wait(text("Sees it already, in “House”"))
+        sleep(1)
+        shot("q-inside")
+        button("Cancel").tap()
+
+        wait(app.tabBars.buttons["More"].firstMatch).tap()
+        wait(text("Shares")).tap()
+        wait(text("With people here"))
+        sleep(1)
+        shot("q-list")
+        wait(button("What to do with House")).tap() // the first is one's own
+        sleep(1)
+        shot("q-menu")
+        wait(button("Change who sees it")).tap()
+        wait(text("They find it in Shared"))
+        sleep(1)
+        choose("Kim Example", "Can look")
+        choose("Alex", "Not shared")
+        shot("q-again")
+        button("Save").tap()
+        wait(text("“House” is shared with Kim Example"))
+        wait(text("With Kim Example · can look"))
+        XCTAssertEqual(may("House"), ["Kim Example": false])
+        wait(button("What to do with House")).tap()
+        wait(button("Stop sharing")).tap()
+        wait(text("doesn’t see it any more"))
+        sleep(1)
+        shot("q-stop")
+        app.buttons.matching(identifier: "Stop sharing").allElementsBoundByIndex.last!.tap()
+        wait(text("isn’t shared with anybody any more"))
+        XCTAssertEqual(may("House"), [:])
+        // and leaving what somebody else shares
+        let papers = button("What to do with Papers")
+        for _ in 0..<4 where !papers.isHittable { app.swipeUp() }
+        papers.tap()
+        wait(button("Leave")).tap()
+        wait(text("until Kim Example shares it with you again"))
+        shot("q-leave")
+        app.alerts.buttons["Leave"].firstMatch.tap()
+        wait(text("isn’t in your list any more"))
+        XCTAssertTrue(papers.waitForNonExistence(timeout: 8))
+        shot("q-left")
+        XCTAssertFalse((around()["with"] as? [[String: Any]] ?? []).contains { $0["name"] as? String == "Papers" })
+    }
+    /// A link that is there already gets another title, a password, an end and a limit.
+    func testChange() {
+        for x in api("GET", "/api/shares")["items"] as? [[String: Any]] ?? [] { api("DELETE", "/api/shares/\(x["id"]!)") }
+        let id = api("POST", "/api/shares", ["kind": "files", "title": "Lease", "message": "", "items": [["space": "mine", "path": "House/Lease 2026.pdf"]], "expires": 0, "views": 0, "notify": false])["id"]!
+        api("POST", "/api/shares", ["kind": "request", "title": "Photos of the wedding", "message": "", "to": ["space": "mine", "path": "House"], "expires": 0, "notify": true, "maxBytes": 5_000_000_000, "maxFiles": 20])
+        let now = { (t: String) in (self.api("GET", "/api/shares")["items"] as? [[String: Any]] ?? []).first { $0["title"] as? String == t } ?? [:] }
+        start(["-tab", "more"])
+        wait(text("Shares")).tap()
+        wait(button("What to do with Lease")).tap()
+        sleep(1)
+        shot("c-menu")
+        wait(button("Change")).tap()
+        let title = wait(app.textFields["Title"].firstMatch)
+        XCTAssertEqual(title.value as? String, "Lease")
+        title.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
+        title.typeText(" of the house")
+        for s in ["Stops working", "Password", "View limit"] { wait(app.switches[s].firstMatch).switches.firstMatch.tap() }
+        let secret = wait(app.textFields.matching(NSPredicate(format: "placeholderValue == 'Password'")).firstMatch)
+        secret.tap()
+        secret.typeText("sesame")
+        shot("c-form")
+        for _ in 0..<4 where !button("Save").isHittable { app.swipeUp() }
+        shot("c-below")
+        button("Save").tap()
+        wait(text("Saved"))
+        shot("c-saved")
+        let l = now("Lease of the house")
+        XCTAssertEqual(l["id"] as? Int, id as? Int)
+        XCTAssertEqual(l["password"] as? Bool, true)
+        XCTAssertEqual(l["maxViews"] as? Int, 10)
+        let days = ((l["expires"] as? Double ?? 0) - Date.now.timeIntervalSince1970) / 86400
+        XCTAssertTrue(days > 6 && days < 8.1, "\(days) days")
+        // once more: the password stays as it was, and it doesn't end any more
+        wait(button("What to do with Lease of the house")).tap()
+        wait(button("Change")).tap()
+        wait(app.switches["Stops working"].firstMatch).switches.firstMatch.tap()
+        shot("c-again")
+        for _ in 0..<4 where !button("Save").isHittable { app.swipeUp() }
+        button("Save").tap()
+        wait(text("Saved"))
+        XCTAssertEqual(now("Lease of the house")["password"] as? Bool, true)
+        XCTAssertEqual(now("Lease of the house")["expires"] as? Int, 0)
+        // asking for files has other limits
+        sleep(4)
+        wait(button("What to do with Photos of the wedding")).tap()
+        wait(button("Change")).tap()
+        wait(app.textFields["GB"].firstMatch)
+        shot("c-request")
+        for _ in 0..<4 where !button("Save").isHittable { app.swipeUp() }
+        button("Save").tap()
+        wait(text("Saved"))
+        XCTAssertEqual(now("Photos of the wedding")["maxBytes"] as? Int, 5_000_000_000)
+        XCTAssertEqual(now("Photos of the wedding")["maxFiles"] as? Int, 20)
+    }
+    /// The pages for whoever looks after the server, and one's own account. What is important asks who is there: the website first, Face ID from then on.
+    func testOwner() throws {
+        guard let code = env["RECOVERY"], !code.isEmpty else { throw XCTSkip("only with a server that isn't a demo") }
+        start(["-tab", "more"])
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard"), page = app.webViews.firstMatch
+        let has = { (s: String) in page.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch }
+        let back = { self.app.navigationBars.buttons.firstMatch.tap(); sleep(1) }
+        wait(text("This server"))
+        shot("a-more")
+        text("This server").tap()
+        wait(has("Your files are only as safe as your backup"), 20)
+        sleep(1)
+        shot("a-server")
+        for _ in 0..<5 where !has("Set it up").isHittable { app.swipeUp() }
+        has("Set it up").tap()
+        wait(app.navigationBars["Backup"].firstMatch)
+        sleep(2)
+        shot("a-backup")
+        back()
+        shot("a-back")
+        wait(app.navigationBars["This server"].firstMatch)
+        XCTAssertTrue(has("Your files are only as safe as your backup").exists)
+        back()
+        text("People").tap()
+        wait(has("Invite"), 20)
+        sleep(1)
+        shot("a-people")
+        page.buttons["Invite"].firstMatch.tap()
+        let name = wait(page.textFields.firstMatch)
+        name.tap()
+        name.typeText("Robin")
+        shot("a-ask")
+        page.buttons["Make the invitation"].firstMatch.tap()
+        sleep(2)
+        shot("a-asked")
+        wait(home.buttons["Continue"].firstMatch).tap()
+        let web = app.webViews.element(boundBy: app.webViews.count - 1)
+        sleep(3)
+        shot("a-door")
+        if web.links["Use your recovery code"].firstMatch.waitForExistence(timeout: 10) {
+            web.links["Use your recovery code"].firstMatch.tap()
+            sleep(1)
+            let f = app.webViews.textFields.matching(NSPredicate(format: "label != 'Name' AND label != 'Room in GB'")).firstMatch
+            f.tap()
+            f.typeText(code)
+            app.webViews.buttons["Sign in"].firstMatch.tap()
+            wait(app.webViews.buttons["I have put it away"].firstMatch).tap()
+        }
+        wait(app.webViews.buttons["Yes, it’s me"].firstMatch, 15).tap()
+        wait(has("It works once, for a week"), 15)
+        sleep(1)
+        shot("a-invited")
+        page.buttons["Done"].firstMatch.tap()
+        wait(has("Robin"))
+        back()
+        text("Account").tap()
+        wait(has("Signing in"), 20)
+        sleep(1)
+        shot("a-account")
+        XCTAssertFalse(page.buttons["Dark"].exists, "the app has that itself")
+        // from now on without the website, if the server has forgotten in the meantime (house.sh makes it forget)
+        page.buttons["New code"].firstMatch.tap()
+        XCTAssertFalse(home.buttons["Continue"].firstMatch.waitForExistence(timeout: 2), "It went through the website again")
+        shot("a-face")
+        passcode()
+        wait(has("It is shown only now"), 15)
+        sleep(1)
+        shot("a-code")
+        page.buttons["I have put it away"].firstMatch.tap()
+        for i in 1...4 { app.swipeUp(); sleep(1); shot("a-account\(i)") }
+        XCTAssertTrue(has("This device").exists)
+    }
+    /// The backup as a page in the app: the kit goes wherever somebody wants it, and what is lost comes back.
+    func testBackup() throws {
+        try XCTSkipIf(api("PUT", "/api/backup", ["kind": "folder", "hour": 3])["key"] == nil, "a demo, or it has to be asked who is there (FRESH=1 scratch/house.sh)")
+        start(["-tab", "more"])
+        let page = app.webViews.firstMatch, has = { (s: String) in page.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch }
+        wait(text("This server")).tap()
+        wait(has("You haven’t saved the recovery kit"), 20)
+        sleep(1)
+        shot("b-server")
+        has("Have a look").tap()
+        wait(app.navigationBars["Backup"].firstMatch)
+        wait(has("Everything is backed up"), 20)
+        sleep(1)
+        shot("b-overview")
+        page.buttons["Save it"].firstMatch.tap()
+        wait(page.buttons["Save the kit"].firstMatch)
+        sleep(1)
+        shot("b-kit")
+        page.buttons["Save the kit"].firstMatch.tap()
+        wait(app.otherElements["ActivityListView"].firstMatch)
+        sleep(2)
+        shot("b-sheet")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Attic backup kit'")).firstMatch.exists)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+        sleep(1)
+        let saved = page.buttons["I’ve saved it"].firstMatch
+        if app.otherElements["ActivityListView"].firstMatch.exists { app.buttons["Close"].firstMatch.tap(); sleep(1) }
+        wait(saved).tap()
+        XCTAssertTrue(has("You haven’t saved the recovery kit").waitForNonExistence(timeout: 8))
+        for _ in 0..<4 where !has("Back up now").isHittable { app.swipeUp() }
+        shot("b-saved")
+        has("Back up now").tap()
+        sleep(3)
+        shot("b-now")
+        // a file of that day comes back
+        let day = page.links.matching(NSPredicate(format: "label CONTAINS ', 20'")).firstMatch
+        for _ in 0..<4 where !day.isHittable { app.swipeUp() }
+        wait(day).tap()
+        wait(has("House"))
+        sleep(1)
+        shot("b-day")
+    }
     /// Words that are in a file, and the list of what is to do.
     func testInside() {
         api("POST", "/api/pages", ["space": "mine", "dir": "Documents", "title": "Weekend", "text": "- [ ] Sweep the chimney\n- [x] Buy firewood\n"])

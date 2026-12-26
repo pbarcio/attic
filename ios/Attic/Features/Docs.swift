@@ -36,7 +36,7 @@ struct DocsView: View {
         .padding(.leading, CGFloat(min(depth, 6)) * 18).listRowBackground(Color.panel).listRowSeparatorTint(Color.line)
         .contextMenu {
             if !n.look { Button("New page below it", systemImage: "square.and.pencil") { model.newPage(Place(space: n.space, path: n.key)) } }
-            if let p = n.path, n.by.isEmpty { Button("Share a link", systemImage: "link") { model.sharing = ShareDraft(items: [Item(space: n.space, path: p, name: (p as NSString).lastPathComponent)]) } }
+            if let p = n.path, n.by.isEmpty { Button("Share", systemImage: "link") { model.sharing = ShareDraft(items: [Item(space: n.space, path: p, name: (p as NSString).lastPathComponent)]) } }
         }
     }
     private func flip(_ n: Node) { withAnimation(.snappy) { if open.remove(n.id) == nil { open.insert(n.id) } } }
@@ -112,6 +112,7 @@ struct PageView: View {
 
 struct WebPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.webAuthenticationSession) private var session
     let to: String, title: String
     var page = false
     @State private var wrong: String?
@@ -119,12 +120,12 @@ struct WebPage: View {
     @State private var now = ""
     var body: some View {
         ZStack {
-            if let s = model.server, wrong == nil { Web(server: s, to: to, loading: $loading, wrong: $wrong, title: $now) { model.leave($0) } failed: { model.oops(Trouble(code: "trouble")) }.ignoresSafeArea(.container, edges: .bottom).id(s) }
+            if let s = model.server, wrong == nil { Web(server: s, to: to, loading: $loading, wrong: $wrong, title: $now) { model.leave($0) } sure: { try await Presence.again(s, "Show that it is you", session) } failed: { model.oops($0) }.ignoresSafeArea(.container, edges: .bottom).id(s) }
             if let wrong { EmptyNote(symbol: "wifi.exclamationmark", title: wrong, text: Away.hint, again: { self.wrong = nil; loading = true }) } else if loading { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.canvas) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.canvas.ignoresSafeArea())
         .navigationTitle(now.isEmpty ? title : now).navigationBarTitleDisplayMode(.inline)
-        .onDisappear { if page { model.changed() } }
+        .onDisappear { if page { model.changed() } else { Task { await model.refreshMe() } } }
     }
 }
 
@@ -141,7 +142,7 @@ extension AppModel {
         case "docs": paths[.docs] = []; tab = .docs
         case "trash": go(.trash)
         case "favorites": go(.favorites)
-        default: go(.web(to, first.capitalized))
+        default: go(.web(to, ["system": "This server", "todo": "To do"][first] ?? first.capitalized))
         }
     }
 }
@@ -154,7 +155,7 @@ struct Web: UIViewRepresentable {
     @Binding var loading: Bool
     @Binding var wrong: String?
     @Binding var title: String
-    let leave: @MainActor (String) -> Void, failed: @MainActor () -> Void
+    let leave: @MainActor (String) -> Void, sure: @MainActor () async throws -> Void, failed: @MainActor (Error) -> Void
 
     func makeCoordinator() -> Hears { Hears(self) }
     func makeUIView(context: Context) -> WKWebView {
@@ -162,6 +163,7 @@ struct Web: UIViewRepresentable {
         c.websiteDataStore = .nonPersistent() // its session is gone with it
         c.allowsInlineMediaPlayback = true
         c.userContentController.add(context.coordinator, name: "paper") // with this the website offers a PDF
+        c.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "sure") // and with this it asks who is there
         let v = Quiet(frame: .zero, configuration: c)
         v.isOpaque = false
         v.backgroundColor = UIColor(named: "Canvas")
@@ -178,12 +180,12 @@ struct Web: UIViewRepresentable {
         v.load(r)
         return v
     }
-    func updateUIView(_: WKWebView, context: Context) {}
+    func updateUIView(_: WKWebView, context: Context) { context.coordinator.web = self } // the first one is from before there was a window, and the question who is there needs one
     static func dismantleUIView(_ v: WKWebView, coordinator: Hears) { coordinator.stop(); v.stopLoading(); v.configuration.userContentController.removeAllScriptMessageHandlers() }
 
-    @MainActor final class Hears: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler {
-        let web: Web
-        private var seen: [NSKeyValueObservation] = [], file: URL?
+    @MainActor final class Hears: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler, WKScriptMessageHandlerWithReply {
+        var web: Web
+        private var seen: [NSKeyValueObservation] = [], file: URL?, here = "", left = (to: "", at: Date.distantPast)
         init(_ w: Web) { web = w }
         func stop() { seen = [] }
         /// The first word of where the website is: a page stays in this window, everything else has one of its own in the app.
@@ -192,12 +194,22 @@ struct Web: UIViewRepresentable {
             seen = [v.observe(\.url) { [weak self] v, _ in MainActor.assumeIsolated { self?.moved(v) } },
                     v.observe(\.title) { [weak self] v, _ in MainActor.assumeIsolated { if let t = v.title, !t.isEmpty, t != "Attic" { self?.web.title = t.replacingOccurrences(of: " · Attic", with: "") } } }]
         }
+        /// Where a link leads, if the app has a page of its own for that
+        private func elsewhere(_ u: URL?) -> String? {
+            guard let f = u?.fragment(percentEncoded: true), f.hasPrefix("/"), u?.host() == web.server.account.address.host() else { return nil }
+            let to = String(f.dropFirst())
+            return to.prefix { $0 != "/" && $0 != "?" } == home ? nil : to
+        }
+        /// Most links are stopped before they lead anywhere (decidePolicyFor). What the website does by itself is only seen when it has happened: then it goes back to where it was.
         private func moved(_ v: WKWebView) {
-            guard let f = v.url?.fragment(percentEncoded: true), f.hasPrefix("/"), v.url?.host() == web.server.account.address.host() else { return }
-            let to = String(f.dropFirst()), first = String(to.prefix { $0 != "/" && $0 != "?" })
-            if first == home { return }
-            v.goBack()
-            web.leave(to)
+            guard let to = elsewhere(v.url) else { if let f = v.url?.fragment(percentEncoded: true) { here = f }; return }
+            v.callAsyncJavaScript("location.replace('#' + to)", arguments: ["to": here.isEmpty ? "/" + web.to : here], in: nil, in: .defaultClient)
+            leave(to)
+        }
+        /// One tap can come by twice: before it leads somewhere, and after.
+        private func leave(_ to: String) {
+            defer { left = (to, .now) }
+            if to != left.to || left.at.timeIntervalSinceNow < -1.5 { web.leave(to) }
         }
         func webView(_: WKWebView, didFinish _: WKNavigation!) { web.loading = false }
         func webView(_: WKWebView, didFail _: WKNavigation!, withError e: Error) { fail(e) }
@@ -208,6 +220,7 @@ struct Web: UIViewRepresentable {
         func webView(_ v: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard let u = a.request.url else { return .cancel }
             if a.shouldPerformDownload { return .download }
+            if a.targetFrame?.isMainFrame == true, let to = elsewhere(u) { leave(to); return .cancel }
             let ours = u.host() == web.server.account.address.host() && u.port == web.server.account.address.port
             if a.targetFrame?.isMainFrame != false, !ours, ["http", "https", "mailto", "tel"].contains(u.scheme) { await UIApplication.shared.open(u); return .cancel }
             return .allow
@@ -224,11 +237,19 @@ struct Web: UIViewRepresentable {
         func webView(_: WKWebView, navigationResponse _: WKNavigationResponse, didBecome d: WKDownload) { d.delegate = self }
         func download(_: WKDownload, decideDestinationUsing _: URLResponse, suggestedFilename n: String) async -> URL? { file = try? Scratch.room(n); return file }
         func downloadDidFinish(_: WKDownload) { if let file { give(file) } }
+        private func ours(_ m: WKScriptMessage) -> Bool { m.frameInfo.isMainFrame && m.frameInfo.securityOrigin.host == web.server.account.address.host() }
+        /// What the website wants to do is important enough to ask who is there: Face ID here instead of the passkey. It hears yes or no.
+        func userContentController(_: WKUserContentController, didReceive m: WKScriptMessage, replyHandler say: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+            guard m.name == "sure", ours(m) else { return say(false, nil) }
+            Task {
+                do { try await web.sure(); say(true, nil) } catch { web.failed(error); say(false, nil) }
+            }
+        }
         /// The website has laid a page out for paper: it becomes a PDF here.
         func userContentController(_: WKUserContentController, didReceive m: WKScriptMessage) {
-            guard m.name == "paper", m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.host == web.server.account.address.host(), let v = m.webView, let o = m.body as? [String: Any] else { return }
+            guard m.name == "paper", ours(m), let v = m.webView, let o = m.body as? [String: Any] else { return }
             let title = String((o["title"] as? String ?? "").prefix(120))
-            guard let f = try? Scratch.room((title.isEmpty ? "Page" : title) + ".pdf"), let d = Paper(v, letter: o["paper"] as? String == "letter").pdf(title), (try? d.write(to: f)) != nil else { return web.failed() }
+            guard let f = try? Scratch.room((title.isEmpty ? "Page" : title) + ".pdf"), let d = Paper(v, letter: o["paper"] as? String == "letter").pdf(title), (try? d.write(to: f)) != nil else { return web.failed(Trouble(code: "trouble")) }
             give(f)
         }
         private func give(_ file: URL) {

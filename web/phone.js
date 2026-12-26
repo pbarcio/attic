@@ -38,7 +38,7 @@ async function pair() {
   const draw = async () => {
     const p = await post('/api/app/pair', {});
     ends = Date.now() + p.for * 1000;
-    box.replaceChildren(h('img', { src: p.picture, alt: 'The picture for the app' }), h('a.btn.ghost', { href: p.link }, icon('phone'), 'The app is on this device'));
+    box.replaceChildren(h('img', { src: p.picture, alt: 'The picture for the app' }), !inApp && h('a.btn.ghost', { href: p.link }, icon('phone'), 'The app is on this device'));
   };
   await draw();
   const came = await dialog('Connect a phone', (close) => {

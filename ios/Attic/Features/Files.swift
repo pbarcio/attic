@@ -7,7 +7,7 @@ struct ItemMenu: View {
     let item: Item
     let more: (ItemAction) -> Void
     var body: some View {
-        if !item.place.far { Button("Share a link", systemImage: "link") { model.sharing = ShareDraft(items: [item]) } }
+        if !item.place.far { Button("Share", systemImage: "link") { model.sharing = ShareDraft(items: [item]) } }
         if !item.folder { Button("Send a copy", systemImage: "square.and.arrow.up") { more(.send(item)) } }
         Button(kept.has(item) ? "Remove from this device" : "Keep on this device", systemImage: kept.has(item) ? "xmark.circle" : "arrow.down.circle") { kept.flip(item) }
         Button(item.star ? "No favorite any more" : "Favorite", systemImage: item.star ? "star.slash" : "star") {
@@ -28,12 +28,16 @@ struct ItemMenu: View {
             Button(item.isPage ? "Copy to my documents" : "Copy to my files", systemImage: "doc.on.doc") {
                 model.act { let _: Paths = try await model.server!.send("POST", "/api/copy", Things(items: [item.place], to: to)); model.changed(); model.toast("“\(Say.brief(item.title))” is in \(item.isPage ? "your documents" : "My files")") }
             }
+            if item.root {
+                Divider()
+                Button("Leave", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { more(.leave(item)) }
+            }
         }
     }
 }
 enum ItemAction: Identifiable {
-    case rename(Item), move([Item]), send(Item)
-    var id: String { switch self { case .rename(let i): "r\(i.id)"; case .move(let l): "m\(l.map(\.id))"; case .send(let i): "s\(i.id)" } }
+    case rename(Item), move([Item]), send(Item), leave(Item)
+    var id: String { switch self { case .rename(let i): "r\(i.id)"; case .move(let l): "m\(l.map(\.id))"; case .send(let i): "s\(i.id)"; case .leave(let i): "l\(i.id)" } }
 }
 
 extension AppModel {
@@ -57,6 +61,7 @@ struct Actions: ViewModifier {
     @State private var renaming: Item?
     @State private var moving: [Item]?
     @State private var sending: URL?
+    @State private var leaving: Item?
     func body(content: Content) -> some View {
         content
             .onChange(of: action?.id) {
@@ -64,10 +69,12 @@ struct Actions: ViewModifier {
                 case .rename(let i): name = i.title; renaming = i
                 case .move(let l): moving = l
                 case .send(let i): model.act { model.toast("Getting “\(Say.brief(i.name))” …"); sending = try await model.kept.local(i) }
+                case .leave(let i): leaving = i
                 case nil: return
                 }
                 action = nil
             }
+            .modifier(Leaving(item: $leaving))
             .alert("Rename", isPresented: Binding { renaming != nil } set: { if !$0 { renaming = nil } }, presenting: renaming) { i in
                 TextField("Name", text: $name).autocorrectionDisabled()
                 Button("Cancel", role: .cancel) {}
@@ -84,6 +91,22 @@ struct Actions: ViewModifier {
                 }
             }
             .sheet(isPresented: Binding { sending != nil } set: { if !$0 { sending = nil } }) { if let u = sending { ShareSheet(items: [u]).presentationDetents([.medium, .large]) } }
+    }
+}
+
+/// Asks before something others share goes off one's own list.
+struct Leaving: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Binding var item: Item?
+    func body(content: Content) -> some View {
+        content.alert("Leave “\(Say.brief(item?.title ?? ""))”?", isPresented: Binding { item != nil } set: { if !$0 { item = nil } }, presenting: item) { i in
+            Button("Cancel", role: .cancel) {}
+            Button("Leave", role: .destructive) { model.act {
+                try await model.server!.tell("DELETE", "/api/with/\(i.space.dropFirst(5))") // "with-7"
+                model.changed()
+                model.toast("“\(Say.brief(i.title))” isn’t in your list any more")
+            } }
+        } message: { i in Text("You don’t see it any more, until \(i.by.isEmpty ? "its owner" : i.by) shares it with you again. Nothing in it is deleted.") }
     }
 }
 
@@ -131,7 +154,7 @@ struct Listing: View {
                         .contextMenu { ItemMenu(item: i) { action = $0 } }
                         .swipeActions(edge: .trailing) {
                             if i.free { Button("Throw away", systemImage: "trash", role: .destructive) { model.trash([i]) } }
-                            if !i.place.far { Button("Link", systemImage: "link") { model.sharing = ShareDraft(items: [i]) }.tint(Color.accent) }
+                            if !i.place.far { Button("Share", systemImage: "link") { model.sharing = ShareDraft(items: [i]) }.tint(Color.accent) }
                         }
                     }
                 }
@@ -144,7 +167,7 @@ struct Listing: View {
         .toolbar {
             if edit?.wrappedValue.isEditing == true {
                 ToolbarItemGroup(placement: .bottomBar) {
-                    Button("Link", systemImage: "link") { model.sharing = ShareDraft(items: picked); stop() }.disabled(chosen.isEmpty || picked.contains(where: \.place.far))
+                    Button("Share", systemImage: "link") { model.sharing = ShareDraft(items: picked); stop() }.disabled(chosen.isEmpty || picked.contains(where: \.place.far))
                     Spacer()
                     Button("Move", systemImage: "folder") { action = .move(picked); stop() }.disabled(chosen.isEmpty || !picked.allSatisfy(\.free))
                     Spacer()

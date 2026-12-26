@@ -135,3 +135,23 @@ final class StoreTests: XCTestCase {
         XCTAssertNil(try store.since(n + 5, in: nil)) // a number from another book
     }
 }
+
+/// Sharing with people on the same Attic, and changing a link.
+final class SharingTests: XCTestCase {
+    func testWhatIsInASharedThing() {
+        for (thing, path, yes) in [("House", "House", true), ("House", "House/a/b.txt", true), ("House", "Houses/a.txt", false), ("House", "house", false), ("Documents/Plan.md", "Documents/Plan/Costs.md", true), ("Documents/Plan.md", "Documents/Plan", true),
+                                   ("Documents/Plan.md", "Documents/Plan B.md", false), ("a.txt", "a", false), ("House/Garden", "House", false)] { XCTAssertEqual(Place.holds(thing, path), yes, "\(thing), \(path)") }
+    }
+    func testWhoSeesWhat() throws {
+        let a = try JSONDecoder().decode(Around.self, from: Data(#"{"with":[{"space":"with-7","path":"House","name":"House","folder":true,"by":"Kim","look":true,"root":true}],"mine":[{"id":3,"space":"mine","path":"Documents/Plan.md","name":"Plan.md","folder":false,"gone":false,"people":[{"id":2,"name":"Kim","change":true}]}],"people":[{"id":2,"name":"Kim"}]}"#.utf8))
+        XCTAssertEqual(a.mine[0].item.title, "Plan")
+        XCTAssertEqual(a.mine[0].facts, "With Kim · can change it")
+        XCTAssertTrue(a.with[0].root && a.with[0].look)
+        var o = a.mine[0]
+        o.people = [.init(id: 2, name: "Kim", change: false), .init(id: 3, name: "Alex", change: true), .init(id: 4, name: "Jo", change: false)]
+        XCTAssertEqual(o.facts, "Alex can change it · Kim and Jo can look")
+        XCTAssertEqual(Say.names(["Kim", "Alex", "Jo"]), "Kim, Alex and Jo")
+        XCTAssertEqual(Say.names(["Kim", "Alex", "Jo", "Sam"]), "4 people")
+        XCTAssertEqual(Say.names([]), "")
+    }
+}

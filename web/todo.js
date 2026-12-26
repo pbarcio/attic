@@ -57,7 +57,7 @@ export async function page() {
     b.disabled = true;
     try { await post('/api/tasks', { space: 'mine', text: what.value, due: until.value }); toast('Written down on your page “To do”'); await show(); document.querySelector('.todo-new input')?.focus(); } catch (x) { oops(x); } finally { b.disabled = false; }
   } }, what, until, h('button.btn.primary', icon('plus'), h('span', 'Add')));
-  const head = h('div.head', h('div', h('h1', 'To do'), sums), spaces.size > 1 && h('div.seg', [['all', 'All'], ['mine', 'My files'], ['shared', 'Shared']].map(([k, n]) => h('button', { class: (only || 'all') === k ? 'on' : '', onclick: () => { remember('todo', k); show().catch(oops); } }, n))));
+  const head = h('div.head', h('div', h('h1.same', 'To do'), sums), spaces.size > 1 && h('div.seg', [['all', 'All'], ['mine', 'My files'], ['shared', 'Shared']].map(([k, n]) => h('button', { class: (only || 'all') === k ? 'on' : '', onclick: () => { remember('todo', k); show().catch(oops); } }, n))));
   if (!list.length) return [head, form, empty('checks', 'Nothing is to do', 'Every box in your pages that isn’t ticked is collected here. To make one, write [ ] and a space on a page, or use the field above.')];
   const dated = list.filter((t) => t.due), groups = [['Overdue', (n) => n < 0], ['Today', (n) => n === 0], ['The next seven days', (n) => n > 0 && n <= 7], ['Later', (n) => n > 7]].map(([name, is]) => [name, dated.filter((t) => is(away(t.due)))]).filter(([, l]) => l.length);
   const parts = groups.map(([name, l]) => h('section.section', h('div.row-head', h('h2', name)), h('div.panel', l.map((t) => line(t, { where: true, after })))));

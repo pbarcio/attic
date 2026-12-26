@@ -23,7 +23,7 @@ struct ViewerView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
                 if viewing.remote == nil {
-                    if !item.place.far { ToolbarItem(placement: .primaryAction) { Button("Share a link", systemImage: "link") { let i = item; dismiss(); model.sharing = ShareDraft(items: [i]) } } }
+                    if !item.place.far { ToolbarItem(placement: .primaryAction) { Button("Share", systemImage: "link") { let i = item; dismiss(); model.sharing = ShareDraft(items: [i]) } } }
                     ToolbarItem(placement: .primaryAction) { Button("Send a copy", systemImage: "square.and.arrow.up") { action = .send(item) } }
                 } else if let u = viewing.remote { ToolbarItem(placement: .primaryAction) { ShareLink(item: u) } }
             }

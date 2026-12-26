@@ -1,10 +1,13 @@
 import SwiftUI
 
-/// What a new link is for: things of one's own, or files others are asked for.
+/// What is shared: things of one's own, or a place for files others are asked for. people: with those who live here, not with a link.
 struct ShareDraft: Identifiable {
     let id = UUID()
     var items: [Item] = []
     var request: Place?
+    var people = false
+    /// Only one thing of one's own can be shared with people
+    var both: Bool { request == nil && items.count == 1 && items[0].space == "mine" }
 }
 
 struct Link: Decodable, Identifiable, Sendable, Hashable {
@@ -19,11 +22,18 @@ struct Link: Decodable, Identifiable, Sendable, Hashable {
         if kind == "request" { f.append("\(Say.many(files ?? 0, "file")) came") } else { f.append(maxViews > 0 ? "opened \(views) of \(maxViews) times" : "opened \(Say.many(views, "time"))") }
         if password { f.append("password") }
         if writing == true { f.append("others can write") }
+        if kind == "sealed" { f.append("the whole link is only where it was made") }
         return f.joined(separator: " · ")
     }
 }
 struct NewLink: Encodable {
     var kind: String, title: String, message: String, items: [Place]?, to: Place?, password: String?, expires: Int64, views: Int, notify: Bool, comments: Bool?, writing: Bool? // nil: not said, for servers that don't know it yet
+}
+
+/// Everything one can say about a link that is there. What isn't said is taken away, but for the last three.
+struct LinkSaid: Encodable {
+    var title: String, message: String, expires: Int64, views: Int, notify: Bool, off: Bool, maxFiles: Int64, maxBytes: Int64, password: String?, comments: Bool?, writing: Bool?
+    init(_ l: Link) { (title, message, expires, views, notify, off, maxFiles, maxBytes) = (l.title, l.message, l.expires, l.maxViews, l.notify, l.off, l.maxFiles ?? 0, l.maxBytes ?? 0) }
 }
 
 struct ShareView: View {
@@ -45,15 +55,19 @@ struct ShareView: View {
     @State private var id: Int64 = 0
     @State private var short = false
     @State private var wrong: String?
+    @State private var people = false
     private var asks: Bool { draft.request != nil }
     private var pages: Bool { !asks && draft.items.contains { !$0.folder && $0.path.lowercased().hasSuffix(".md") } }
     var body: some View {
         NavigationStack {
-            Group { if let link { made(link) } else { form } }
-                .canvas().navigationTitle(link != nil ? "The link" : asks ? "Ask for files" : "Share a link").navigationBarTitleDisplayMode(.inline)
+            VStack(spacing: 0) {
+                if draft.both, link == nil { Picker("How", selection: $people) { Text("With a link").tag(false); Text("With people here").tag(true) }.pickerStyle(.segmented).padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 2) }
+                if let link { made(link) } else if people { PeopleForm(item: draft.items[0]) } else { form }
+            }
+                .canvas().navigationTitle(link != nil ? "The link" : asks ? "Ask for files" : "Share").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button(link == nil ? "Cancel" : "Done") { dismiss() } } }
         }
-        .presentationDetents([.large])
+        .presentationDetents([.large]).onAppear { people = draft.people && draft.both }
     }
     private var form: some View {
         Form {
@@ -155,10 +169,15 @@ struct SharesView: View {
     @State private var change: ShortDraft?
     @State private var drop: Short?
     @State private var scan: Short?
+    @State private var around: Around?
+    @State private var edited: Link?
+    @State private var stopped: Own?
+    @State private var left: Item?
+    private var more: Bool { !shorts.isEmpty || around.map { !$0.mine.isEmpty || !$0.with.isEmpty } ?? false }
     var body: some View {
         List {
             if let list, !list.isEmpty {
-                ForEach(list) { l in
+                Section { ForEach(list) { l in
                     HStack(spacing: 13) {
                         Image(systemName: l.symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(l.off || l.over ? Color.dim : Color.accentText).frame(width: 40, height: 40).background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill((l.off || l.over ? Color.dim : .accent).opacity(0.12)))
                         VStack(alignment: .leading, spacing: 2) { Text(l.title).font(.jakarta(15, .semibold)).foregroundStyle(Color.strong).lineLimit(2); Text(l.facts).font(.jakarta(12.5)).foregroundStyle(l.over ? Color.warn : Color.muted).lineLimit(2) }
@@ -167,8 +186,9 @@ struct SharesView: View {
                     }
                     .listRowBackground(Color.panel).listRowSeparatorTint(Color.line).contextMenu { menu(l) }
                     .swipeActions { Button("Delete", systemImage: "trash", role: .destructive) { asked = l } }
-                }
-            } else if list != nil { if shorts.isEmpty { EmptyNote(symbol: "link", title: "No links yet", text: "“Share a link” in the menu of a file or folder makes one.").listRowBackground(Color.clear) } } else if let wrong { EmptyNote(symbol: "wifi.exclamationmark", title: wrong, again: { Task { await load() } }).listRowBackground(Color.clear) } else { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
+                } } header: { if more { Text("Links").font(.jakarta(13, .bold)).foregroundStyle(Color.muted).textCase(nil) } }
+            } else if list != nil { if !more { EmptyNote(symbol: "link", title: "Nothing is shared", text: "Choose “Share” in the menu of a file or folder. Or ask somebody for files: they get a link and put them in.").listRowBackground(Color.clear) } } else if let wrong { EmptyNote(symbol: "wifi.exclamationmark", title: wrong, again: { Task { await load() } }).listRowBackground(Color.clear) } else { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
+            if let around { AroundRows(around: around, stop: { stopped = $0 }, leave: { left = $0 }) }
             if !shorts.isEmpty { Section { ForEach(shorts) { row($0) } } header: { Text("Short links").font(.jakarta(13, .bold)).foregroundStyle(Color.muted).textCase(nil) } }
         }
         .canvas().navigationTitle("Shares").navigationBarTitleDisplayMode(.inline).refreshable { await load() }.task(id: model.changes) { await load() }
@@ -177,6 +197,11 @@ struct SharesView: View {
             Button("Ask for files", systemImage: "tray.and.arrow.down") { model.sharing = ShareDraft(request: .mine) }
         } } }
         .sheet(item: $change) { ShortView(draft: $0) }
+        .sheet(item: $edited) { LinkView(link: $0) }
+        .modifier(Leaving(item: $left))
+        .confirmationDialog("Stop sharing “\(Say.brief(stopped?.item.title ?? ""))”?", isPresented: Binding { stopped != nil } set: { if !$0 { stopped = nil } }, titleVisibility: .visible, presenting: stopped) { o in
+            Button("Stop sharing", role: .destructive) { model.act { try await model.server!.tell("DELETE", "/api/with/\(o.id)"); model.changed(); model.toast("“\(Say.brief(o.item.title))” isn’t shared with anybody any more") } }
+        } message: { o in Text(Own.ends(o.people)) }
         .sheet(item: $scan) { x in VStack(spacing: 16) { QR(id: x.id, of: "shorts"); Text(x.address).font(.jakarta(17, .heavy)).foregroundStyle(Color.strong).textSelection(.enabled) }.padding(28).presentationDetents([.medium]) }
         .confirmationDialog("Delete this short link?", isPresented: Binding { drop != nil } set: { if !$0 { drop = nil } }, titleVisibility: .visible, presenting: drop) { x in
             Button("Delete it", role: .destructive) { model.act { try await model.server!.tell("DELETE", "/api/shorts/\(x.id)"); await load() } }
@@ -187,9 +212,12 @@ struct SharesView: View {
         .sheet(item: $shown) { l in VStack(spacing: 16) { QR(id: l.id); Text(l.link).font(.jakarta(13.5, .semibold)).multilineTextAlignment(.center).textSelection(.enabled) }.padding(28).presentationDetents([.medium]) }
     }
     @ViewBuilder private func menu(_ l: Link) -> some View {
-        if let u = URL(string: l.link) { ShareLink(item: u) { Label("Send it", systemImage: "square.and.arrow.up") } }
-        Button("Copy the link", systemImage: "doc.on.doc") { UIPasteboard.general.string = l.link; model.toast("Copied") }
-        Button("Picture to scan", systemImage: "qrcode") { shown = l }
+        if l.kind != "sealed" { // the key of a sealed one is only in the link itself
+            if let u = URL(string: l.link) { ShareLink(item: u) { Label("Send it", systemImage: "square.and.arrow.up") } }
+            Button("Copy the link", systemImage: "doc.on.doc") { UIPasteboard.general.string = l.link; model.toast("Copied") }
+            Button("Picture to scan", systemImage: "qrcode") { shown = l }
+        }
+        Button("Change", systemImage: "pencil") { edited = l }
         if let to = l.to { Button("Its folder", systemImage: "folder") { model.go(.folder(to)) } }
         if l.pages, l.kind == "files" {
             if let on = l.comments { Toggle("Others can comment", systemImage: "text.bubble", isOn: Binding { on } set: { put(l, comments: $0, says: $0 ? "Whoever has the link can comment now" : "Nobody comments with this link any more") }) }
@@ -200,9 +228,10 @@ struct SharesView: View {
         Button("Delete it", systemImage: "trash", role: .destructive) { asked = l }
     }
     private func put(_ l: Link, off: Bool? = nil, comments: Bool? = nil, writing: Bool? = nil, says: String) {
-        struct Q: Encodable { var title: String, message: String, expires: Int64, views: Int, notify: Bool, off: Bool, maxFiles: Int64, maxBytes: Int64, comments: Bool?, writing: Bool? } // all of it: what isn't said is taken away, but for the last two
-        model.act {
-            try await model.server!.tell("PUT", "/api/shares/\(l.id)", Q(title: l.title, message: l.message, expires: l.expires, views: l.maxViews, notify: l.notify, off: off ?? l.off, maxFiles: l.maxFiles ?? 0, maxBytes: l.maxBytes ?? 0, comments: comments, writing: writing))
+        var q = LinkSaid(l)
+        (q.off, q.comments, q.writing) = (off ?? l.off, comments, writing)
+        model.act { [q] in
+            try await model.server!.tell("PUT", "/api/shares/\(l.id)", q)
             await load()
             model.toast(says)
         }
@@ -235,6 +264,7 @@ struct SharesView: View {
     private func load() async {
         guard let s = model.server else { return }
         if let x: Items<Short> = try? await s.get("/api/shorts") { shorts = x.items } // an older server, or the demo, has none
+        if let a: Around = try? await s.get("/api/with") { around = a } // the same here
         do { list = try await (s.get("/api/shares") as Items<Link>).items } catch { let t = Trouble.of(error); if t.code == "signin" { model.oops(error) } else if t.code != "cancelled" { wrong = t.localizedDescription } }
     }
 }

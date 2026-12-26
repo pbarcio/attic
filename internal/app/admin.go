@@ -61,7 +61,7 @@ func (c *call) devices() error {
 		if err := rows.Scan(&id, &kind, &name, &ip, &created, &seen); err != nil {
 			return err
 		}
-		out = append(out, map[string]any{"id": id, "kind": kind, "name": name, "ip": ip, "created": created, "seen": seen, "this": id == c.s.ID})
+		out = append(out, map[string]any{"id": id, "kind": kind, "name": name, "ip": ip, "created": created, "seen": seen, "this": id == c.s.device()})
 	}
 	return c.json(map[string]any{"items": out})
 }
@@ -74,7 +74,7 @@ func (c *call) deviceOut() error {
 }
 
 func (c *call) devicesOut() error {
-	_, err := c.a.db.Exec("DELETE FROM sessions WHERE person = ? AND id <> ? AND kind <> 'key'", c.p.ID, c.s.ID)
+	_, err := c.a.db.Exec("DELETE FROM sessions WHERE person = ?1 AND id <> ?2 AND app <> ?2 AND kind <> 'key'", c.p.ID, c.s.device())
 	c.note("signoutall", "", "", "")
 	return err
 }

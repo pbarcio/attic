@@ -11,6 +11,13 @@ struct Place: Codable, Hashable, Sendable {
     var up: Place { let p = (path as NSString).deletingLastPathComponent; return far && (p.isEmpty || p == "Documents") ? .shared : Place(space: space, path: p) }
     func into(_ name: String) -> Place { Place(space: space, path: path.isEmpty ? name : "\(path)/\(name)") }
     var query: [(String, String)] { [("space", space), ("path", path)] }
+    /// Is path the thing that is shared, or in it? The pages below a page belong to it.
+    static func holds(_ thing: String, _ path: String) -> Bool {
+        if path == thing || path.hasPrefix(thing + "/") { return true }
+        guard thing.lowercased().hasSuffix(".md") else { return false }
+        let folder = String(thing.dropLast(3))
+        return path == folder || path.hasPrefix(folder + "/")
+    }
 }
 
 struct Item: Codable, Hashable, Sendable, Identifiable {
@@ -24,6 +31,8 @@ struct Item: Codable, Hashable, Sendable, Identifiable {
     var at: Int64 = 0
     var versions = 0
     var links = 0
+    /// With how many people here it is shared
+    var people = 0
     var icon = ""
     /// Whose it is, if another person shares it: then whether one may only look, and whether it is the very thing that is shared
     var by = ""
@@ -38,7 +47,7 @@ struct Item: Codable, Hashable, Sendable, Identifiable {
     var isPage: Bool { !folder && path.hasPrefix("Documents/") && name.lowercased().hasSuffix(".md") }
     var title: String { isPage ? String(name.dropLast(3)) : name }
 
-    private enum K: String, CodingKey { case space, path, name, folder, size, time, star, at, versions, links, icon, by, look, root }
+    private enum K: String, CodingKey { case space, path, name, folder, size, time, star, at, versions, links, people, icon, by, look, root }
     init(space: String, path: String, name: String, folder: Bool = false, size: Int64 = 0, time: Int64 = 0) { (self.space, self.path, self.name, self.folder, self.size, self.time) = (space, path, name, folder, size, time) }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: K.self)
@@ -52,6 +61,7 @@ struct Item: Codable, Hashable, Sendable, Identifiable {
         at = try c.decodeIfPresent(Int64.self, forKey: .at) ?? 0
         versions = try c.decodeIfPresent(Int.self, forKey: .versions) ?? 0
         links = try c.decodeIfPresent(Int.self, forKey: .links) ?? 0
+        people = try c.decodeIfPresent(Int.self, forKey: .people) ?? 0
         icon = try c.decodeIfPresent(String.self, forKey: .icon) ?? ""
         by = try c.decodeIfPresent(String.self, forKey: .by) ?? ""
         look = try c.decodeIfPresent(Bool.self, forKey: .look) ?? false
@@ -66,6 +76,24 @@ struct Things: Encodable { var items: [Place]; var to: Place?; var name: String?
 struct Paths: Decodable { var paths: [String] }
 struct IDs: Codable { var ids: [String] }
 struct OnePath: Decodable { var path: String }
+
+/// Who sees what, among the people who live on one Attic
+struct Member: Decodable, Hashable, Sendable, Identifiable { var id: Int64, name: String, change: Bool }
+struct Around: Decodable, Sendable {
+    struct Person: Decodable, Hashable, Sendable, Identifiable { var id: Int64, name: String }
+    var with: [Item], mine: [Own], people: [Person]
+}
+struct Own: Decodable, Hashable, Sendable, Identifiable {
+    var id: Int64, space: String, path: String, name: String, folder: Bool, gone: Bool, people: [Member]
+    var item: Item { Item(space: space, path: path, name: name, folder: folder) }
+    var facts: String {
+        let may = people.filter(\.change).map(\.name), look = people.filter { !$0.change }.map(\.name)
+        if may.isEmpty || look.isEmpty { return "With \(Say.names(people.map(\.name))) · can \(may.isEmpty ? "look" : "change it")" }
+        return "\(Say.names(may)) can change it · \(Say.names(look)) can look"
+    }
+    /// What happens when it isn't shared any more
+    static func ends(_ people: [Member]) -> String { "\(Say.names(people.map(\.name))) \(people.count == 1 ? "doesn’t" : "don’t") see it any more. It stays where it is in your files." }
+}
 
 struct Me: Decodable, Sendable { var name: String; var role: String; var used: Int64; var quota: Int64; var free: Int64 }
 struct Status: Decodable, Sendable { var app: Int?; var signedIn: Bool; var demo: Int?; var setup: Bool? }
@@ -106,6 +134,9 @@ enum Say {
         if cal.isDateInYesterday(d) { return "Yesterday" }
         return cal.isDate(d, equalTo: .now, toGranularity: .year) ? d.formatted(.dateTime.month(.abbreviated).day()) : d.formatted(.dateTime.month(.abbreviated).day().year())
     }
+    /// "Kim, Alex and Jo"; from the fourth on only how many
+    static func names(_ l: [String]) -> String { l.count > 3 ? many(l.count, "person", "people") : l.count < 2 ? l.first ?? "" : "\(l.dropLast().joined(separator: ", ")) and \(l.last!)" }
+    static func day(_ sec: Int64) -> String { Date(timeIntervalSince1970: Double(sec)).formatted(date: .abbreviated, time: .omitted) }
     static func exact(_ sec: Int64) -> String { Date(timeIntervalSince1970: Double(sec)).formatted(date: .abbreviated, time: .shortened) }
     static func many(_ n: Int, _ one: String, _ more: String? = nil) -> String { "\(n.formatted()) \(n == 1 ? one : more ?? one + "s")" }
     /// A long name, shortened in the middle: the beginning and the ending say the most.

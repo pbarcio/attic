@@ -96,8 +96,6 @@ func TestApp(t *testing.T) {
 	}
 	in := app.browser // it has the cookie now
 	in.must("GET", "/api/me", nil)
-	in.refused(403, "confirm", "POST", "/api/app/pair", nil)
-	in.refused(403, "confirm", "POST", "/api/keys", obj{"name": "x", "may": "look"})
 	in.refused(403, "scope", "GET", "/api/app/page?to=docs", nil)
 	if n := len(sam.must("GET", "/api/devices", nil).m["items"].([]any)); n != 4 {
 		t.Errorf("%d devices", n) // the window in the app isn't one more
@@ -229,4 +227,67 @@ func TestAppProves(t *testing.T) {
 	q = ask(old)
 	old.must("POST", "/api/app/prove", obj{"challenge": q, "signature": sign(new, appSigns+q)})
 	old.must("DELETE", "/api/trash", obj{"all": true})
+}
+
+// A page of the website in the app belongs to the app: it is as sure of who is there, and stands for the same device.
+func TestAppWindow(t *testing.T) {
+	h := newHouse(t)
+	sam := h.owner("Sam")
+	alex := h.guest(sam, "Alex", 0)
+	app, other, theirs := sam.phone(), sam.phone(), alex.phone()
+	page := func(p *script) *browser {
+		if a := p.send("GET", "/api/app/page?to=account", nil, p.with(nil)...); a.status != 303 {
+			t.Fatalf("%d %s", a.status, a.raw)
+		}
+		return p.browser
+	}
+	in, there := page(app), page(other)
+
+	h.at = h.at.Add(11 * time.Minute)
+	for _, w := range []*browser{in, there} {
+		w.refused(403, "confirm", "POST", "/api/app/pair", nil)
+		w.refused(403, "confirm", "POST", "/api/keys", obj{"name": "x", "may": "look"})
+	}
+	sam.signIn()
+	verifier := token()
+	sum := sha256.Sum256([]byte(verifier))
+	code := sam.must("POST", "/api/app/allow", obj{"challenge": b64.EncodeToString(sum[:]), "again": true}).m["code"]
+	app.must("POST", "/api/app/key", obj{"code": code, "verifier": verifier})
+	in.must("POST", "/api/app/pair", nil)
+	in.must("POST", "/api/keys", obj{"name": "x", "may": "look"})
+	there.refused(403, "confirm", "POST", "/api/app/pair", nil) // the other phone of the same person
+
+	here := func(b *browser) (n int, name string) {
+		for _, x := range b.must("GET", "/api/devices", nil).m["items"].([]any) {
+			if d := x.(map[string]any); d["this"] == true {
+				n, name = n+1, d["kind"].(string)
+			}
+		}
+		return
+	}
+	for _, b := range []*browser{in, there, sam} {
+		if n, _ := here(b); n != 1 {
+			t.Errorf("%d devices are this one", n)
+		}
+	}
+	if _, kind := here(in); kind != "app" {
+		t.Error(kind)
+	}
+
+	// "sign out all others" there keeps the app and its pages, and the keys of programs
+	second := page(app)
+	in.must("DELETE", "/api/devices", nil)
+	in.must("GET", "/api/me", nil)
+	second.must("GET", "/api/me", nil)
+	app.must("GET", "/api/me", nil)
+	theirs.must("GET", "/api/me", nil)
+	there.refused(401, "signin", "GET", "/api/me", nil)
+	other.refused(401, "signin", "GET", "/api/me", nil)
+	sam.refused(401, "signin", "GET", "/api/me", nil)
+	if n := len(in.must("GET", "/api/keys", nil).m["items"].([]any)); n != 1 {
+		t.Errorf("%d keys", n)
+	}
+	// and the app itself, with its key, does the same
+	app.must("DELETE", "/api/devices", nil)
+	in.must("GET", "/api/me", nil)
 }

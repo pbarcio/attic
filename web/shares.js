@@ -122,7 +122,7 @@ export async function sealDialog() {
 
 async function change(s) {
   const set = options(s.kind, s);
-  const yes = await dialog('Change the link', (close) => h('form', { onsubmit: (e) => { e.preventDefault(); act(async () => { await put(`/api/shares/${s.id}`, { ...set.value(), off: false }); close(true); })({ currentTarget: e.submitter }); } }, set.el,
+  const yes = await dialog('Change the link', (close) => h('form', { onsubmit: (e) => { e.preventDefault(); act(async () => { await put(`/api/shares/${s.id}`, { ...set.value(), off: !!s.off }); close(true); })({ currentTarget: e.submitter }); } }, set.el,
     h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: () => close() }, 'Cancel'), h('button.btn.primary', 'Save'))));
   if (yes) { toast('Saved'); await show(); }
 }

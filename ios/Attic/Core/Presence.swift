@@ -29,11 +29,15 @@ import SwiftUI
     /// Does it, and shows who is there if the server wants to know. For some minutes after that it doesn't ask again.
     static func sure(_ server: Server, _ why: String, _ web: WebAuthenticationSession, _ f: () async throws -> Void) async throws {
         do { return try await f() } catch let t as Trouble where t.code == "confirm" {}
+        try await again(server, why, web)
+        try await f()
+    }
+    /// Shows it. A page of the website in the app counts as shown then, too.
+    static func again(_ server: Server, _ why: String, _ web: WebAuthenticationSession) async throws {
         if try await !face(server, why) {
             try await Door.again(server, web)
             await make(server) // from now on without the website
         }
-        try await f()
     }
 
     /// false: there is no such key, or the server doesn't know it. Then the passkey is the way.

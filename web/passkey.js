@@ -1,6 +1,6 @@
 // Passkeys: between what the server says and what the browser wants, and "is it still you?".
 import { h, icon, get, post, dialog, act, Trouble, setConfirmer } from './lib.js';
-import { keepWaiting } from './phone.js';
+import { inApp, keepWaiting } from './phone.js';
 
 const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 const text = (b) => btoa(Array.from(new Uint8Array(b), (x) => String.fromCharCode(x)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -23,7 +23,9 @@ export const viaProvider = async (what = '') => { location.href = (await post('/
 // Some things are asked for again after ten minutes: with the passkey, or at the sign-in service, in a window of its own
 // so that this page stays as it is.
 let asking = null;
+const face = inApp && globalThis.webkit?.messageHandlers?.sure; // inside the app there are no passkeys: the app asks for the face, and the server knows then
 setConfirmer(() => (asking ||= (async () => {
+  if (face) { if (await face.postMessage('') !== true) throw new Trouble('cancelled'); return; }
   const [status, ways] = await Promise.all([get('/api/status'), get('/api/ways')]);
   const ok = await dialog('Is it still you?', (close) => {
     const other = async () => {

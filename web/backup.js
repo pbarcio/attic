@@ -3,6 +3,7 @@ import { h, icon, get, post, put, del, size, when, exact, many, act, dialog, sur
 import { to, show } from './app.js';
 import { listing, sorting, SPACES } from './files.js';
 import { trusted } from './servers.js';
+import { inApp } from './phone.js';
 import { watch } from './upload.js';
 
 const DRIVES = {
@@ -21,7 +22,7 @@ export async function kitWindow({ key, kit }, first) {
   const has = await dialog(first ? 'Save the recovery kit' : 'The recovery kit', (close) => [
     h('p.dialog-text', 'If this server breaks, the kit brings everything back. It has the recovery key and the way to the backup in it. Without the key nobody can read the backup, not even you.'),
     h('div.field', h('span', 'Recovery key'), h('div.copy.key', h('span', key), h('button.btn', { type: 'button', onclick: act(() => copyText(key)) }, 'Copy'))),
-    h('div.btns.kit', h('button.btn.primary', { type: 'button', onclick: () => { const url = URL.createObjectURL(new Blob([kit], { type: 'text/plain' })), a = h('a', { href: url, download: 'Attic backup kit.txt' }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); toast('The kit is in your downloads'); } }, icon('down'), 'Download the kit'), h('button.btn', { type: 'button', onclick: act(() => copyText(kit)) }, icon('copy'), 'Copy all of it')),
+    h('div.btns.kit', h('button.btn.primary', { type: 'button', onclick: () => { const url = URL.createObjectURL(new Blob([kit], { type: 'text/plain' })), a = h('a', { href: url, download: 'Attic backup kit.txt' }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); if (!inApp) toast('The kit is in your downloads'); } }, icon('down'), inApp ? 'Save the kit' : 'Download the kit'), h('button.btn', { type: 'button', onclick: act(() => copyText(kit)) }, icon('copy'), 'Copy all of it')),
     h('p.dialog-text', h('small', 'Keep it somewhere that isn’t this server: in your password manager, or printed in a drawer. Whoever has it can read the whole backup.')),
     h('div.modal-actions', first && h('button.btn.ghost', { type: 'button', onclick: () => close() }, 'Later'), h('button.btn', { type: 'button', class: first ? 'primary' : 'ghost', onclick: () => close(true) }, first ? 'I’ve saved it' : 'Close'))]);
   if (has && first) await post('/api/backup/now', { do: 'saved' });
@@ -173,12 +174,12 @@ function lines(b, again) {
 
 async function overview() {
   let b = await get('/api/backup'), wait = 0;
-  const crumb = h('div.crumbs', h('a', { href: to('system') }, 'This server'), icon('chev'), h('b', 'Backup'));
+  const crumb = h('div.crumbs.up', h('a', { href: to('system') }, 'This server'), icon('chev'), h('b', 'Backup'));
   if (!b.on) {
-    return [crumb, h('div.head', h('h1', 'Backup')), empty('history', 'Everything, in a second place', 'Every night Attic sends an encrypted copy of all files, pages, links and accounts to another place: Google Drive or another drive, rented storage, a server somewhere else, or another disk. Only what is new goes out, and nobody over there can read it. When something is lost, or the whole server, you get it back from there.',
+    return [crumb, h('div.head', h('h1.same', 'Backup')), empty('history', 'Everything, in a second place', 'Every night Attic sends an encrypted copy of all files, pages, links and accounts to another place: Google Drive or another drive, rented storage, a server somewhere else, or another disk. Only what is new goes out, and nobody over there can read it. When something is lost, or the whole server, you get it back from there.',
       h('button.btn.primary.pill', { onclick: act(() => begin(b)) }, icon('plus'), 'Set it up'), h('a.btn.ghost.pill', { href: to('help', 'backup') }, 'How it works'))];
   }
-  if (b.trouble === 'backupvault') return [crumb, h('div.head', h('h1', 'Backup')), empty('warn', 'The settings can’t be read any more', 'The file servers.key in /data is another one now, and they were encrypted with the old one. Set the backup up again, with the recovery key from your kit.', h('button.btn.primary.pill', { onclick: act(() => begin({ ...b, place: null })) }, 'Set it up again'))];
+  if (b.trouble === 'backupvault') return [crumb, h('div.head', h('h1.same', 'Backup')), empty('warn', 'The settings can’t be read any more', 'The file servers.key in /data is another one now, and they were encrypted with the old one. Set the backup up again, with the recovery key from your kit.', h('button.btn.primary.pill', { onclick: act(() => begin({ ...b, place: null })) }, 'Set it up again'))];
   const box = h('section.panel.card'), facts = h('div.facts'), now = h('button.btn.ghost', { onclick: act(async () => { await post('/api/backup/now', { do: 'start' }); await again(); }) }, icon('history'), h('span', 'Back up now'));
   const fact = (name, value) => h('div', h('b', value), h('small', name));
   const paint = () => {
@@ -208,7 +209,7 @@ async function overview() {
   paint();
   if (b.running) wait = setTimeout(() => again().catch(oops), 1000);
   if (b.done) drawDays().catch(oops); else days.replaceChildren(h('p.d', 'As soon as the first backup is done, its files are here.'));
-  return [crumb, h('div.head', h('div', h('h1', 'Backup'), h('p', { title: b.name }, b.kind === 'folder' ? `On the disk ${b.name}` : `Encrypted, in ${b.name}`)), h('div.btns', now, h('button.btn.ghost', { onclick: edit }, icon('gear'), 'Edit'))),
+  return [crumb, h('div.head', h('div', h('h1.same', 'Backup'), h('p', { title: b.name }, b.kind === 'folder' ? `On the disk ${b.name}` : `Encrypted, in ${b.name}`)), h('div.btns', now, h('button.btn.ghost', { onclick: edit }, icon('gear'), 'Edit'))),
     box, facts, h('section.section', h('div.row-head', h('h2', 'Bring something back')), h('p.d.under', 'Choose a day, and look into your files as they were then.'), days)];
 }
 /** The state, with words for what went wrong. */

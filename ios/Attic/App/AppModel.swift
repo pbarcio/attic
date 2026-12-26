@@ -82,6 +82,7 @@ enum TabName: String, Hashable { case home, files, docs, servers, more }
             let m: Me = try await server.get("/api/me")
             guard server == self.server else { return }
             me = m
+            if let i = Accounts.all.firstIndex(where: { $0.id == account?.id }), !m.name.isEmpty, Accounts.all[i].person != m.name { Accounts.all[i].person = m.name } // it can be changed on the page "Account"
         } catch { if Trouble.of(error).code == "signin" { oops(error) } }
     }
     func back() { changes += 1; Task { await refreshMe(); await kept.refresh() }; if let account { Files.changed(account) } }

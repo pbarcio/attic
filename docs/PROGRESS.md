@@ -131,7 +131,7 @@ What to know when touching it:
 - [x] More places for the backup: Google Drive, Dropbox, OneDrive and WebDAV (`internal/backup/google.go`, `dropbox.go`, `onedrive.go`, `webdav.go`, and `grant.go` for signing in)
 - [ ] Tried with a real account at Google, Dropbox and Microsoft. So far only with ones that behave as their documentation says (`internal/backup/pretend`)
 - [x] The app for the iPhone (build 6): what others share, in Files, Documents and Apple's Files; words found in files; To do; writing with a link. Walks: `testFromOthers`, `testInside`, `testShareWriting`
-- [ ] Sharing with people from the app itself. So far on the website only
+- [x] Build 7: sharing with people from the app itself, with who sees what under Shares; changing a link that is there (title, words, end, password, limit); This server with the backup, People and Account as pages in the app. What is important asks for Face ID there: a page in the app counts as the same device as the app, and is as sure of who is there. Walks: `testPeople`, `testChange`, `testOwner` (with `scratch/house.sh`)
 
 The backup:
 - What lies over there is described at the top of `internal/backup/box.go`, and for people in `web/help/backup.md`. Whoever changes the format raises `format`: an older Attic then says that it is too old instead of guessing.
