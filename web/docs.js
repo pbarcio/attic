@@ -31,6 +31,8 @@ const TEMPLATES = `${TOP}/Templates`;
 
 let nodes = null, box = null, here = '';
 const opened = new Set((remember('tree') || '').split('\n').filter(Boolean));
+const folded = new Set((remember('folded') || '').split('\n').filter(Boolean)); // the headings are open until somebody folds them
+const fold1 = (id, on) => { if (on) folded.delete(id); else folded.add(id); remember('folded', [...folded].slice(-300).join('\n')); };
 const flip = (id, on) => { if (on) opened.add(id); else opened.delete(id); remember('tree', [...opened].slice(-300).join('\n')); };
 
 /** Every page and collection by "space/path without the ending", each with the ones below it. */
@@ -59,9 +61,14 @@ const count = (n) => n.kids.reduce((s, k) => s + (k.page ? 1 : 0) + count(k), 0)
 const picture = (n) => (n.icon ? h('span.emo', n.icon) : icon(n.page ? 'page' : 'folder'));
 
 let dragged = null;
+/** A heading in the tree. Everything below it can be folded away. */
+function heading(id, title, attrs, ...inside) {
+  const on = !folded.has(id);
+  return h('div.group', attrs, h('button.fold', { 'aria-label': `${on ? 'Fold' : 'Unfold'} ${title}`, 'aria-expanded': String(on), class: on ? 'open' : '', 'data-fold': id, onclick: () => { fold1(id, !on); drawTree(); } }, icon('chev')), ...inside);
+}
 function row(n, depth) {
   const has = n.kids.length > 0, on = opened.has(n.id), el = h('div.leaf', { class: n.id === here ? 'on' : '', style: { '--in': depth }, draggable: !touch && mayMove(n) },
-    has ? h('button.fold', { 'aria-label': on ? 'Fold' : 'Unfold', 'aria-expanded': String(on), class: on ? 'open' : '', onclick: () => { flip(n.id, !on); drawTree(); } }, icon('chev')) : h('i'), h('a', { href: link(n), draggable: false, title: n.title }, picture(n), h('span', n.title)),
+    has ? h('button.fold', { 'aria-label': on ? 'Fold' : 'Unfold', 'aria-expanded': String(on), class: on ? 'open' : '', 'data-fold': n.id, onclick: () => { flip(n.id, !on); drawTree(); } }, icon('chev')) : h('i'), h('a', { href: link(n), draggable: false, title: n.title }, picture(n), h('span', n.title)),
     !n.look && h('button.icon-btn', { 'aria-label': `New page below ${n.title}`, title: 'New page', onclick: act(() => create(n.space, n.key)) }, icon('plus')), quick(n.title, (at) => nodeMenu(at, n)));
   if (!touch) drag(el, n);
   return [el, on && n.kids.map((k) => row(k, depth + 1))];
@@ -109,15 +116,17 @@ function drawTree() {
   let from = '';
   for (const root of roots()) {
     const shared = root.space !== 'mine', loose = root.kids.filter((k) => k.page), groups = root.kids.filter((k) => !k.page), by = whose(root);
-    if (loose.length) parts.push(shared && !(by && from === by) && h('div.group', h('span', icon('users'), by ? `From ${by}` : 'Shared')), loose.map((k) => row(k, 0)));
+    const top = by ? `from ${by}` : root.id, name = by ? `From ${by}` : 'Shared'; // several people's things can come under one heading
+    if (loose.length) parts.push(shared && !(by && from === by) && heading(top, name, {}, h('span', icon('users'), name)), !(shared && folded.has(top)) && loose.map((k) => row(k, 0)));
     from = loose.length && !groups.length ? by : '';
-    for (const g of groups) parts.push(h('div.group', { class: g.id === here ? 'on' : '' }, h('a', { href: link(g), title: by && `From ${by}` }, shared && icon('users'), g.title), !g.look && h('button.icon-btn', { 'aria-label': `New page in ${g.title}`, title: 'New page', onclick: act(() => create(g.space, g.key)) }, icon('plus')), quick(g.title, (at) => nodeMenu(at, g))), g.kids.length ? g.kids.map((k) => row(k, 0)) : h('small.none', 'Nothing in it yet'));
+    for (const g of groups) parts.push(heading(g.id, g.title, { class: g.id === here ? 'on' : '' }, h('a', { href: link(g), title: by && `From ${by}` }, shared && icon('users'), g.title), !g.look && h('button.icon-btn', { 'aria-label': `New page in ${g.title}`, title: 'New page', onclick: act(() => create(g.space, g.key)) }, icon('plus')), quick(g.title, (at) => nodeMenu(at, g))), !folded.has(g.id) && (g.kids.length ? g.kids.map((k) => row(k, 0)) : h('small.none', 'Nothing in it yet')));
   }
-  const at = box.scrollTop;
+  const at = box.scrollTop, held = box.contains(document.activeElement) && document.activeElement.dataset.fold;
   box.replaceChildren(...parts.flat(9).filter(Boolean), h('button.new', { onclick: (e) => newMenu(e.currentTarget) }, icon('plus'), 'New'));
   box.scrollTop = at;
+  if (held) [...box.querySelectorAll('.fold')].find((b) => b.dataset.fold === held)?.focus();
   const groupsEls = box.querySelectorAll('.group');
-  for (const g of groupsEls) { const n = [...nodes.values()].find((x) => !x.page && g.querySelector('a')?.getAttribute('href') === link(x)); if (n && !touch && !n.look) { g.addEventListener('dragover', (e) => { if (dragged && dragged !== n && !n.id.startsWith(`${dragged.id}/`)) { e.preventDefault(); g.classList.add('into'); } }); g.addEventListener('dragleave', () => g.classList.remove('into')); g.addEventListener('drop', act(async (e) => { e.preventDefault(); g.classList.remove('into'); if (dragged) await bring(dragged, n); })); } }
+  for (const g of groupsEls) { const n = [...nodes.values()].find((x) => !x.page && g.querySelector('a')?.getAttribute('href') === link(x)); if (n && !touch && !n.look) { g.addEventListener('dragover', (e) => { if (dragged && dragged !== n && !n.id.startsWith(`${dragged.id}/`)) { e.preventDefault(); g.classList.add('into'); } }); g.addEventListener('dragleave', () => g.classList.remove('into')); g.addEventListener('drop', act(async (e) => { e.preventDefault(); g.classList.remove('into'); if (dragged) { fold1(n.id, true); await bring(dragged, n); } })); } }
 }
 function nodeMenu(at, n) {
   const free = mayMove(n);
@@ -479,7 +488,8 @@ export async function page([space, ...rest], { at, talk: said, todo } = {}) {
   const [d] = await Promise.all([get(`/api/page?${where({ space, path })}`), nodes ? null : load()]);
   if (d.mine !== undefined) { history.replaceState(null, '', to('page', 'mine', d.mine, ...(at ? [{ at }] : said ? [{ talk: said }] : []))); return page(['mine', ...d.mine.split('/')], { at, talk: said, todo }); } // somebody has sent them a link to what is theirs
   post('/api/opened', { space, path }).catch(() => {});
-  for (let k = up(key); k && k !== TOP; k = up(k)) opened.add(`${space}/${k}`);
+  for (let k = up(key); k && k !== TOP; k = up(k)) { opened.add(`${space}/${k}`); fold1(`${space}/${k}`, true); }
+  if (space === 'shared' && up(key) === TOP) fold1(`${space}/${TOP}`, true);
   const old = !d.look && draft({ space, path }), mine = old && old.text !== d.text ? old.text : null;
   const p = { space, path, look: !!d.look, rev: mine ? old.base : d.rev, saved: d.text, time: d.time, page: read(mine ?? d.text), badge: h('span.badge.ok'), note: h('div'), here: company(async (x) => { if (p.source) await asText(p); meet(p, x); }), dirty: false, folded: (remember(foldKey({ space, path })) || '').split('\n') };
   if (old && !mine) forget(p);

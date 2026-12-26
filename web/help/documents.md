@@ -131,7 +131,7 @@ Whoever can only look at the page sees it as it was saved last.
 
 ## Collections
 
-The top folders in Documents are collections, such as House or Work.
+The top folders in Documents are collections, such as House or Work. The arrow before a name in the list folds away what is below it, of a collection as well as of a page. That is only remembered on your own device.
 
 ## Templates
 
