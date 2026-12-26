@@ -171,7 +171,8 @@ func (r restoring) target(folder string) (t target, err error) {
 			return t, fmt.Errorf("that isn't the line from the kit, or a part of it is missing. It begins with %s", kitMark)
 		}
 	} else {
-		how, err := r.ask("Where is the backup? 1: in the cloud (S3)   2: on a server with SFTP   3: in the folder "+folder, "1")
+		r.say("\nWhere is the backup?\n  1  in the cloud (S3)\n  2  on a server with SFTP\n  3  in the folder %s\n  4  in Google Drive\n  5  in Dropbox\n  6  in OneDrive\n  7  at something with WebDAV, such as Nextcloud\n", folder)
+		how, err := r.ask("Which one", "1")
 		if err != nil {
 			return t, err
 		}
@@ -190,8 +191,20 @@ func (r restoring) target(folder string) (t target, err error) {
 			all = []q{{"Address", "", &t.Host}, {"Port", "22", &port}, {"Name", "", &t.User}, {"Password", "", &t.Password}, {"Folder", "attic-backup", &t.Dir}}
 		case "3":
 			t.Kind = "folder"
+		case "4":
+			t.Kind = "google"
+			all = []q{{"Client ID", "", &t.ID}, {"Client secret", "", &t.Secret}, {"Folder", "Attic backup", &t.Dir}}
+		case "5":
+			t.Kind = "dropbox"
+			all = []q{{"App key", "", &t.ID}, {"Folder in the one of the app, if there is one", "", &t.Dir}}
+		case "6":
+			t.Kind = "onedrive"
+			all = []q{{"Application (client) ID", "", &t.ID}, {"Folder in the one of the app, if there is one", "", &t.Dir}}
+		case "7":
+			t.Kind = "webdav"
+			all = []q{{"Address, such as https://cloud.example.com/remote.php/dav/files/sam", "", &t.URL}, {"Name", "", &t.User}, {"Password", "", &t.Password}, {"Folder", "attic-backup", &t.Dir}}
 		default:
-			return t, errors.New("1, 2 or 3")
+			return t, errors.New("a number from 1 to 7")
 		}
 		for _, x := range append(all, q{"Recovery key", "", &t.Key}) {
 			if *x.to, err = r.ask(x.what, x.otherwise); err != nil {
@@ -214,11 +227,23 @@ func (r restoring) target(folder string) (t target, err error) {
 }
 
 func (r restoring) open(ctx context.Context, t *target) (*backup.Box, error) {
+	asked := false
 	for {
-		b, err := t.box(ctx)
+		b, err := t.box(ctx, nil)
 		var st remote.Stranger
 		var f fail
+		if drives[t.Kind] != "" && errors.Is(err, backup.ErrSignin) && !asked {
+			if err := r.signIn(ctx, t); err != nil {
+				return nil, err
+			}
+			asked = true
+			continue
+		}
 		if errors.As(err, &f) && f.Code == "backupgone" {
+			if t.At != "" { // perhaps there is another folder of that name
+				t.At = ""
+				continue
+			}
 			return nil, fmt.Errorf("there is no backup in %s", t.name())
 		}
 		if !errors.As(err, &st) {
@@ -237,6 +262,46 @@ func (r restoring) open(ctx context.Context, t *target) (*backup.Box, error) {
 		t.Known = st.Key
 	}
 }
+
+// signIn asks the owner of a drive once more whether Attic may come in: after a while without a backup most of them forget it.
+func (r restoring) signIn(ctx context.Context, t *target) error {
+	name := drives[t.Kind]
+	as, err := backup.Ask(ctx, t.Kind, t.ID, t.Secret)
+	if err != nil {
+		return err
+	}
+	if as.Code != "" {
+		r.say("\n%s wants to know whether Attic may come in. Open this on any device:\n\n    %s\n\nand type in:\n\n    %s\n\nWaiting …", name, as.URL, as.Code)
+	} else {
+		r.say("\n%s wants to know whether Attic may come in. Open this on any device, say yes, and copy the code it shows:\n\n    %s\n", name, as.URL)
+	}
+	for {
+		code := ""
+		if as.Code == "" {
+			if code, err = r.ask("The code", ""); err != nil {
+				return err
+			}
+		}
+		g, ok, err := as.Done(ctx, code)
+		if errors.Is(err, backup.ErrCode) {
+			r.say("%s doesn't know that code.", name)
+			continue
+		} else if err != nil {
+			return err
+		}
+		if ok {
+			t.Refresh, t.Way = g.Refresh, g.At
+			r.say("%s lets Attic in.", name)
+			return nil
+		}
+		if as.Code != "" {
+			time.Sleep(signPause)
+		}
+	}
+}
+
+// signPause is how often it is looked whether somebody has said yes. Tests make it short.
+var signPause = time.Second
 
 func (r restoring) bring(ctx context.Context, b *backup.Box, d backup.Day, files, data string) (left int, err error) {
 	to, err := os.OpenRoot(files)
@@ -306,6 +371,8 @@ func (r restoring) bring(ctx context.Context, b *backup.Box, d backup.Day, files
 		switch {
 		case f.Space == "" && f.Path == "attic.db":
 			base = &f
+			return nil
+		case f.Space == "" && backupNot(f.Path): // from before it was left out
 			return nil
 		case f.Space == "":
 			return give(one{own, f.Path, f, 0o600})

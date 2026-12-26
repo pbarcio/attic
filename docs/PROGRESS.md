@@ -128,6 +128,8 @@ What to know when touching it:
 - [x] 2. Search inside files, including scans (`internal/text`, `internal/app/reader.go`, `internal/db/text.go`)
 - [x] 3. All open checklist items in one place (`internal/page/tasks.go`, `internal/app/tasks.go`, `web/todo.js`)
 - [x] 4. Sharing a folder, a file or a page with certain people (`internal/app/with.go`, `web/with.js`)
+- [x] More places for the backup: Google Drive, Dropbox, OneDrive and WebDAV (`internal/backup/google.go`, `dropbox.go`, `onedrive.go`, `webdav.go`, and `grant.go` for signing in)
+- [ ] Tried with a real account at Google, Dropbox and Microsoft. So far only with ones that behave as their documentation says (`internal/backup/pretend`)
 - [ ] The app for the iPhone: what others share (spaces such as `with-7` in the list of Shared, `by`, `look` and `root` of an item), and sharing with people. It shows such a folder already, but offers things there that the server then refuses
 
 The backup:
@@ -138,6 +140,12 @@ The backup:
 - `servers.key` goes along, or nothing that is encrypted in the database could be read on the new server.
 - After `attic restore` the backup rests, so that two servers don't write to the same place. `/data/restoring` keeps Attic from starting with half of it.
 - A place in one's own network (SFTP, or S3 without https) can only be set up from home.
+- The three drives need an app that whoever runs Attic registers there: an ID that is built in would have to be ours, looked at by Google and Microsoft, and its secret would be public. Signing in needs no address to come back to (a code on a second device, or one to paste in at Dropbox), so it works at any address, and in the terminal for `attic restore`, too.
+- What keeps an app of a drive signed in changes at Microsoft each time it is used: `backupKeep` writes it down at once, or the next night nobody gets in.
+- Google knows no paths, only ids, and lets two files have the same name. `google.go` remembers what was in `data/` when it was listed, so that not every piece has to be looked up first.
+- `text.db` doesn't go along (`backupNot`): it is read again by itself.
+- `go run ./tools/pretend` is all three drives as one server, for walking through the website.
+- WebDAV was tried with a real Nextcloud and with another Attic.
 - Tried out with Garage as a real S3 server, and with 20,000 small files and one of 1.2 GB: 24 seconds, about 60 MB of memory, the second time 3 seconds.
 
 Searching in files:

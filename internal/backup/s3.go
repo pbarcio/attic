@@ -46,7 +46,7 @@ func S3(endpoint, region, name, dir, key, secret string) (Place, error) {
 	if region == "" {
 		region = regionOf(u.Hostname())
 	}
-	u = u.JoinPath(name, dir)
+	u = under(u, name+"/"+dir)
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.ResponseHeaderTimeout, tr.MaxIdleConnsPerHost = 2*time.Minute, atOnce
 	return &bucket{at: u, key: key, secret: secret, region: region, c: &http.Client{Transport: tr, Timeout: 15 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil

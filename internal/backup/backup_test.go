@@ -820,9 +820,9 @@ func TestS3(t *testing.T) {
 		}
 		return nil
 	}
-	rounds(t, func() Place { return must(S3(srv.URL, "", "things", "my attic/at home (+ä&=)", "id", "secret")) })
+	rounds(t, func() Place { return must(S3(srv.URL, "", "things", "my attic/at 100% home (+ä&=)", "id", "secret")) })
 	for n := range s.m {
-		if !strings.HasPrefix(n, "my attic/at home (+ä&=)/") {
+		if !strings.HasPrefix(n, "my attic/at 100% home (+ä&=)/") {
 			t.Error(n)
 		}
 	}

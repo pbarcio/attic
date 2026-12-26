@@ -172,6 +172,8 @@ var routes = []route{
 	{method: "GET", path: "/api/backup", who: owner, real: true, do: (*call).backup},
 	{method: "PUT", path: "/api/backup", who: owner, real: true, fresh: true, do: (*call).backupSet},
 	{method: "DELETE", path: "/api/backup", who: owner, real: true, fresh: true, do: (*call).backupOff},
+	{method: "POST", path: "/api/backup/sign", who: owner, real: true, fresh: true, do: (*call).backupSign},
+	{method: "POST", path: "/api/backup/sign/{id}", who: owner, real: true, do: (*call).backupSigned},
 	{method: "POST", path: "/api/backup/now", who: owner, real: true, do: (*call).backupNow},
 	{method: "POST", path: "/api/backup/key", who: owner, real: true, fresh: true, do: (*call).backupKey},
 	{method: "GET", path: "/api/backup/days", who: owner, real: true, do: (*call).backupDays},

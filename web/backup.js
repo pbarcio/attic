@@ -5,7 +5,13 @@ import { listing, sorting, SPACES } from './files.js';
 import { trusted } from './servers.js';
 import { watch } from './upload.js';
 
-const KINDS = { s3: ['Cloud', 'inbox'], sftp: ['Server', 'server'], folder: ['Disk', 'box'] };
+const DRIVES = {
+  google: { name: 'Google Drive', site: 'google.com/device', id: 'Client ID', secret: 'Client secret', folder: 'Attic backup', text: 'In the Google account of whoever says yes. Attic makes a folder there, and sees nothing else of the drive.' },
+  dropbox: { name: 'Dropbox', id: 'App key', text: 'Your Attic gets a folder of its own there (Apps), and sees nothing else.' },
+  onedrive: { name: 'OneDrive', id: 'Application (client) ID', text: 'Your Attic gets a folder of its own there (Apps), and sees nothing else.' },
+};
+const KINDS = { google: ['Google Drive', 'cloud', 'In a folder of your drive'], dropbox: ['Dropbox', 'cloud', 'In a folder of its own there'], onedrive: ['OneDrive', 'cloud', 'In a folder of its own there'],
+  s3: ['Cloud storage', 'inbox', 'Rented: Backblaze B2, Cloudflare R2, Amazon S3 and others'], sftp: ['Server', 'server', 'A computer with SSH in another house, or a storage box'], webdav: ['WebDAV', 'folder', 'Nextcloud, a NAS, Koofr, or another Attic'], folder: ['Disk', 'box', 'Another disk of this server'] };
 const line = (state, title, text, button) => h('div.opt.check', { class: state }, icon({ ok: 'check', bad: 'warn', tip: 'idea' }[state]), h('div', h('b', title), h('small', text)), button);
 const night = (hour) => { const d = new Date(); d.setUTCHours(hour, 0, 0, 0); return d.toLocaleTimeString([], { hour: 'numeric' }); };
 const day = (sec) => new Date(sec * 1000).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
@@ -21,49 +27,127 @@ export async function kitWindow({ key, kit }, first) {
   if (has && first) await post('/api/backup/now', { do: 'saved' });
 }
 
-/** Where should it go? Only what works is kept. */
+/** Where should it go? Only what works is kept. First the kind of place, then what it takes to get there; a drive wants to hear a yes from its owner in between. */
 function setUp(b) {
-  const old = b.place, how = { kind: old?.kind || 's3' };
-  const field = (label, value, more = {}, note) => { const i = h('input', { value: String(value ?? ''), autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: '1000', ...more }); return [i, h('label.field', h('span', label), i, note && h('small', note))]; };
-  const was = (kind, k) => (old?.kind === kind ? old[k] : ''), same = (kind) => (old?.kind === kind ? 'As it was' : '');
-  const [url, urlF] = field('Address', was('s3', 'url'), { placeholder: 's3.us-west-004.backblazeb2.com', inputmode: 'url' }, 'The cloud calls it “endpoint”.'), [bucket, bucketF] = field('Bucket', was('s3', 'bucket')), [folder, folderF] = field('Folder in it', was('s3', 'dir'), { placeholder: 'None' });
-  const [id, idF] = field('Key ID', was('s3', 'id')), [secret, secretF] = field('Secret key', '', { type: 'password', autocomplete: 'new-password', placeholder: same('s3') });
-  const [host, hostF] = field('Address', was('sftp', 'host'), { placeholder: 'backup.example.com', inputmode: 'url' }), [port, portF] = field('Port', was('sftp', 'port') === 22 ? '' : was('sftp', 'port'), { type: 'number', min: '1', max: '65535', inputmode: 'numeric', placeholder: '22' });
-  const [user, userF] = field('Name', was('sftp', 'user')), [password, passF] = field('Password', '', { type: 'password', autocomplete: 'new-password', placeholder: same('sftp') }), [dir, dirF] = field('Folder', was('sftp', 'dir'), { placeholder: 'attic-backup' }, 'It is made if it isn’t there.');
-  const [key, keyF] = field('Recovery key of the backup that is there', '', { placeholder: 'abcd-efgh-…' }, 'It is in the kit you saved when you set it up.');
-  const kinds = h('div.seg.whole'), hint = h('p.dialog-text.hint'), wrong = h('p.wrong', { role: 'alert', hidden: true }), send = h('button.btn.primary', 'Connect');
-  const sides = { s3: h('div', urlF, h('div.two.even', bucketF, folderF), idF, secretF), sftp: h('div', h('div.two', hostF, portF), userF, passF, dirF), folder: h('div') };
-  keyF.hidden = true;
-  const paint = () => {
-    kinds.replaceChildren(...Object.entries(KINDS).map(([k, [text, pic]]) => h('button', { type: 'button', class: how.kind === k ? 'on' : '', 'aria-pressed': String(how.kind === k), onclick: () => { how.kind = k; wrong.hidden = true; keyF.hidden = true; paint(); } }, icon(pic), text)));
-    for (const [k, el] of Object.entries(sides)) { el.hidden = k !== how.kind; for (const i of el.querySelectorAll('input')) i.required = k === how.kind && ![folder, port, dir].includes(i) && !i.placeholder.startsWith('As it'); }
-    hint.replaceChildren(...{ s3: ['Storage you rent, such as Backblaze B2, Cloudflare R2, Wasabi or Amazon S3. ', h('a', { href: to('help', 'backup'), target: '_blank' }, 'How to get one'), '. Everything is encrypted here before it goes out.'],
-      sftp: ['A computer in another house, a storage box, or whatever has SSH. Everything is encrypted here before it goes out.'],
-      folder: b.folder ? ['The disk that is connected as /backup. It helps when the other disk breaks, but not when the whole server is gone.'] : ['There is no disk for it yet. Give the container one more folder, on another disk, and start it again:', h('code.block', '/mnt/usb/attic:/backup')] }[how.kind]);
-    send.hidden = how.kind === 'folder' && !b.folder;
+  const old = b.place;
+  let kind = old?.kind, signed, asking = 0; // signed: the question a drive has got a yes for
+  const field = (label, value, more = {}, note) => { const i = h('input', { value: String(value ?? ''), autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: '1000', required: true, ...more }); return [i, h('label.field', h('span', label), i, note && h('small', note))]; };
+  const was = (k) => (old?.kind === kind ? old[k] : ''), secret = (label) => field(label, '', { type: 'password', autocomplete: 'new-password', ...(old?.kind === kind && { placeholder: 'As it was', required: false }) });
+  const may = { required: false }, help = (part, text) => h('a', { href: to('help', 'backup', part), target: '_blank' }, text);
+  /** What each kind asks for: [what stands above it, the fields, what they say] */
+  const sides = {
+    s3: () => {
+      const [url, urlF] = field('Address', was('url'), { placeholder: 's3.us-west-004.backblazeb2.com', inputmode: 'url' }, 'The cloud calls it “endpoint”.'), [bucket, bucketF] = field('Bucket', was('bucket')), [dir, dirF] = field('Folder in it', was('dir'), { placeholder: 'None', ...may }), [id, idF] = field('Key ID', was('id')), [key, keyF] = secret('Secret key');
+      return [['Storage you rent. The key has to be one for this bucket only. ', help('Getting a bucket', 'How to get one')], [urlF, h('div.two.even', bucketF, dirF), idF, keyF], () => ({ url: url.value, bucket: bucket.value, dir: dir.value, id: id.value, secret: key.value })];
+    },
+    sftp: () => {
+      const [host, hostF] = field('Address', was('host'), { placeholder: 'backup.example.com', inputmode: 'url' }), [port, portF] = field('Port', was('port') === 22 ? '' : was('port'), { type: 'number', min: '1', max: '65535', inputmode: 'numeric', placeholder: '22', ...may });
+      const [user, userF] = field('Name', was('user')), [password, passF] = secret('Password'), [dir, dirF] = field('Folder', was('dir'), { placeholder: 'attic-backup', ...may }, 'It is made if it isn’t there.');
+      return [['A computer in another house, a storage box, or whatever has SSH.'], [h('div.two', hostF, portF), userF, passF, dirF], () => ({ host: host.value, port: Number(port.value) || 0, user: user.value, password: password.value, dir: dir.value })];
+    },
+    webdav: () => {
+      const [url, urlF] = field('Address', was('url'), { placeholder: 'https://cloud.example.com/remote.php/dav/files/sam', inputmode: 'url' }, 'Nextcloud shows it under Files, Settings.'), [user, userF] = field('Name', was('user')), [password, passF] = secret('Password'), [dir, dirF] = field('Folder', was('dir'), { placeholder: 'attic-backup', ...may }, 'It is made if it isn’t there.');
+      return [['Nextcloud, a NAS, Koofr, a storage box, or an Attic somewhere else. If it can make passwords for a single app, take one of those.'], [urlF, userF, passF, dirF], () => ({ url: url.value, user: user.value, password: password.value, dir: dir.value })];
+    },
+    folder: () => [b.folder ? ['The disk that is connected as /backup. It helps when the other disk breaks, but not when the whole server is gone.'] : ['There is no disk for it yet. Give the container one more folder, on another disk, and start it again:', h('code.block', '/mnt/usb/attic:/backup')], [], () => ({})],
   };
-  paint();
-  return dialog(old ? 'Change the backup' : 'Set up the backup', (close) => h('form', { onsubmit: async (e) => {
-    e.preventDefault();
-    if (send.disabled) return;
-    send.disabled = true; send.textContent = 'Trying it out…'; wrong.hidden = true;
+  for (const [k, d] of Object.entries(DRIVES)) {
+    sides[k] = () => {
+      const [id, idF] = field(d.id, was('id')), [key, keyF] = d.secret ? secret(d.secret) : [], [dir, dirF] = field(d.folder ? 'Folder' : 'Folder in it', was('dir'), { placeholder: d.folder || 'None', ...may });
+      const now = old?.kind === k && old.in, whose = now && h('div.opt.check.ok', icon('check'), h('div', h('b', 'Connected'), h('small', old.user || `${d.name} lets Attic in`)), h('button.btn.ghost', { type: 'button', onclick: act(() => send(true)) }, 'Connect again'));
+      return [[`${d.text} To be let in, your Attic has to be registered there once, as an app of yours. `, help(d.name, 'How to do that'), '.'], [whose, idF, keyF, dirF], () => ({ id: id.value.trim(), secret: key?.value.trim() || '', dir: dir.value }), now];
+    };
+  }
+
+  const wrong = h('p.wrong', { role: 'alert', hidden: true }), go = h('button.btn.primary', 'Connect'), body = h('div');
+  const [key, keyF] = field('Recovery key of the backup that is there', '', { placeholder: 'abcd-efgh-…', ...may }, 'It is in the kit you saved when you set it up.');
+  let close, said = () => ({}), known = false, back;
+  const say = (err) => { wrong.textContent = err?.message || ''; wrong.hidden = !err; if (err) { wrong.scrollIntoView({ block: 'nearest' }); if (!wrong.isConnected) toast(err.message); } };
+  const title = (text) => { const t = body.closest('.modal')?.querySelector('h3'); if (t) t.textContent = text; };
+  const cancel = () => h('button.btn.ghost.quit', { type: 'button', onclick: () => close() }, 'Cancel');
+
+  const choose = () => {
+    asking++;
+    title('Where should it go?');
+    const pick = (k) => h('button.spot', { type: 'button', class: k === old?.kind ? 'on' : '', onclick: () => { kind = k; form(); } }, h('span.ic', icon(KINDS[k][1])), h('span', h('b', KINDS[k][0]), h('small', KINDS[k][2])), icon('chev'));
+    body.replaceChildren(h('p.dialog-text', 'Everything is encrypted here before it goes out: nobody over there can read it.'), h('div.eyebrow', 'A drive you have already'), h('div.spots', ['google', 'dropbox', 'onedrive'].map(pick)), h('div.eyebrow', 'Storage and servers'), h('div.spots', ['s3', 'sftp', 'webdav', 'folder'].map(pick)), h('div.modal-actions', cancel()));
+  };
+
+  const forms = {}; // as they are filled in, also when somebody looks at another place in between
+  const form = () => {
+    asking++;
+    const f = forms[kind] ??= (() => {
+      const [hint, fields, values, now] = sides[kind](), top = h('div'), low = h('div'), acts = h('div.modal-actions', h('button.btn.ghost.first', { type: 'button', onclick: choose }, 'Another place'), cancel());
+      return { values, now, top, low, acts, el: h('form', { onsubmit: (e) => { e.preventDefault(); act(() => send())(); } }, top, h('p.dialog-text.hint', hint), fields, low, acts) };
+    })();
+    said = f.values; known = !!f.now; keyF.hidden = true; say();
+    go.hidden = kind === 'folder' && !b.folder;
+    f.top.append(wrong); f.low.append(keyF); f.acts.append(go);
+    back = () => { title(KINDS[kind][0]); body.replaceChildren(f.el); };
+    back();
+  };
+
+  /** A drive wants to hear a yes from its owner, on a page of its own. True when it has. */
+  const allow = async (q) => {
+    const d = DRIVES[kind], mine = ++asking, s = await post('/api/backup/sign', { kind, id: q.id, secret: q.secret });
+    return new Promise((done, fail) => {
+      const stop = (f, x) => { if (mine === asking) asking++; f(x); };
+      const ask = async (code) => { const { done: yes } = await post(`/api/backup/sign/${encodeURIComponent(s.id)}`, code ? { code } : {}); if (yes) { signed = { sign: s.id, kind, id: q.id, secret: q.secret }; stop(done, true); } };
+      const leave = h('button.btn.ghost.first', { type: 'button', onclick: () => stop(done, false) }, 'Back');
+      if (s.code) {
+        const look = async () => {
+          if (mine !== asking || !body.isConnected) return done(false);
+          try { await ask(); } catch (e) { if (e.code !== 'offline') return stop(fail, e); } // the phone was put away for a moment
+          if (mine === asking) setTimeout(look, 2000);
+        };
+        title(`Say yes at ${d.name}`);
+        body.replaceChildren(h('p.dialog-text', `Open the page of ${kind === 'google' ? 'Google' : 'Microsoft'}, on this device or any other, and type in this code. Then say yes to your Attic.`), h('div.copy.device', h('span', s.code), h('button.btn.ghost', { type: 'button', onclick: act(() => copyText(s.code)) }, 'Copy')),
+          h('div.btns.kit', h('a.btn.primary', { href: s.url, target: '_blank', rel: 'noopener noreferrer' }, `Open ${new URL(s.url).host.replace(/^www\./, '')}${new URL(s.url).pathname.replace(/\/$/, '')}`)), h('div.waiting', { role: 'status' }, spinner(), h('span', `Waiting for the yes from ${d.name}…`)),
+          kind === 'google' && h('p.dialog-text', h('small', 'Google may say that it doesn’t know the app. That is right: it is your own.')), h('div.modal-actions', leave, cancel()));
+        setTimeout(look, 1500);
+        return;
+      }
+      const [code, codeF] = field('The code it shows', '', { autofocus: true }), bad = h('p.wrong', { role: 'alert', hidden: true }), next = h('button.btn.primary', 'Go on');
+      title(`Say yes at ${d.name}`);
+      body.replaceChildren(h('form', { onsubmit: async (e) => { e.preventDefault(); next.disabled = true; bad.hidden = true; try { await ask(code.value.trim()); } catch (err) { if (err.code !== 'backupcode') return stop(fail, err); bad.textContent = err.message; bad.hidden = false; code.select(); } finally { next.disabled = false; } } },
+        bad, h('p.dialog-text', `Open the page of ${d.name} and say yes to your Attic. It shows a code: copy it, and paste it here.`), h('div.btns.kit', h('a.btn.ghost', { href: s.url, target: '_blank', rel: 'noopener noreferrer' }, `Open ${d.name}`)), codeF, h('div.modal-actions', leave, cancel(), next)));
+    });
+  };
+
+  const send = async (anew) => {
+    if (go.disabled) return;
+    say();
+    go.disabled = true; go.textContent = 'Trying it out…';
     const three = new Date(); three.setHours(3, 0, 0, 0);
-    const said = { kind: how.kind, hour: three.getUTCHours(), ...{ s3: { url: url.value, bucket: bucket.value, dir: folder.value, id: id.value, secret: secret.value }, sftp: { host: host.value, port: Number(port.value) || 0, user: user.value, password: password.value, dir: dir.value }, folder: {} }[how.kind] };
-    if (!keyF.hidden) said.key = key.value;
+    const q = { kind, hour: three.getUTCHours(), ...said() }, home = back;
+    if (!keyF.hidden) q.key = key.value;
     try {
+      if (DRIVES[kind]) {
+        const same = signed?.kind === kind && signed.id === q.id && signed.secret === q.secret && !anew;
+        if (!same && (anew || !known || q.id !== old.id || q.secret || b.trouble === 'backupsignin')) {
+          signed = null;
+          if (!await allow(q)) { if (body.isConnected) home(); return; }
+          home();
+        }
+        if (signed) q.sign = signed.sign;
+        delete q.id; delete q.secret;
+      }
       for (;;) {
-        try { return close(await put('/api/backup', said)); } catch (err) {
-          if (err.code !== 'stranger' || !err.params.mark || err.params.mark === said.trust) throw err;
-          if (!await trusted(host.value.trim(), err.params)) return;
-          said.trust = err.params.mark;
+        try { return close(await put('/api/backup', q)); } catch (err) {
+          if (err.code !== 'stranger' || !err.params.mark || err.params.mark === q.trust) throw err;
+          if (!await trusted(q.host.trim(), err.params)) return;
+          q.trust = err.params.mark;
         }
       }
     } catch (err) {
+      if (['backuplate', 'backupsignin'].includes(err.code)) signed = null;
+      if (body.isConnected && !go.isConnected) home();
       if (err.code === 'backupother') keyF.hidden = false;
-      if (err.code !== 'cancelled') { wrong.textContent = err.message; wrong.hidden = false; wrong.scrollIntoView({ block: 'nearest' }); }
+      if (err.code !== 'cancelled') say(err);
       if (!keyF.hidden) key.focus();
-    } finally { send.disabled = false; send.textContent = 'Connect'; }
-  } }, wrong, h('div.field', h('span', 'Where to'), kinds), hint, Object.values(sides), keyF, h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: () => close() }, 'Cancel'), send)));
+    } finally { go.disabled = false; go.textContent = 'Connect'; }
+  };
+  return dialog(old ? 'Change the backup' : 'Where should it go?', (c) => { close = (v) => { asking++; c(v); }; queueMicrotask(old ? form : choose); return body; });
 }
 const begin = async (b) => {
   const got = await setUp(b);
@@ -91,7 +175,7 @@ async function overview() {
   let b = await get('/api/backup'), wait = 0;
   const crumb = h('div.crumbs', h('a', { href: to('system') }, 'This server'), icon('chev'), h('b', 'Backup'));
   if (!b.on) {
-    return [crumb, h('div.head', h('h1', 'Backup')), empty('history', 'Everything, in a second place', 'Every night Attic sends an encrypted copy of all files, pages, links and accounts to another place: a cloud, a server somewhere else, or another disk. Only what is new goes out, and nobody over there can read it. When something is lost, or the whole server, you get it back from there.',
+    return [crumb, h('div.head', h('h1', 'Backup')), empty('history', 'Everything, in a second place', 'Every night Attic sends an encrypted copy of all files, pages, links and accounts to another place: Google Drive or another drive, rented storage, a server somewhere else, or another disk. Only what is new goes out, and nobody over there can read it. When something is lost, or the whole server, you get it back from there.',
       h('button.btn.primary.pill', { onclick: act(() => begin(b)) }, icon('plus'), 'Set it up'), h('a.btn.ghost.pill', { href: to('help', 'backup') }, 'How it works'))];
   }
   if (b.trouble === 'backupvault') return [crumb, h('div.head', h('h1', 'Backup')), empty('warn', 'The settings can’t be read any more', 'The file servers.key in /data is another one now, and they were encrypted with the old one. Set the backup up again, with the recovery key from your kit.', h('button.btn.primary.pill', { onclick: act(() => begin({ ...b, place: null })) }, 'Set it up again'))];
@@ -124,7 +208,7 @@ async function overview() {
   paint();
   if (b.running) wait = setTimeout(() => again().catch(oops), 1000);
   if (b.done) drawDays().catch(oops); else days.replaceChildren(h('p.d', 'As soon as the first backup is done, its files are here.'));
-  return [crumb, h('div.head', h('div', h('h1', 'Backup'), h('p', { title: b.name }, KINDS[b.kind][0] === 'Disk' ? `On the disk ${b.name}` : `Encrypted, in ${b.name}`)), h('div.btns', now, h('button.btn.ghost', { onclick: edit }, icon('gear'), 'Edit'))),
+  return [crumb, h('div.head', h('div', h('h1', 'Backup'), h('p', { title: b.name }, b.kind === 'folder' ? `On the disk ${b.name}` : `Encrypted, in ${b.name}`)), h('div.btns', now, h('button.btn.ghost', { onclick: edit }, icon('gear'), 'Edit'))),
     box, facts, h('section.section', h('div.row-head', h('h2', 'Bring something back')), h('p.d.under', 'Choose a day, and look into your files as they were then.'), days)];
 }
 /** The state, with words for what went wrong. */

@@ -41,7 +41,7 @@ const (
 
 // target is where the backup goes, and all it takes to get there.
 type target struct {
-	Kind     string `json:"kind"` // folder, s3 or sftp
+	Kind     string `json:"kind"` // folder, s3, sftp, webdav, google, dropbox or onedrive
 	URL      string `json:"url,omitempty"`
 	Bucket   string `json:"bucket,omitempty"`
 	ID       string `json:"id,omitempty"`
@@ -52,10 +52,17 @@ type target struct {
 	Password string `json:"password,omitempty"`
 	Known    string `json:"known,omitempty"`
 	Dir      string `json:"dir,omitempty"`
-	Key      string `json:"key"` // the recovery key
+	Refresh  string `json:"refresh,omitempty"` // a drive: what its owner has said yes to. ID and Secret are those of the app, and User is whose it is
+	Way      string `json:"way,omitempty"`     // OneDrive: which of its doors
+	At       string `json:"at,omitempty"`      // Google: the id of the folder, for it may get another name
+	Key      string `json:"key"`               // the recovery key
 }
 
-func (t target) open(ctx context.Context) (backup.Place, error) {
+// drives ask their owner, on a page of their own, whether Attic may come in.
+var drives = map[string]string{"google": "Google Drive", "dropbox": "Dropbox", "onedrive": "OneDrive"}
+
+// open connects to it. keep: a drive has given another grant, and the old one ends some day.
+func (t target) open(ctx context.Context, keep func(refresh string)) (backup.Place, error) {
 	switch t.Kind {
 	case "folder":
 		p, err := backup.Folder(t.Dir)
@@ -67,12 +74,16 @@ func (t target) open(ctx context.Context) (backup.Place, error) {
 		return backup.S3(t.URL, "", t.Bucket, t.Dir, t.ID, t.Secret)
 	case "sftp":
 		return backup.SFTP(ctx, remote.Login{Host: t.Host, Port: t.Port, User: t.User, Password: t.Password, Known: t.Known}, t.Dir)
+	case "webdav":
+		return backup.WebDAV(t.URL, t.Dir, t.User, t.Password)
+	case "google", "dropbox", "onedrive":
+		return backup.Drive(backup.Grant{Kind: t.Kind, Client: t.ID, Secret: t.Secret, Refresh: t.Refresh, At: t.Way}, t.Dir, t.At, keep)
 	}
 	return nil, no(400, "question")
 }
 
-func (t target) box(ctx context.Context) (*backup.Box, error) {
-	p, err := t.open(ctx)
+func (t target) box(ctx context.Context, keep func(refresh string)) (*backup.Box, error) {
+	p, err := t.open(ctx, keep)
 	if err != nil {
 		return nil, err
 	}
@@ -95,6 +106,18 @@ func (t target) name() string {
 		return path.Join(t.Bucket, t.Dir) + " at " + u.Host
 	case "sftp":
 		return t.Dir + " on " + t.Host
+	case "webdav":
+		u, _ := url.Parse(t.URL)
+		return t.Dir + " at " + u.Host
+	case "google", "dropbox", "onedrive":
+		s := drives[t.Kind]
+		if t.User != "" {
+			s += " (" + t.User + ")"
+		}
+		if t.Dir != "" {
+			s = t.Dir + " at " + s
+		}
+		return s
 	}
 	return t.Dir
 }
@@ -104,12 +127,16 @@ const kitMark = "attic-kit-1:"
 // kit is everything somebody needs when this server is gone, in one line and in words.
 func (t target) kit(from string, now time.Time) string {
 	b, _ := json.Marshal(t)
+	more := ""
+	if drives[t.Kind] != "" {
+		more = " If " + drives[t.Kind] + " doesn’t let Attic in any more, it says how to sign in again."
+	}
 	return strings.Join([]string{"ATTIC BACKUP KIT", "", "Keep this somewhere that isn’t this server: in your password manager, or printed in a drawer.",
 		"Whoever has it can read the whole backup. Without the recovery key nobody can, not even you.", "",
 		"Attic           " + from, "Made            " + now.Format("2 January 2006"), "The backup is   " + t.name(), "Recovery key    " + t.Key, "",
 		"IF THE SERVER IS GONE", "",
 		"1. Set up Attic on another one as you did the first time, with two empty folders, but don’t start it yet.",
-		"2. Run this:  docker compose run --rm attic restore", "3. When it asks for it, paste the line below. It has the recovery key and the way to the backup in it.", "",
+		"2. Run this:  docker compose run --rm attic restore", "3. When it asks for it, paste the line below. It has the recovery key and the way to the backup in it." + more, "",
 		kitMark + base64.RawURLEncoding.EncodeToString(b), ""}, "\n")
 }
 
@@ -165,6 +192,9 @@ type backups struct {
 
 	state sync.Mutex // around every change of backupState
 
+	asking *backup.Asking // the question to the owner of a drive, and what we call it
+	askID  string
+
 	look sync.Mutex // the connection for looking around
 	box  *backup.Box
 	key  string
@@ -215,6 +245,22 @@ func (a *App) backupTargetSet(t target) error {
 	nonce := make([]byte, v.NonceSize())
 	rand.Read(nonce)
 	return a.settingSet("backup", base64.StdEncoding.EncodeToString(v.Seal(nonce, nonce, b, []byte("backup"))))
+}
+
+// backupKeep writes down what a drive has given us anew, unless the backup goes somewhere else by now.
+func (a *App) backupKeep(t target) func(string) {
+	return func(refresh string) {
+		a.backups.state.Lock()
+		defer a.backups.state.Unlock()
+		now, err := a.backupTarget()
+		if err != nil || now.Kind != t.Kind || now.ID != t.ID || now.Refresh != t.Refresh {
+			return
+		}
+		now.Refresh, t.Refresh = refresh, refresh
+		if err := a.backupTargetSet(now); err != nil {
+			a.log.Printf("the backup: %v", err)
+		}
+	}
 }
 
 func (a *App) backupState() (s backupState) {
@@ -326,7 +372,7 @@ func (a *App) backupItems(copied string) func(func(backup.Item) error) error {
 		}
 		for _, f := range list {
 			i, err := f.Info()
-			if err != nil || !i.Mode().IsRegular() || i.Size() > backupSmall || strings.HasPrefix(f.Name(), "attic.db") || strings.HasSuffix(f.Name(), ".tmp") {
+			if err != nil || !i.Mode().IsRegular() || i.Size() > backupSmall || strings.HasPrefix(f.Name(), "attic.db") || backupNot(f.Name()) || strings.HasSuffix(f.Name(), ".tmp") {
 				continue
 			}
 			if err := own(filepath.Join(a.cfg.Data, f.Name()), f.Name()); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -343,6 +389,10 @@ func (a *App) backupItems(copied string) func(func(backup.Item) error) error {
 		})
 	}
 }
+
+// backupNot: what was read in the files is only a help for looking things up. It is made again by itself, and copied while it is
+// written to it wouldn't fit together.
+func backupNot(name string) bool { return strings.HasPrefix(name, "text.db") }
 
 // backupWhole says no when a folder that has to be there isn't: a disk that isn't mounted looks as if everybody had deleted everything.
 func (a *App) backupWhole() error {
@@ -372,7 +422,7 @@ func (a *App) backupDo(ctx context.Context) (err error) {
 	if err := a.backupWhole(); err != nil {
 		return err
 	}
-	box, err := t.box(ctx)
+	box, err := t.box(ctx, a.backupKeep(t))
 	if err != nil {
 		return err
 	}
@@ -522,13 +572,31 @@ func (a *App) backupWord(err error) string {
 		word = "nobucket"
 	case errors.Is(err, backup.ErrDenied):
 		word = "nostorage"
+	case errors.Is(err, backup.ErrNoDAV):
+		word = "nodav"
+	case errors.Is(err, backup.ErrRefuse):
+		word = "backupno"
+	case errors.Is(err, backup.ErrCode):
+		word = "backupcode"
+	case errors.Is(err, backup.ErrLate):
+		word = "backuplate"
+	case errors.Is(err, backup.ErrSignin):
+		word = "backupsignin"
+	case errors.Is(err, backup.ErrClient):
+		word = "backupapp"
+	case errors.Is(err, backup.ErrPublic):
+		word = "backuppublic"
+	case errors.Is(err, backup.ErrOff):
+		word = "backupapi"
+	case errors.Is(err, backup.ErrScope):
+		word = "backupscope"
 	case errors.As(err, &st):
 		word = "stranger"
 	case errors.Is(err, remote.ErrLogin):
 		word = "badlogin"
 	case errors.Is(err, remote.ErrFiles):
 		word = "nosftp"
-	case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
+	case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT), errors.Is(err, backup.ErrFull):
 		word = "backupfull"
 	case errors.Is(err, fs.ErrPermission), errors.Is(err, syscall.EROFS):
 		word = "backupwrite"
@@ -613,7 +681,7 @@ func (c *call) backup() error {
 	b.mu.Unlock()
 	s := a.backupState()
 	out["on"], out["kind"], out["name"] = true, t.Kind, t.name()
-	out["place"] = map[string]any{"kind": t.Kind, "url": t.URL, "bucket": t.Bucket, "id": t.ID, "host": t.Host, "port": t.Port, "user": t.User, "dir": t.Dir} // without what is secret
+	out["place"] = map[string]any{"kind": t.Kind, "url": t.URL, "bucket": t.Bucket, "id": t.ID, "host": t.Host, "port": t.Port, "user": t.User, "dir": t.Dir, "in": t.Refresh != ""} // without what is secret
 	for k, v := range map[string]any{"paused": s.Paused, "hour": s.Hour, "saved": s.Saved, "done": s.Done, "tried": s.Tried, "took": s.Took, "files": s.Files, "bytes": s.Bytes, "sent": s.Sent, "kept": s.Kept, "left": s.Left, "days": s.Days, "trouble": s.Trouble, "looked": s.Looked, "pieces": s.Pieces, "bad": s.Bad, "late": a.backupLateNow(s)} {
 		out[k] = v
 	}
@@ -629,13 +697,14 @@ func (a *App) backupLateNow(s backupState) bool {
 func (c *call) backupTry(t *target, trust string, key string) error {
 	ctx, stop := context.WithTimeout(c.r.Context(), time.Minute)
 	defer stop()
-	p, err := t.open(ctx)
+	keep := func(refresh string) { t.Refresh = refresh }
+	p, err := t.open(ctx, keep)
 	var st remote.Stranger
 	if errors.As(err, &st) {
 		before := remote.Mark(t.Known)
 		if t.Known != "" {
 			t.Known = ""
-			if _, err = t.open(ctx); !errors.As(err, &st) {
+			if _, err = t.open(ctx, keep); !errors.As(err, &st) {
 				return err
 			}
 		}
@@ -643,12 +712,15 @@ func (c *call) backupTry(t *target, trust string, key string) error {
 			return fail{Status: 409, Code: "stranger", Params: map[string]any{"mark": st.Mark, "known": before}}
 		}
 		t.Known = st.Key
-		p, err = t.open(ctx)
+		p, err = t.open(ctx, keep)
 	}
 	if err != nil {
 		return err
 	}
 	defer p.Close()
+	if drives[t.Kind] != "" {
+		defer func() { t.At, t.User = backup.Where(p), backup.Whose(ctx, p) }()
+	}
 	_, err = backup.Open(ctx, p, t.Key)
 	if errors.Is(err, fs.ErrNotExist) {
 		if err = backup.Probe(ctx, p); err == nil {
@@ -680,6 +752,7 @@ func (c *call) backupSet() error {
 		Trust                         string // the fingerprint somebody has said yes to
 		Key                           string // of a backup that is there already
 		Hour                          int
+		Sign                          string // a drive: the question its owner has said yes to
 	}
 	if err := c.read(&q); err != nil {
 		return err
@@ -698,7 +771,7 @@ func (c *call) backupSet() error {
 		}
 		return false
 	}
-	if long(q.URL, q.Bucket, q.ID, q.Secret, q.Host, q.User, q.Password, q.Dir, q.Key) || q.Hour < 0 || q.Hour > 23 {
+	if long(q.URL, q.Bucket, q.ID, q.Secret, q.Host, q.User, q.Password, q.Dir, q.Key, q.Sign) || q.Hour < 0 || q.Hour > 23 {
 		return no(400, "long")
 	}
 	switch q.Kind {
@@ -746,6 +819,50 @@ func (c *call) backupSet() error {
 		if t.Password == "" {
 			return no(400, "needpassword")
 		}
+	case "webdav":
+		u, err := webAddress(q.URL)
+		if err != nil {
+			return no(400, "backupdav")
+		}
+		if u.Scheme == "http" && !c.nearby() {
+			return no(403, "backuphome")
+		}
+		t.URL, t.User, t.Password = u.String(), strings.TrimSpace(q.User), q.Password
+		if t.Dir, err = disk.Clean(strings.Trim(strings.TrimSpace(q.Dir), "/")); err != nil {
+			return err
+		}
+		if t.Dir == "" {
+			t.Dir = "attic-backup"
+		}
+		if t.Password == "" && old.Kind == "webdav" && old.URL == t.URL && old.User == t.User {
+			t.Password = old.Password
+		}
+		if t.User == "" || t.Password == "" {
+			return no(400, "needpassword")
+		}
+	case "google", "dropbox", "onedrive":
+		if t.Dir, err = disk.Clean(strings.Trim(strings.TrimSpace(q.Dir), "/")); err != nil {
+			return err
+		}
+		if t.Dir == "" && t.Kind == "google" { // the others give the app a folder of its own
+			t.Dir = "Attic backup"
+		}
+		if old.Kind == t.Kind && old.Dir == t.Dir {
+			t.At = old.At
+		}
+		if q.Sign != "" {
+			g, ok, err := c.backupAsked(q.Sign, "")
+			if err != nil {
+				return err
+			} else if !ok || g.Kind != t.Kind {
+				return no(409, "backupwait")
+			}
+			t.ID, t.Secret, t.Refresh, t.Way = g.Client, g.Secret, g.Refresh, g.At
+		} else if old.Kind == t.Kind && old.Refresh != "" {
+			t.ID, t.Secret, t.Refresh, t.Way = old.ID, old.Secret, old.Refresh, old.Way
+		} else {
+			return no(409, "backupwait")
+		}
 	default:
 		return no(400, "question")
 	}
@@ -755,7 +872,12 @@ func (c *call) backupSet() error {
 	if running {
 		return no(409, "busy")
 	}
-	if err := c.backupTry(&t, q.Trust, backup.Plain(q.Key)); err != nil {
+	err = c.backupTry(&t, q.Trust, backup.Plain(q.Key))
+	if errors.Is(err, fs.ErrNotExist) && old.At != "" && drives[t.Kind] != "" { // the folder isn't there any more, or it is somebody else's drive
+		t.At = ""
+		err = c.backupTry(&t, q.Trust, backup.Plain(q.Key))
+	}
+	if err != nil {
 		var f fail
 		if errors.As(err, &f) {
 			return err
@@ -767,7 +889,7 @@ func (c *call) backupSet() error {
 	}
 	s := backupState{Hour: q.Hour}
 	if same := t; had {
-		same.Secret, same.Password, same.Known = old.Secret, old.Password, old.Known
+		same.Secret, same.Password, same.Known, same.Refresh, same.Way, same.ID = old.Secret, old.Password, old.Known, old.Refresh, old.Way, old.ID
 		if same == old {
 			s = a.backupState()
 			s.Hour, s.Paused, s.Saved, s.Trouble = q.Hour, false, false, ""
@@ -783,12 +905,94 @@ func (c *call) backupSet() error {
 	}
 	a.backupChange(func(x *backupState) { *x = s })
 	a.backupLeave()
+	a.backups.mu.Lock()
+	a.backups.asking, a.backups.askID = nil, ""
+	a.backups.mu.Unlock()
 	c.note("backup", "", "", t.name())
 	if had {
 		a.backupTell("The backup goes somewhere else now", c.p.Name+" has changed it: "+t.name())
 	}
 	a.backupStart()
 	return c.json(map[string]any{"key": t.Key, "kit": t.kit(a.cfg.Public.String(), a.now())})
+}
+
+// webAddress is what somebody has typed as an address, with https if they left that out.
+func webAddress(s string) (*url.URL, error) {
+	s = strings.TrimRight(strings.TrimSpace(s), "/")
+	if !strings.Contains(s, "://") {
+		s = "https://" + s
+	}
+	u, err := url.Parse(s)
+	if err == nil && (u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.RawQuery != "" || u.Fragment != "" || u.User != nil) {
+		err = errors.New("that isn't an address")
+	}
+	return u, err
+}
+
+// backupSign asks a drive whether Attic may come in. Its owner says yes there, on a page of the drive.
+func (c *call) backupSign() error {
+	a := c.a
+	var q struct{ Kind, ID, Secret string }
+	if err := c.read(&q); err != nil {
+		return err
+	}
+	if q.ID, q.Secret = strings.TrimSpace(q.ID), strings.TrimSpace(q.Secret); len(q.ID) > 1000 || len(q.Secret) > 1000 {
+		return no(400, "long")
+	}
+	if old, err := a.backupTarget(); err == nil && q.Secret == "" && old.Kind == q.Kind && old.ID == q.ID {
+		q.Secret = old.Secret
+	}
+	if drives[q.Kind] == "" {
+		return no(400, "question")
+	} else if q.ID == "" || q.Kind == "google" && q.Secret == "" {
+		return no(400, "backupapp")
+	}
+	ctx, stop := context.WithTimeout(c.r.Context(), time.Minute)
+	defer stop()
+	as, err := backup.Ask(ctx, q.Kind, q.ID, q.Secret)
+	if err != nil {
+		return no(409, a.backupWord(err))
+	}
+	id, b := token(), &a.backups
+	b.mu.Lock()
+	b.asking, b.askID = as, id
+	b.mu.Unlock()
+	return c.json(map[string]any{"id": id, "url": as.URL, "code": as.Code, "until": as.Until.Unix()})
+}
+
+// backupSigned: has somebody said yes? The website asks that every other second.
+func (c *call) backupSigned() error {
+	var q struct{ Code string }
+	if err := c.read(&q); err != nil {
+		return err
+	}
+	if len(q.Code) > 2000 {
+		return no(400, "long")
+	}
+	_, ok, err := c.backupAsked(c.r.PathValue("id"), q.Code)
+	if err != nil {
+		return err
+	}
+	return c.json(map[string]any{"done": ok})
+}
+
+func (c *call) backupAsked(id, code string) (g backup.Grant, ok bool, err error) {
+	b := &c.a.backups
+	b.mu.Lock()
+	as := b.asking
+	if b.askID != id || id == "" {
+		as = nil
+	}
+	b.mu.Unlock()
+	if as == nil {
+		return g, false, no(409, "backuplate")
+	}
+	ctx, stop := context.WithTimeout(c.r.Context(), time.Minute)
+	defer stop()
+	if g, ok, err = as.Done(ctx, code); err != nil {
+		err = no(409, c.a.backupWord(err))
+	}
+	return g, ok, err
 }
 
 func spaced(key string) string {
@@ -890,7 +1094,7 @@ func (c *call) looking(ctx context.Context, do func(context.Context, *backup.Box
 	b.look.Lock()
 	defer b.look.Unlock()
 	if b.box == nil {
-		if b.box, err = t.box(ctx); err != nil {
+		if b.box, err = t.box(ctx, a.backupKeep(t)); err != nil {
 			return a.backupFail(err)
 		}
 	}
@@ -1011,7 +1215,7 @@ func (c *call) backupBack() error {
 		if err != nil {
 			return err
 		}
-		b, err := t.box(ctx)
+		b, err := t.box(ctx, a.backupKeep(t))
 		if err != nil {
 			return a.backupFail(err)
 		}
