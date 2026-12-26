@@ -62,7 +62,9 @@ Read this first when going on. The plan is in PLAN.md; every step there ends up 
 - [x] The tests and the published image run on ARM, too (GitHub’s machines, 2026-12-26)
 - [x] A public demo server, for the review by Apple. The app gets in there the way the notes for the review say (`testSignIn` with its address)
 - [x] The README written anew, with pictures
-- [ ] Unraid's Community Apps: submitted. After that the README says "Apps, Attic, Install" again instead of the way with `wget`
+- [x] A page looks like a sheet of paper on a desk (`.folio`), also for visitors and in the app; not in 1.0.0
+- [x] Unraid's Community Apps: submitted (2026-12-26)
+- [ ] Accepted there. After that the README says "Apps, Attic, Install" again instead of the way with `wget`
 
 How a release goes:
 1. `git tag v1.0.1 && git push origin v1.0.1`: `release.yml` tests, builds the image for both kinds of processor, signs where it came from, and moves `latest`. About ten minutes.
@@ -87,7 +89,8 @@ SwiftUI, iOS 17 and later. `xcodegen generate` makes the Xcode project. Who buil
 - [x] Bundle ids registered, a signed build made (`scripts/release.sh`, with the account Xcode is signed in with: App Groups can't be had with an API key)
 - [x] TestFlight: builds 1 to 5 (1.0) on 2026-12-25 and builds 6, 7 and 8 on 2026-12-26, for the owner's own devices
 - [x] The App Store, prepared (2026-12-26): texts, category and pictures are in App Store Connect as a draft. So are the addresses for privacy and support and the notes for the review. Missing: the questions about age, privacy and content rights, a contact, price and countries
-- [ ] The App Store: submitted
+- [x] The App Store: submitted with build 8 (2026-12-26). The demo server has to stay as it is until the review is over
+- [ ] Accepted, and released by hand
 
 ## The list for the next build of the app
 Nothing yet.
