@@ -172,3 +172,12 @@ Sharing with certain people:
 - Moved into Shared, or to somebody else, a thing isn't in its circle any more, and links of others to it end.
 - Whoever may only look doesn't come into a page that is being written on together: the website asks every 15 seconds instead.
 - `pw/with.mjs`, the walk with three people, isn't in the repository; what it does is in `with_test.go` too, without a browser.
+
+## Ideas for later (not decided, nothing is built)
+**A Vault** (2026-12-26). Files lie on the disk as they are, so whoever runs the server can read them. A Vault would be one folder per person whose files not even they can read, for passports, tax papers and contracts. It would be a reason for people to trust an Attic somebody else runs.
+- Files are encrypted on the phone or in the browser before they are sent, and opened there, with Face ID or a password of the vault. The server only ever has the encrypted form. `web/seal.js` (sealed links) already encrypts files that way.
+- Everything outside it stays as it is. In it the server can't search, make previews, read scans, or let people write together.
+- To decide first: what happens when somebody loses the key (a recovery code of its own? without it the files are gone for good), how a second device gets the key, whether names, sizes and dates are hidden too, whether something in it can be shared.
+- To say honestly: in a browser one still has to trust the server to send honest code. The app is stronger there, its code doesn't come from the server.
+- New work: the keys and the recovery code, the folder on the website, the same in the app. A short plan comes before any code.
+- Not instead of it: encrypting everything with a key the server has. That only helps against a stolen disk, which the system's own disk encryption does as well.
