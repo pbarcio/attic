@@ -14,7 +14,7 @@ Attic takes the place of a cloud drive, a page for sending files, and a wiki. It
 - **Servers.** Look into the shared folders of a NAS or a computer (SMB), or at another server over SFTP, and grab a file from there. An address, a name and a password are enough. It only reads.
 - **Moving in.** From Google Drive, Dropbox, iCloud Drive, Outline, Notion and Obsidian.
 - **On the iPhone and iPad.** An app with all of this, in the share menu and in Apple's Files. It is in [`ios`](ios/README.md), to build with Xcode; it isn't in the App Store yet.
-- **For more than one person.** Everybody has their own files, and there is one folder for all. A folder, a file or a page can be shared with certain people only, to look at or to change. Sign-in with passkeys, or with a service such as Pocket ID, Authentik or Keycloak.
+- **For more than one person.** Everybody has their own files, and there is one folder for all. A folder, a file or a page can be shared with certain people only, to look at or to change. Sign-in with passkeys, with a service such as Pocket ID, Authentik or Keycloak, or at home with a password.
 
 | | |
 | --- | --- |
@@ -22,22 +22,25 @@ Attic takes the place of a cloud drive, a page for sending files, and a wiki. It
 
 ## Start
 
+**Unraid:** Apps, Attic, Install, Apply. There is nothing to fill in.
+
+**Docker Compose:**
+
 ```bash
 mkdir attic && cd attic && mkdir files data && sudo chown 1000:1000 files data
 curl -O https://raw.githubusercontent.com/pbarcio/attic/main/docker-compose.yml
-# change PUBLIC_URL in it, then
-docker compose up -d && docker logs attic
+docker compose up -d
 ```
 
-The log has a code. Open your address, enter it, and you are in.
+Then open the address of the machine, such as `http://192.168.1.10:8080`, enter your name and a password, and you are in.
 
-Attic needs https in front of it, from Caddy, nginx, Traefik or a tunnel; passkeys don’t work without. To try it out on your own computer, `PUBLIC_URL: http://localhost:8080` is enough. For Unraid there is a [template](unraid/attic.xml).
+That works at home and nowhere else. When you want links for others, the app on the way, or passkeys, give Attic an address under “This server”: with Tailscale, a Cloudflare Tunnel, or a proxy you have already. [How to do that](web/help/running.md#an-address-for-everywhere).
 
-To only look around, start it with `DEMO=on` and empty folders: everybody who comes gets an Attic of their own for three hours.
+To only look around, start it with `DEMO=on`, `PUBLIC_URL=http://localhost:8080` and empty folders: everybody who comes gets an Attic of their own for three hours.
 
 ## Read on
 
-- [Running Attic](web/help/running.md): all settings, the proxy, share links on an address of their own, backups, updates
+- [Running Attic](web/help/running.md): an address for everywhere, all settings, share links on an address of their own, backups, updates
 - [Keys for apps](web/help/keys.md), [scripts and the API](web/help/api.md) with a reference inside the program (OpenAPI), and [MCP for assistants](web/help/mcp.md)
 - [The backup](web/help/backup.md): where to, the recovery kit, bringing something back
 - [Servers](web/help/servers.md)
@@ -52,7 +55,7 @@ Go 1.27, plain JavaScript without a build step, SQLite.
 
 ```bash
 go test ./...
-PUBLIC_URL=http://localhost:8080 FILES_DIR=/tmp/files DATA_DIR=/tmp/data go run .
+FILES_DIR=/tmp/files DATA_DIR=/tmp/data go run .   # and open http://localhost:8080
 ```
 
 `web/vendor` has the few things from others that the website uses; `tools/vendor/build.sh` makes it.

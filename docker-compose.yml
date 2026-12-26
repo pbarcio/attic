@@ -1,5 +1,5 @@
 # Attic. Make the folders first:  mkdir files data && sudo chown 1000:1000 files data
-# Then:  docker compose up -d && docker logs attic   (the log has the code for the first person)
+# Then:  docker compose up -d     and open http://<address of this machine>:8080
 services:
   attic:
     image: ghcr.io/pbarcio/attic:latest
@@ -13,18 +13,15 @@ services:
     mem_limit: 512m
     pids_limit: 200
     ports:
-      - "127.0.0.1:8080:8080"      # something that does https has to stand in front
-    environment:
-      PUBLIC_URL: https://attic.example.com
-      TRUSTED_PROXIES: 172.16.0.0/12
-      TZ: Etc/UTC
-      # SHARE_URL: https://share.example.com   # an address that knows nothing but share links …
-      # SHARE_PORT: "8081"                     # … and a port for it
-      # OIDC_ISSUER: https://id.example.com    # a sign-in service, if you have one
-      # OIDC_CLIENT_ID: ""
-      # OIDC_CLIENT_SECRET: ""
-      # OIDC_NAME: Pocket ID
+      - "8080:8080"
     volumes:
       - ./files:/files             # everybody's files, as they are
       - ./data:/data               # database and previews, best on an SSD
       # - /mnt/usb/attic:/backup   # another disk, if the encrypted backup should go there
+    # environment:                 # all of it can stay away; what there is: web/help/running.md
+    #   TZ: Europe/Berlin
+    #   PUBLIC_URL: https://attic.example.com   # to set the address here instead of on the website
+    #   OIDC_ISSUER: https://id.example.com     # a sign-in service; it needs PUBLIC_URL
+    #   OIDC_CLIENT_ID: ""
+    #   OIDC_CLIENT_SECRET: ""
+    #   OIDC_NAME: Pocket ID

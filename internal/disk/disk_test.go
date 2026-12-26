@@ -220,6 +220,8 @@ func TestRights(t *testing.T) {
 				t.Errorf("with %03o %s: %v %v, not %v", mask, p, i.Mode().Perm(), err, m)
 			}
 		}
+	}
+}
 
 // On FUSE and NFS a folder can't go while somebody still reads a file in it. It is gone for its person all the same.
 func TestDeletingWhatIsStillOpen(t *testing.T) {

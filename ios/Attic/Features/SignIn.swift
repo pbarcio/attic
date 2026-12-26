@@ -23,17 +23,51 @@ enum Door {
         (c.path, c.query, c.fragment, c.user, c.password) = ("", nil, nil, nil, nil)
         return c.url
     }
-    struct NoAttic: LocalizedError { let host: String; var errorDescription: String? { "There is no Attic at \(host), or it can’t be reached from here. If it is only open at home or over a VPN, connect to that first." } }
+    /// Where to look for what somebody has typed. A machine at home, such as 192.168.1.10, has no https, and most likely the port Attic comes with.
+    static func addresses(_ typed: String) -> [URL] {
+        guard let a = address(typed) else { return [] }
+        guard !typed.contains("://"), let host = a.host(), home(host), var c = URLComponents(url: a, resolvingAgainstBaseURL: false) else { return [a] }
+        c.scheme = "http"
+        if c.port != nil { return [c.url, a].compactMap { $0 } }
+        let plain = c.url
+        c.port = 8080
+        return [c.url, plain, a].compactMap { $0 }
+    }
+    /// Only what iOS lets an app reach without https: addresses in numbers, names without a dot, and .local.
+    static func home(_ host: String) -> Bool {
+        let n = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
+        if n.count == 4, let a = n[0], let b = n[1], n[2] != nil, n[3] != nil { return a == 10 || a == 192 && b == 168 || a == 172 && (16...31).contains(b) || a == 100 && (64...127).contains(b) || a == 169 && b == 254 }
+        return !host.contains(".") && !host.contains(":") || host.lowercased().hasSuffix(".local")
+    }
+    /// The first of them where an Attic answers.
+    static func find(_ all: [URL]) async throws -> URL {
+        var first: Error?
+        var waited = 0
+        for a in all {
+            while true {
+                do { _ = try await look(a); return a } catch {
+                    if Task.isCancelled || error is Old || error is New { throw error }
+                    first = first ?? error
+                    // the first time iOS asks whether the app may talk to devices at home, and says "offline" until somebody has answered
+                    guard a.scheme == "http", (error as? NoAttic)?.offline == true, waited < 10 else { break }
+                    waited += 1
+                    try await Task.sleep(for: .seconds(1.5))
+                }
+            }
+        }
+        throw first ?? NoAttic(host: "")
+    }
+    struct NoAttic: LocalizedError { let host: String; var offline = false; var errorDescription: String? { "There is no Attic at \(host), or it can’t be reached from here. If it is only open at home or over a VPN, connect to that first." } }
     struct Old: LocalizedError { var errorDescription: String? { "This Attic is too old for the app. Whoever runs it can update it." } }
     struct New: LocalizedError { var errorDescription: String? { "This Attic is newer than the app. Please update the app." } }
 
     static func look(_ address: URL) async throws -> Status {
         let s: Status
         do {
-            let (data, answer) = try await Server.session.data(from: Server.url(address, "/api/status"))
+            let (data, answer) = try await Server.session.data(for: URLRequest(url: Server.url(address, "/api/status"), timeoutInterval: 10))
             try Server.check(data, answer)
             s = try JSONDecoder().decode(Status.self, from: data)
-        } catch { if Task.isCancelled { throw error }; throw NoAttic(host: address.host() ?? "") }
+        } catch { if Task.isCancelled { throw error }; throw NoAttic(host: address.host() ?? "", offline: (error as? URLError)?.code == .notConnectedToInternet) }
         guard let speaks = s.app else { throw Old() }
         if speaks > 1 { throw New() }
         return s
@@ -100,7 +134,7 @@ struct SignInView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if let said = wrong ?? model.ended { Label(said, systemImage: "exclamationmark.triangle").font(.jakarta(14, .medium)).foregroundStyle(Color.bad).fixedSize(horizontal: false, vertical: true) }
                     Text("Server address").font(.jakarta(14, .bold)).foregroundStyle(Color.strong)
-                    TextField("attic.example.com", text: $typed).font(.jakarta(16)).textContentType(.URL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.go).focused($focus).onSubmit(connect).multilineTextAlignment(.leading)
+                    TextField("attic.example.com or 192.168.1.10", text: $typed).font(.jakarta(16)).textContentType(.URL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.go).focused($focus).onSubmit(connect).multilineTextAlignment(.leading)
                         .padding(.horizontal, 15).frame(minHeight: 50).background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.panel)).overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(focus ? Color.accent : .line, lineWidth: focus ? 2 : 1))
                     Button(action: connect) { ZStack { Text("Connect").opacity(busy ? 0 : 1); if busy { ProgressView().tint(.white) } }.frame(maxWidth: .infinity) }.buttonStyle(PrimaryPill()).disabled(busy || typed.isEmpty)
                     Button { scanning = true } label: { Label("Scan the picture instead", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity) }.buttonStyle(GlassPill())
@@ -116,14 +150,15 @@ struct SignInView: View {
         }
     }
     private func connect() {
-        guard let address = Door.address(typed) else { wrong = "That address doesn’t work."; return }
+        let all = Door.addresses(typed)
+        guard !all.isEmpty else { wrong = "That address doesn’t work."; return }
         focus = false
         busy = true
         wrong = nil
         Task {
             defer { busy = false }
             do {
-                let (a, key) = try await Door.web(address, web)
+                let (a, key) = try await Door.web(try await Door.find(all), web)
                 try model.signedIn(a, key: key)
                 if more { dismiss() }
             } catch { let t = Trouble.of(error); if t.code != "cancelled" { wrong = error is Trouble ? t.localizedDescription : error.localizedDescription } }
@@ -152,7 +187,7 @@ struct PairView: View {
     private func connect() async {
         defer { busy = false }
         do {
-            _ = try await Door.look(pairing.address)
+            _ = try await Door.find([pairing.address])
             let (a, key) = try await Door.key(pairing.address, code: pairing.code)
             try model.signedIn(a, key: key)
             dismiss()

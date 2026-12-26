@@ -8,12 +8,12 @@ Attic keeps your files, pages and share links on a server you or somebody you kn
 - [Sharing](sharing.md): links for others, asking others for files
 - [Documents](documents.md): pages, the editor and its shortcuts
 - [Moving in](moving.md): from Google Drive, Dropbox, iCloud Drive, Outline, Notion or Obsidian
-- [Signing in](signin.md): passkeys, the recovery code, a lost phone
+- [Signing in](signin.md): passkeys, the password at home, the recovery code, a lost phone
 - [Phone and tablet](phone.md): the app, and how it gets in
 
 ## For running a server
 
-- [Running Attic](running.md): the first start, settings, the proxy in front, backups, updates
+- [Running Attic](running.md): the first start, an address for everywhere, settings, backups, updates
 - [The backup](backup.md): an encrypted copy in a second place, and getting it back
 - [Servers](servers.md): grabbing a file from another server
 

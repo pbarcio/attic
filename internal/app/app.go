@@ -77,8 +77,29 @@ type App struct {
 	reader   reader
 }
 
+// writable says in plain words what is wrong with a folder. Docker makes one that isn't there, and then it belongs to root.
+func writable(dir string) error {
+	switch err := syscall.Access(dir, 2|1); {
+	case errors.Is(err, syscall.EROFS):
+		return fmt.Errorf("%s can only be read, and Attic has to write there", dir)
+	case errors.Is(err, syscall.EACCES):
+		owner := "somebody else"
+		if i, err := os.Stat(dir); err == nil {
+			if st, ok := i.Sys().(*syscall.Stat_t); ok {
+				owner = fmt.Sprintf("%d:%d", st.Uid, st.Gid)
+			}
+		}
+		me := fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid())
+		return fmt.Errorf("Attic can't write into %s: it runs as %s, and the folder belongs to %s. On the machine itself, let the folder that is %s in here belong to %s: sudo chown -R %s <that folder>", dir, me, owner, dir, me, me)
+	}
+	return nil
+}
+
 // New opens the files and the database.
 func New(cfg Config, web fs.FS) (*App, error) {
+	if err := errors.Join(writable(cfg.Data), writable(cfg.Files)); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(filepath.Join(cfg.Data, "thumbs"), 0o700); err != nil {
 		return nil, err
 	}

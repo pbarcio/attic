@@ -44,7 +44,7 @@ Attic has to be safe on its own, because other people will not have Pocket ID, T
 
 - **Passkeys built in**, so a new server works without anything else.
 - **Any OpenID Connect provider**: Pocket ID first, others the same way. A setting turns off everything but the provider.
-- No passwords for accounts at all. A recovery code is shown once at setup.
+- No passwords from the internet. A new server at home, without https, opens with a name and a password, and only there (since 2026-12-26). A recovery code is shown once at setup.
 - The first start prints a one-time setup code in the log, so nobody can claim a fresh server before its owner does.
 - The iPhone app signs in through the browser and gets its own key, which can be revoked on the website. A QR code
   on the website connects a phone in one go .

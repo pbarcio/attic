@@ -49,7 +49,7 @@ Match User attic-reader
 
 Only owners, only after their passkey, and only from home or over a VPN. After half an hour without use it is closed again.
 
-Attic takes private addresses for home, and those of Tailscale (100.64.0.0/10). For this the proxy in front has to say who is asking ([Running Attic](running.md#The-proxy-in-front)). With `HOME_NETWORKS` you can add others, `SERVERS=anywhere` lets owners in from everywhere, and `SERVERS=off` turns it all off.
+Attic takes private addresses for home, and those of Tailscale (100.64.0.0/10). For this the proxy in front has to say who is asking ([Running Attic](running.md#Everything-else)). With `HOME_NETWORKS` you can add others, `SERVERS=anywhere` lets owners in from everywhere, and `SERVERS=off` turns it all off.
 
 ## Where keys and passwords are
 

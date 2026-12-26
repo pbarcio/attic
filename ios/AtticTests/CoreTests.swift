@@ -7,6 +7,15 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Door.address("http://10.0.0.2:8080/#/files"), URL(string: "http://10.0.0.2:8080"))
         XCTAssertNil(Door.address("ftp://x"))
         XCTAssertNil(Door.address(""))
+        func all(_ s: String) -> [String] { Door.addresses(s).map(\.absoluteString) }
+        XCTAssertEqual(all("attic.example.com"), ["https://attic.example.com"])
+        XCTAssertEqual(all("192.168.1.10"), ["http://192.168.1.10:8080", "http://192.168.1.10", "https://192.168.1.10"])
+        XCTAssertEqual(all("tower.local:8085"), ["http://tower.local:8085", "https://tower.local:8085"])
+        XCTAssertEqual(all("Tower").first, "http://Tower:8080")
+        XCTAssertEqual(all("https://192.168.1.10"), ["https://192.168.1.10"])
+        XCTAssertEqual(all("8.8.8.8"), ["https://8.8.8.8"])
+        XCTAssertEqual(all("172.32.0.1"), ["https://172.32.0.1"])
+        XCTAssertEqual(all(""), [])
     }
     func testQuery() {
         let u = Server.url(URL(string: "https://a.example")!, "/api/files", [("path", "Köln & Bonn/50% + x;y.txt")])

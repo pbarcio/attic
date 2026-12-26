@@ -32,6 +32,45 @@ import XCTest
         shot("s-in")
     }
 
+    /// A server at home that has no address of its own: found by what somebody types, and opened with a name and a password.
+    func testAtHome() throws {
+        guard let word = env["PASSWORD"], !word.isEmpty else { throw XCTSkip("only with a server at home (scratch/athome.sh)") }
+        start(signedIn: false)
+        let f = wait(app.textFields.firstMatch)
+        f.tap()
+        f.typeText("localhost:8497")
+        shot("h-typed")
+        button("Connect").tap()
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        wait(system.buttons["Continue"].firstMatch, 20).tap()
+        let web = app.webViews.firstMatch
+        let name = wait(web.textFields.firstMatch, 20)
+        shot("h-door")
+        name.tap()
+        name.typeText("Sam Example")
+        web.secureTextFields.firstMatch.tap()
+        web.secureTextFields.firstMatch.typeText(word)
+        web.buttons["Sign in"].firstMatch.tap()
+        let connect = web.buttons["Connect"].firstMatch
+        for n in 0..<8 where !connect.exists || !connect.isHittable { // iOS asks whether to save the password, sometimes where no test can find it
+            if let a = [app, system].first(where: { $0.buttons["Not Now"].exists }) { a.buttons["Not Now"].tap() } else if n > 3 { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.69)).tap() }
+            sleep(1)
+        }
+        wait(connect, 20)
+        shot("h-web")
+        web.buttons["Connect"].firstMatch.tap()
+        wait(text("Letter"), 20)
+        shot("h-in")
+        button("Files").tap()
+        wait(text("My files")).tap()
+        wait(text("Letter"))
+        shot("h-files")
+        button("More").tap()
+        wait(text("Account")).tap()
+        sleep(3)
+        shot("h-account")
+    }
+
     func testFiles() {
         start(["-tab", "files", "-upload", env["UPLOAD"] ?? ""])
         wait(text("in your attic"), 40)

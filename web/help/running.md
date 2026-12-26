@@ -4,6 +4,10 @@ One container, two folders, no other database. It needs about 15 MB of memory wh
 
 ## The first start
 
+**On Unraid.** Find Attic under Apps, press Install, and then Apply: nothing has to be filled in. When it is there, click on its icon and choose “WebUI”.
+
+**With Docker Compose.** Make a folder with this file in it, `docker-compose.yml`:
+
 ```yaml
 services:
   attic:
@@ -14,57 +18,99 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    ports: ["127.0.0.1:8080:8080"]
-    environment:
-      PUBLIC_URL: https://attic.example.com
-      TRUSTED_PROXIES: 172.16.0.0/12
-      TZ: Europe/Berlin
+    ports: ["8080:8080"]
     volumes:
       - ./files:/files
       - ./data:/data
 ```
 
-Make the folders `files` and `data` first, and let them belong to the `user` above. Then look into the log (`docker logs attic`): it has a code. Open your address, enter the code, and you are the owner. Others come in with an invitation, under People.
+Make the two folders, let them belong to the `user` above, and start it:
 
-Passkeys only work over https, so Attic needs a name and a certificate. Trying it out on the same computer works with `PUBLIC_URL: http://localhost:8080`.
+```bash
+mkdir files data && sudo chown 1000:1000 files data
+docker compose up -d
+```
+
+Then open the address of the machine in a browser, such as `http://192.168.1.10:8080`.
+
+**Moving in.** Enter your name and a password, and you are in: you are the owner. Others come in with an invitation, under People. For one hour after a start nothing else is asked for; if nobody has moved in by then, Attic wants to see the code from its log (`docker logs attic`), so that it doesn’t fall to somebody who only happens to be in your network. Starting it again gives you another hour.
 
 `/files` can be on large, slow disks. `/data` has the database and the previews, and is better off on an SSD. It has to be a disk of the same machine, not a network folder.
 
-## Settings
+## At home
 
-| Setting | What it does |
-| --- | --- |
-| `PUBLIC_URL` | The address people use. The only one that has to be there. Passkeys belong to it: with another name they have to be made anew |
-| `SHARE_URL` | An address of its own for share links, which knows nothing else |
-| `SHARE_PORT` | A port that knows nothing but share links |
-| `TRUSTED_PROXIES` | The addresses of the proxy in front, or their ranges, separated by commas |
-| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | A sign-in service, such as Pocket ID, Authentik or Keycloak. `OIDC_CLIENT_SECRET_FILE` reads the secret from a file |
-| `OIDC_NAME` | What the button says: “Sign in with …” |
-| `PASSKEYS` | `off`: only the sign-in service lets people in |
-| `NTFY_URL` | Where notifications go. Without it `https://ntfy.sh` |
-| `SERVERS`, `HOME_NETWORKS` | From where [servers](servers.md) can be opened |
-| `DEMO` | `on`: everybody who comes gets an Attic of their own for three hours, with a few sample files. For a server of its own with empty folders: everything in it is deleted |
-| `BACKUP_DIR` | `/backup`: another disk for the [backup](backup.md) |
-| `PORT` | 8080 |
-| `FILES_DIR`, `DATA_DIR` | `/files` and `/data`, for running without Docker |
+As long as it has no address of its own, Attic can only be opened at home: by the address of the machine, or by its name in your network, and only by devices in your network or on your VPN. Everybody else gets no answer.
 
-“This server” in the menu shows whether something isn’t right.
+There a name and a password open it, because browsers have no passkeys without https. The connection isn’t encrypted either. In your own network that is how most devices talk to each other; in one you share with people you don’t trust, give Attic an address right away.
 
-## The proxy in front
+Links for others work only at home, too.
 
-Attic doesn’t do https itself. Something has to stand in front of it: Caddy, nginx, Traefik, a Cloudflare Tunnel. Three things matter:
+## An address for everywhere
 
-- It passes on the name: `Host`.
-- It says who is asking: `X-Forwarded-For`. And Attic has to know that it may believe it: `TRUSTED_PROXIES`. Otherwise everybody looks like the same visitor.
-- It lets large requests through, at least 20 MB. For WebDAV and scripts that send whole files, as large as your files.
+With an address such as `https://attic.example.com` links work for everybody, the app works on the way, and a passkey replaces the password. It takes three steps:
 
-Caddy does all that by itself:
+1. Let the address lead to Attic, with one of the ways below.
+2. At home, open “This server”, enter the address under “Open it from anywhere”, and press “Check and save”. Attic asks there whether it finds itself, and tells you if something is in the way.
+3. Press “Go there”. You come out at the new address, still signed in, and make a passkey.
+
+The password goes on working at home, and nowhere else. If something is wrong with the address, that is how you still get in.
+
+Don’t put a second sign-in in front of it, such as Cloudflare Access or Authelia. Attic has its own, and links for others and the app can’t get past another one.
+
+### Tailscale
+
+Nothing gets onto the internet: the address works only on your own devices with Tailscale, and the certificate comes by itself. On the machine Attic runs on (for Unraid: the Tailscale plugin, and then a terminal):
+
+```bash
+tailscale serve --bg 8080
+```
+
+It prints the address, such as `https://tower.tail1234.ts.net`. If Attic can’t find itself there when you save it, take it all the same: a container often doesn’t know the names of Tailscale.
+
+### Cloudflare Tunnel
+
+It needs a domain at Cloudflare, and no open port in your router. In the tunnel add a public hostname, `attic.example.com`, of the type HTTP, that leads to `192.168.1.10:8080`. On the free plan 100 MB go through in one request. The website and the app send large files in pieces and don’t mind; WebDAV can’t do that.
+
+### Nginx Proxy Manager
+
+Add a proxy host: the domain name, scheme `http`, the address of the machine, port 8080. Under SSL ask for a new certificate and turn on “Force SSL”. If it runs on another machine than Attic, also set `TRUSTED_PROXIES` to its address.
+
+### SWAG
+
+Put both containers into the same Docker network, and this into `nginx/proxy-confs/attic.subdomain.conf`:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name attic.*;
+    include /config/nginx/ssl.conf;
+    client_max_body_size 0;
+
+    location / {
+        include /config/nginx/proxy.conf;
+        include /config/nginx/resolver.conf;
+        proxy_request_buffering off;
+        set $upstream_app attic;
+        proxy_pass http://$upstream_app:8080;
+    }
+}
+```
+
+### Caddy
 
 ```text
 attic.example.com {
-    reverse_proxy attic:8080
+    reverse_proxy 192.168.1.10:8080
 }
 ```
+
+### Everything else
+
+Three things matter to Attic:
+
+- The proxy passes on the name: `Host`.
+- It says who is asking: `X-Forwarded-For`. Attic believes that from other containers on the same machine. If the proxy runs somewhere else, name it in `TRUSTED_PROXIES`; otherwise everybody looks like the same visitor. “This server” shows what Attic sees.
+- It lets large requests through, at least 20 MB. For WebDAV and scripts that send whole files, as large as your files.
 
 For nginx:
 
@@ -76,7 +122,7 @@ server {
     proxy_request_buffering off;
 
     location / {
-        proxy_pass http://attic:8080;
+        proxy_pass http://192.168.1.10:8080;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_read_timeout 600s;
@@ -84,7 +130,28 @@ server {
 }
 ```
 
-A Cloudflare Tunnel allows 100 MB in one request on its free plan. The website stays below that by itself; WebDAV can’t.
+## Settings
+
+None of them has to be there. They are environment variables of the container.
+
+| Setting | What it does |
+| --- | --- |
+| `PUBLIC_URL` | The address people use, if you would rather set it here than on the website. Then it is the only way in, at home too, and there are no passwords; the first person needs the code from the log. Passkeys belong to it: with another name they have to be made anew |
+| `SHARE_URL` | An address of its own for share links, which knows nothing else |
+| `SHARE_PORT` | A port that knows nothing but share links |
+| `TRUSTED_PROXIES` | The addresses of the proxy in front, or their ranges, separated by commas. Without it `172.16.0.0/12`, where Docker puts other containers. `none`: nobody |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | A sign-in service, such as Pocket ID, Authentik or Keycloak. It needs `PUBLIC_URL`. `OIDC_CLIENT_SECRET_FILE` reads the secret from a file |
+| `OIDC_NAME` | What the button says: “Sign in with …” |
+| `PASSKEYS` | `off`: only the sign-in service lets people in |
+| `NTFY_URL` | Where notifications go. Without it `https://ntfy.sh` |
+| `SERVERS`, `HOME_NETWORKS` | From where [servers](servers.md) can be opened |
+| `DEMO` | `on`: everybody who comes gets an Attic of their own for three hours, with a few sample files. For a server of its own with empty folders: everything in it is deleted |
+| `BACKUP_DIR` | `/backup`: another disk for the [backup](backup.md) |
+| `UMASK` | What other accounts on the machine may do with the files. `022`: read them, that is how it is without it. `002`: their group may change them, too, as over the network shares of a NAS. The template for Unraid has that |
+| `PORT` | 8080 |
+| `FILES_DIR`, `DATA_DIR` | `/files` and `/data`, for running without Docker |
+
+“This server” in the menu shows whether something isn’t right.
 
 ## Two addresses
 

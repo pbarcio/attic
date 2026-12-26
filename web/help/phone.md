@@ -5,11 +5,11 @@ The app Attic for iPhone and iPad connects to any Attic server. It holds no acco
 ## Signing in
 
 - **With the picture.** On the website, under Account, “Phone and tablet”, press “Connect a phone”. In the app choose “Scan the picture”. That works once, for two minutes.
-- **With the address.** Type the address of the server into the app. The website opens, you sign in there as always, and say yes.
+- **With the address.** Type the address of the server into the app. The website opens, you sign in there as always, and say yes. For a server that is only open at home `192.168.1.10` is enough; iOS then asks whether Attic may find devices in your network.
 
 The app never sees your passkey or a password. Which phones are signed in stands under Account, “Devices”; “Sign out” there ends it at once. A phone that hasn’t been used for half a year is signed out by itself.
 
-If the server can only be reached at home or over a VPN, the phone needs that too.
+If the server can only be reached at home or over a VPN, the phone needs that too. If it gets an [address for everywhere](running.md#An-address-for-everywhere) later, connect the phone once more, with that one.
 
 ## What it does
 

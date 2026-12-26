@@ -53,7 +53,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Scans the picture that connects the app to your server, scans documents, and takes photos you put into your Attic.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>Keeps your files to yourself: the app opens only for you.</string>
+	<string>Opens the app only for you, and makes sure it is you before something is deleted for good.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Attic connects to your server at home.</string>
 	<key>NSMicrophoneUsageDescription</key>
