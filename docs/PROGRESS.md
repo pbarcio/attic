@@ -71,7 +71,7 @@ SwiftUI, iOS 17 and later. `xcodegen generate` makes the Xcode project. Who buil
 - [ ] A real iPhone: camera, scanner, Face ID, the key in the Secure Enclave, uploads on a mobile network
 - [x] Short links: listed, made, changed; "Make a short link" in Safari's share menu
 - [x] Bundle ids registered, a signed build made (`scripts/release.sh`, with the account Xcode is signed in with: App Groups can't be had with an API key)
-- [x] TestFlight: builds 1 to 4 (1.0) on 2026-12-25, for the owner's own devices
+- [x] TestFlight: builds 1 to 5 (1.0) on 2026-12-25 and build 6 on 2026-12-26, for the owner's own devices
 - [ ] The App Store: needs a public demo server for the review
 
 ## The list for the next build of the app
@@ -130,7 +130,8 @@ What to know when touching it:
 - [x] 4. Sharing a folder, a file or a page with certain people (`internal/app/with.go`, `web/with.js`)
 - [x] More places for the backup: Google Drive, Dropbox, OneDrive and WebDAV (`internal/backup/google.go`, `dropbox.go`, `onedrive.go`, `webdav.go`, and `grant.go` for signing in)
 - [ ] Tried with a real account at Google, Dropbox and Microsoft. So far only with ones that behave as their documentation says (`internal/backup/pretend`)
-- [ ] The app for the iPhone: what others share (spaces such as `with-7` in the list of Shared, `by`, `look` and `root` of an item), and sharing with people. It shows such a folder already, but offers things there that the server then refuses
+- [x] The app for the iPhone (build 6): what others share, in Files, Documents and Apple's Files; words found in files; To do; writing with a link. Walks: `testFromOthers`, `testInside`, `testShareWriting`
+- [ ] Sharing with people from the app itself. So far on the website only
 
 The backup:
 - What lies over there is described at the top of `internal/backup/box.go`, and for people in `web/help/backup.md`. Whoever changes the format raises `format`: an older Attic then says that it is too old instead of guessing.
