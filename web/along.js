@@ -1,7 +1,7 @@
 // Writing on a page that was shared, for whoever has come with a link that allows it. They write on the same page as everybody else who
 // has it open (live.js), and that is all they can do: no pictures, no new pages, no other title. They never write by themselves: without
 // the others there is nothing to write on.
-import { h, icon, get, ask, act, brief, copyText, oops, remember, toast, touch, Trouble } from './lib.js';
+import { h, icon, get, ask, act, copyText, oops, remember, toast, touch, Trouble } from './lib.js';
 import { read, schema } from './markdown.js';
 import { edit } from './editor.js';
 import { finder } from './find.js';

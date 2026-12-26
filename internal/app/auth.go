@@ -20,9 +20,20 @@ func (c *call) status() error {
 	c.a.setupMu.Lock()
 	first := c.a.setup != ""
 	c.a.setupMu.Unlock()
-	out := map[string]any{"setup": first, "signedIn": c.p != nil, "passkeys": !c.a.cfg.NoPasskeys, "app": appSpeaks}
+	at := c.a.entrance(c.r)
+	out := map[string]any{"setup": first, "signedIn": c.p != nil, "passkeys": !c.a.cfg.NoPasskeys && at == front, "app": appSpeaks}
+	if at == side {
+		out["password"] = true
+		if first && c.openHouse() {
+			out["open"] = true
+		}
+	}
 	if c.p != nil { // nobody else has to know whether this one is an old one
 		out["version"] = Version
+		if u := c.a.public(); u != nil && at == side {
+			out["address"] = u.String()
+		}
+		out["linksAtHome"] = c.a.public() == nil && c.a.cfg.Share == nil
 	}
 	if c.a.cfg.Demo {
 		out["demo"], out["passkeys"] = int(demoFor.Hours()), false
@@ -37,7 +48,7 @@ func (c *call) status() error {
 
 // begin remembers what somebody has started, and gives this browser (and no other) the key to go on.
 func (c *call) begin(v any) {
-	c.a.setCookie(c.w, "attic-step", c.a.steps.put(v, c.from(), c.a.now()), 10*time.Minute)
+	c.setCookie("attic-step", c.a.steps.put(v, c.from(), c.a.now()), 10*time.Minute)
 }
 func (c *call) resume() any { return c.a.steps.take(c.cookie("attic-step"), c.a.now()) }
 
@@ -51,8 +62,9 @@ func (c *call) setupCode() error {
 	}
 	c.a.setupMu.Lock()
 	right := same(c.a.setup, hash(plain(q.Code)))
+	first := c.a.setup != ""
 	c.a.setupMu.Unlock()
-	if !right {
+	if !right && !(first && c.openHouse()) {
 		return no(403, "code")
 	}
 	c.a.limit.right("code " + c.from())
@@ -107,7 +119,7 @@ var keyWishes = []webauthn.RegistrationOption{
 }
 
 func (c *call) needPasskeys() error {
-	if c.a.cfg.NoPasskeys {
+	if c.a.cfg.NoPasskeys || c.a.entrance(c.r) != front || c.a.keys.Load() == nil {
 		return no(403, "nopasskeys")
 	}
 	return nil
@@ -122,7 +134,7 @@ func (c *call) joinStart() error {
 		return no(409, "again")
 	}
 	j.Handle = newHandle()
-	options, ceremony, err := c.a.keys.BeginRegistration(&Person{Name: j.Name, Handle: j.Handle}, keyWishes...)
+	options, ceremony, err := c.a.keys.Load().BeginRegistration(&Person{Name: j.Name, Handle: j.Handle}, keyWishes...)
 	if err != nil {
 		return err
 	}
@@ -136,7 +148,7 @@ func (c *call) joinFinish() error {
 	if !ok || j.ceremony == nil {
 		return no(409, "again")
 	}
-	key, err := c.a.keys.FinishRegistration(&Person{Name: j.Name, Handle: j.Handle}, *j.ceremony, c.r)
+	key, err := c.a.keys.Load().FinishRegistration(&Person{Name: j.Name, Handle: j.Handle}, *j.ceremony, c.r)
 	if err != nil {
 		return c.badKey(err)
 	}
@@ -175,7 +187,7 @@ func (c *call) keyStart() error {
 	if err := c.a.limit.ok("key "+c.from(), c.a.now()); err != nil {
 		return err
 	}
-	options, ceremony, err := c.a.keys.BeginDiscoverableLogin(webauthn.WithUserVerification(protocol.VerificationRequired))
+	options, ceremony, err := c.a.keys.Load().BeginDiscoverableLogin(webauthn.WithUserVerification(protocol.VerificationRequired))
 	if err != nil {
 		return err
 	}
@@ -193,7 +205,7 @@ func (c *call) keyFinish() error {
 		return no(409, "again")
 	}
 	var p *Person
-	key, err := c.a.keys.FinishDiscoverableLogin(func(_, handle []byte) (webauthn.User, error) {
+	key, err := c.a.keys.Load().FinishDiscoverableLogin(func(_, handle []byte) (webauthn.User, error) {
 		var err error
 		p, err = c.a.personBy("p.handle = ?", handle)
 		return p, err
@@ -239,7 +251,7 @@ func (c *call) keyAddStart() error {
 	for _, k := range p.keys {
 		not = append(not, k.Descriptor())
 	}
-	options, ceremony, err := c.a.keys.BeginRegistration(p, append(keyWishes, webauthn.WithExclusions(not))...)
+	options, ceremony, err := c.a.keys.Load().BeginRegistration(p, append(keyWishes, webauthn.WithExclusions(not))...)
 	if err != nil {
 		return err
 	}
@@ -256,7 +268,7 @@ func (c *call) keyAddFinish() error {
 	if err != nil {
 		return err
 	}
-	key, err := c.a.keys.FinishRegistration(p, *s.ceremony, c.r)
+	key, err := c.a.keys.Load().FinishRegistration(p, *s.ceremony, c.r)
 	if err != nil {
 		return c.badKey(err)
 	}

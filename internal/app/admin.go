@@ -26,7 +26,23 @@ func (c *call) me() error {
 	if c.p.Role == "owner" {
 		late = c.a.backupLateNow(c.a.backupState())
 	}
-	return c.json(map[string]any{"backupLate": late, "topic": topic, "ntfy": c.a.cfg.Ntfy, "name": c.p.Name, "role": c.p.Role, "servers": c.p.Role == "owner" && c.a.cfg.Servers != "off", "used": used, "quota": c.p.Quota, "free": max(free-spare, 0), "fresh": c.a.now().Unix()-c.s.Fresh < int64(freshFor.Seconds())})
+	out := map[string]any{"backupLate": late, "topic": topic, "ntfy": c.a.cfg.Ntfy, "name": c.p.Name, "role": c.p.Role, "servers": c.p.Role == "owner" && c.a.cfg.Servers != "off", "used": used, "quota": c.p.Quota, "free": max(free-spare, 0), "fresh": c.a.now().Unix()-c.s.Fresh < int64(freshFor.Seconds())}
+	if c.p.Role == "owner" && c.s.Kind == "web" && !c.a.cfg.Demo {
+		if out["steps"], err = c.steps(used); err != nil {
+			return err
+		}
+	}
+	return c.json(out)
+}
+
+// steps is what somebody with a new server has done already of what everybody does first. After two weeks nobody is asked any more.
+func (c *call) steps(used int64) (map[string]bool, error) {
+	var since, phones int64
+	if err := c.a.db.QueryRow("SELECT created, (SELECT count(*) FROM sessions WHERE person = p.id AND kind = 'app') FROM people p WHERE id = ?", c.p.ID).Scan(&since, &phones); err != nil || c.a.now().Unix()-since > 14*86400 {
+		return nil, err
+	}
+	_, err := c.a.backupTarget()
+	return map[string]bool{"files": used > 0, "address": c.a.public() != nil, "phone": phones > 0, "backup": err == nil}, nil
 }
 
 func (c *call) rename() error {
@@ -43,7 +59,7 @@ func (c *call) rename() error {
 }
 
 func (c *call) signOut() error {
-	c.a.setCookie(c.w, "attic", "", 0)
+	c.setCookie("attic", "", 0)
 	_, err := c.a.db.Exec("DELETE FROM sessions WHERE id = ?", c.s.ID)
 	return err
 }
@@ -98,7 +114,11 @@ func (c *call) ways() error {
 	if err := c.a.db.QueryRow("SELECT count(*) FROM identities WHERE person = ?", c.p.ID).Scan(&linked); err != nil {
 		return err
 	}
-	return c.json(map[string]any{"passkeys": keys, "linked": linked > 0})
+	var password string
+	if err := c.a.db.QueryRow("SELECT password FROM people WHERE id = ?", c.p.ID).Scan(&password); err != nil {
+		return err
+	}
+	return c.json(map[string]any{"passkeys": keys, "linked": linked > 0, "password": password != "" && c.a.cfg.Public == nil, "sideDoor": c.a.cfg.Public == nil})
 }
 
 // keepOneWay runs a change and takes it back if there would be no way left to sign in.
@@ -112,7 +132,8 @@ func (c *call) keepOneWay(q string, args ...any) error {
 		return err
 	}
 	var left int
-	if err := tx.QueryRow("SELECT (SELECT count(*) FROM passkeys WHERE person = ?1) + (SELECT count(*) FROM identities WHERE person = ?1)", c.p.ID).Scan(&left); err != nil {
+	// a password is one only where there is a side door, and a passkey only where there is a front door
+	if err := tx.QueryRow("SELECT ?2 * (SELECT count(*) FROM passkeys WHERE person = ?1) + (SELECT count(*) FROM identities WHERE person = ?1) + ?3 * (SELECT count(*) FROM people WHERE id = ?1 AND password <> '')", c.p.ID, c.a.public() != nil, c.a.cfg.Public == nil).Scan(&left); err != nil {
 		return err
 	}
 	if left == 0 {
@@ -207,7 +228,7 @@ func (c *call) invite() error {
 		return err
 	}
 	c.note("invite", "", "", name)
-	return c.json(map[string]any{"link": c.a.cfg.Public.String() + "/#/join/" + key, "expires": expires})
+	return c.json(map[string]any{"link": c.base() + "/#/join/" + key, "expires": expires})
 }
 
 func (c *call) inviteDrop() error {

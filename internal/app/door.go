@@ -31,6 +31,7 @@ type route struct {
 	share        bool   // also for the address that knows nothing but share links
 	fresh        bool   // asks for the passkey again if that was a while ago
 	real         bool   // nothing for the demo
+	wall         bool   // also where neither the front door nor the side door is (athome.go)
 	key          string // what a key for an app has to be allowed to do (keys.go); "": keys can't use it at all
 	wide         bool   // looks beyond one folder: nothing for a key that is only for one
 	dav          bool   // for programs that speak WebDAV: only with a key, never with a cookie
@@ -163,7 +164,7 @@ func (a *App) handler(share bool) http.Handler {
 	mux := http.NewServeMux()
 	for _, rt := range routes {
 		if !share || rt.share {
-			mux.Handle(rt.method+" "+rt.path, a.guard(rt))
+			mux.Handle(rt.method+" "+rt.path, a.guard(rt, share))
 		}
 	}
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { say(w, 404, fail{Code: "gone"}) })
@@ -185,13 +186,15 @@ func (a *App) headers(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
 		h.Set("Content-Security-Policy", pagePolicy)
 		h.Set("X-Robots-Tag", "noindex, nofollow")
-		if a.cfg.Public.Scheme == "https" {
+		if a.https(r) {
 			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
+		if a.cfg.Public != nil || a.https(r) { // browsers don't know it without https, and complain
+			h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/mcp" {
 			h.Set("Cache-Control", "no-store")
@@ -201,7 +204,7 @@ func (a *App) headers(next http.Handler) http.Handler {
 	})
 }
 
-func (a *App) guard(rt route) http.Handler {
+func (a *App) guard(rt route, share bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c := &call{a: a, w: w, r: r, ip: a.cfg.clientIP(r.RemoteAddr, r.Header.Values("X-Forwarded-For"))}
 		max := rt.body
@@ -210,6 +213,9 @@ func (a *App) guard(rt route) http.Handler {
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, max)
 		err := func() error {
+			if !share && !rt.wall && a.entrance(r) == wall {
+				return a.noDoor(r)
+			}
 			if err := c.whoAsks(rt.dav); err != nil {
 				return err
 			}
@@ -282,7 +288,7 @@ func (a *App) page(w http.ResponseWriter, r *http.Request, share bool) {
 		p = "index.html"
 	case share && (p == "" || p == "index.html"):
 		p = "nothing.html"
-	case (share || a.cfg.Share == nil) && len(p) <= 60 && shortName.MatchString(strings.ToLower(p)): // a short link, perhaps
+	case (share || a.cfg.Share == nil && a.entrance(r) != wall) && len(p) <= 60 && shortName.MatchString(strings.ToLower(p)): // a short link, perhaps
 		c := &call{a: a, w: w, r: r, ip: a.cfg.clientIP(r.RemoteAddr, r.Header.Values("X-Forwarded-For"))}
 		if gone, err := c.shortGo(p); err != nil {
 			f := a.asFail(r, err)

@@ -53,11 +53,11 @@ func (s *short) row() []any {
 }
 
 // linksAt is where links live: an address of their own, or the only one there is.
-func (a *App) linksAt() *url.URL {
-	if a.cfg.Share != nil {
-		return a.cfg.Share
+func (c *call) linksAt() string {
+	if c.a.cfg.Share != nil {
+		return c.a.cfg.Share.String()
 	}
-	return a.cfg.Public
+	return c.base()
 }
 
 func randomCode(n int) string {
@@ -84,8 +84,8 @@ func (c *call) shortTo(s string) (to string, share int64, secret bool, err error
 	if e != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil { // a name before the @ is only good for looking like somebody else
 		return "", 0, false, no(400, "url")
 	}
-	at := c.a.linksAt()
-	if !strings.EqualFold(u.Host, at.Host) && !strings.EqualFold(u.Host, c.a.cfg.Public.Host) {
+	ours := func(at string) bool { o, err := url.Parse(at); return err == nil && strings.EqualFold(u.Host, o.Host) }
+	if !ours(c.linksAt()) && !ours(c.base()) {
 		return u.String(), 0, false, nil
 	}
 	if tok, ok := strings.CutPrefix(u.Path, "/s/"); ok {
@@ -98,9 +98,9 @@ func (c *call) shortTo(s string) (to string, share int64, secret bool, err error
 		if kind == shareSealed || u.Fragment != "" { // the part after # is the key, and the server must not know it
 			return "", 0, false, no(400, "shortsealed")
 		}
-		return c.a.link(tok), share, kind != shareRequest && password == "", nil
+		return c.link(tok), share, kind != shareRequest && password == "", nil
 	}
-	if strings.EqualFold(u.Host, at.Host) && shortName.MatchString(strings.ToLower(strings.Trim(u.Path, "/"))) {
+	if ours(c.linksAt()) && shortName.MatchString(strings.ToLower(strings.Trim(u.Path, "/"))) {
 		return "", 0, false, no(400, "shortloop")
 	}
 	return u.String(), 0, false, nil
@@ -118,7 +118,7 @@ func (c *call) shortList() error {
 		if err := rows.Scan(s.row()...); err != nil {
 			return err
 		}
-		s.Link, s.Over = c.a.linksAt().String()+"/"+s.Code, s.Off || (s.Expires > 0 && s.Expires <= now)
+		s.Link, s.Over = c.linksAt()+"/"+s.Code, s.Off || (s.Expires > 0 && s.Expires <= now)
 		out = append(out, s)
 	}
 	return c.json(map[string]any{"items": out})
@@ -194,7 +194,7 @@ func (c *call) shortNew() error {
 		if one, _ := res.RowsAffected(); one == 1 {
 			id, _ := res.LastInsertId()
 			c.note("short", "", "", code)
-			return c.json(map[string]any{"id": id, "link": c.a.linksAt().String() + "/" + code})
+			return c.json(map[string]any{"id": id, "link": c.linksAt() + "/" + code})
 		}
 		if name != "" {
 			break
@@ -243,7 +243,7 @@ func (c *call) shortQR() error {
 	if err := c.a.db.QueryRow("SELECT code FROM shorts WHERE id = ? AND person = ?", c.id(), c.p.ID).Scan(&code); err != nil {
 		return err
 	}
-	return c.picture(c.a.linksAt().String() + "/" + code)
+	return c.picture(c.linksAt() + "/" + code)
 }
 
 // picture answers with a QR code.
@@ -275,7 +275,7 @@ func (c *call) shortGo(code string) (bool, error) {
 		return false, err
 	}
 	if tok != "" { // where shares are can have changed since
-		s.URL = c.a.link(tok)
+		s.URL = c.link(tok)
 	}
 	if c.r.Method == "GET" && !strings.Contains(c.r.Header.Get("Sec-Purpose")+c.r.Header.Get("Purpose"), "prefetch") {
 		if _, err := c.a.db.Exec("UPDATE shorts SET opens = opens + 1, seen = ? WHERE id = ?", now.Unix(), s.ID); err != nil {

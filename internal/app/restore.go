@@ -379,12 +379,12 @@ func (r restoring) bring(ctx context.Context, b *backup.Box, d backup.Day, files
 		}
 		at := path.Join(f.Space, f.Path)
 		if f.Dir {
-			return to.MkdirAll(at, 0o755)
+			return to.MkdirAll(at, 0o777)
 		}
-		if err := to.MkdirAll(path.Dir(at), 0o755); err != nil {
+		if err := to.MkdirAll(path.Dir(at), 0o777); err != nil {
 			return err
 		}
-		return give(one{to, at, f, 0o644})
+		return give(one{to, at, f, 0o666})
 	})
 	close(todo)
 	way.Wait()

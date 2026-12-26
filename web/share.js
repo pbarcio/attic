@@ -1,5 +1,5 @@
 // What somebody sees who has a link: the files, or a place to put some.
-import { h, icon, get, post, del, remember, size, many, when, brief, tile, act, oops, toast, kind, hasPicture, save, rawUrl, empty, spinner, Trouble } from './lib.js';
+import { h, icon, get, post, del, remember, size, many, when, since, brief, tile, act, oops, toast, kind, hasPicture, save, rawUrl, empty, spinner, Trouble } from './lib.js';
 import { view } from './view.js';
 import { opener } from './seal.js';
 import { chooseFiles, dropped, send, put } from './upload.js';
@@ -152,7 +152,7 @@ function request(s) {
   const name = h('input', { autocomplete: 'name', maxlength: '60', placeholder: 'If you like' }), named = h('section.panel.card', h('label.field', { style: { 'margin-top': '0' } }, h('span', 'Your name'), name));
   const sign = h('span.sent-sign'), title = h('h2'), text = h('p'), far = h('i'), bar = h('div.bar', far), list = h('div'), sent = h('section.panel.sent', { hidden: true }, h('div.sent-head', sign, h('div', h('div', { role: 'status' }, title), text)), bar, list);
   const more = h('b', 'Put your files here'), room = h('p'), pick = h('button.btn.primary.pill', { onclick: () => chooseFiles(to) }, icon('plus'), 'Choose files'), drop = h('div.drop', h('div.empty-icon', icon('up')), more, room, pick);
-  const old = before.map((x) => h('div.up', tile({ name: x.name, until: 1 }), h('div', h('b', { title: x.name }, x.name), h('small', `${size(x.size)} · Arrived ${when(x.at).toLowerCase()}`)), icon('check')));
+  const old = before.map((x) => h('div.up', tile({ name: x.name, until: 1 }), h('div', h('b', { title: x.name }, x.name), h('small', `${size(x.size)} · Arrived ${since(x.at)}`)), icon('check')));
   const say = (state, head, body) => { sent.className = `panel sent ${state}`; if (sign.dataset.is !== state) { sign.dataset.is = state; sign.replaceChildren(...(state === 'going' ? [] : [icon(state === 'ok' ? 'check' : 'warn')])); } if (title.textContent !== head) title.textContent = head; text.textContent = body; };
   let count = 0;
   /** Everything about the uploads is said here, in the middle of the page, and it stays. */

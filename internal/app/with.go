@@ -447,9 +447,9 @@ func (a *App) circleAt(id int64, p string, folder bool) string {
 	case folder && g.top() != "":
 		kind = "docs"
 	case !folder:
-		return a.cfg.Public.String() + "/#/files/shared"
+		return "/#/files/shared"
 	}
-	return a.cfg.Public.String() + "/#/" + kind + "/" + g.name() + escaped(at)
+	return "/#/" + kind + "/" + g.name() + escaped(at)
 }
 
 // withEnd: whoever it belongs to shares it with nobody any more, and whoever is in it goes.

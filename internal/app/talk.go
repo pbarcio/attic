@@ -491,7 +491,7 @@ func (a *App) pageAt(person int64, key, p string) string {
 	if space == "" {
 		return ""
 	}
-	return a.cfg.Public.String() + "/#/page/" + space + escaped(at)
+	return "/#/page/" + space + escaped(at)
 }
 
 func escaped(p string) (out string) {

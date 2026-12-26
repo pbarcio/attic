@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -196,5 +197,27 @@ func TestMoveAndCopy(t *testing.T) {
 	}
 	if left, _ := shared.Leftovers("uploads"); len(left) != 0 {
 		t.Fatal("left something behind", left)
+	}
+}
+
+// UMASK decides who else on the machine may change what Attic makes, and nothing here is stricter or looser than it says.
+func TestRights(t *testing.T) {
+	for mask, want := range map[int][2]os.FileMode{0o022: {0o644, 0o755}, 0o002: {0o664, 0o775}, 0o077: {0o600, 0o700}} {
+		was := syscall.Umask(mask)
+		d, s, base := fresh(t)
+		shared, _ := d.Space("Shared")
+		put(t, s, "A/B", "uploaded.txt", "f", Ask)
+		_, _, err := s.Write("A", "written.txt", []byte("f"), Ask, time.Now())
+		_, err1 := s.Mkdir("", "Empty")
+		_, err2 := s.Copy("A", shared, "", func(int64) error { return nil })
+		syscall.Umask(was)
+		if err := errors.Join(err, err1, err2); err != nil {
+			t.Fatal(err)
+		}
+		for p, m := range map[string]os.FileMode{"sam/A": want[1], "sam/A/B": want[1], "sam/A/B/uploaded.txt": want[0], "sam/A/written.txt": want[0], "sam/Empty": want[1], "Shared/A": want[1], "Shared/A/B/uploaded.txt": want[0]} {
+			if i, err := os.Stat(filepath.Join(base, p)); err != nil || i.Mode().Perm() != m {
+				t.Errorf("with %03o %s: %v %v, not %v", mask, p, i.Mode().Perm(), err, m)
+			}
+		}
 	}
 }

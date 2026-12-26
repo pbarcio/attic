@@ -95,23 +95,23 @@ func (a *App) personBy(where string, arg any) (*Person, error) {
 }
 
 // cookie is the name of the cookie. With __Host- in front a browser takes it only over https, for this address alone and from itself.
-func (a *App) cookie(name string) string {
-	if a.cfg.Public.Scheme == "https" {
+func (a *App) cookie(r *http.Request, name string) string {
+	if a.https(r) {
 		return "__Host-" + name
 	}
 	return name
 }
 
-func (a *App) setCookie(w http.ResponseWriter, name, value string, age time.Duration) {
-	c := &http.Cookie{Name: a.cookie(name), Value: value, Path: "/", HttpOnly: true, Secure: a.cfg.Public.Scheme == "https", SameSite: http.SameSiteLaxMode, MaxAge: int(age.Seconds())}
+func (c *call) setCookie(name, value string, age time.Duration) {
+	k := &http.Cookie{Name: c.a.cookie(c.r, name), Value: value, Path: "/", HttpOnly: true, Secure: c.a.https(c.r), SameSite: http.SameSiteLaxMode, MaxAge: int(age.Seconds())}
 	if value == "" {
-		c.MaxAge = -1
+		k.MaxAge = -1
 	}
-	http.SetCookie(w, c)
+	http.SetCookie(c.w, k)
 }
 
 func (c *call) cookie(name string) string {
-	if k, err := c.r.Cookie(c.a.cookie(name)); err == nil {
+	if k, err := c.r.Cookie(c.a.cookie(c.r, name)); err == nil {
 		return k.Value
 	}
 	return ""
@@ -151,7 +151,7 @@ func (c *call) whoAsks(dav bool) error {
 			return err
 		}
 		if s.Kind == "web" {
-			c.a.setCookie(c.w, "attic", key, sessionFor)
+			c.setCookie("attic", key, sessionFor)
 		}
 	}
 	c.p, c.s = p, s
@@ -199,17 +199,23 @@ func (c *call) signIn(p *Person) error {
 	if p.Disabled {
 		return no(403, "disabled")
 	}
-	key, now, name := token(), c.a.now().Unix(), device(c.r.UserAgent())
-	res, err := c.a.db.Exec("INSERT INTO sessions (hash, person, kind, name, ip, created, seen, fresh) VALUES (?, ?, 'web', ?, ?, ?, ?, ?)", hash(key), p.ID, name, c.ip, now, now, now)
+	key, now, name, home := token(), c.a.now().Unix(), device(c.r.UserAgent()), c.a.entrance(c.r) == side
+	res, err := c.a.db.Exec("INSERT INTO sessions (hash, person, kind, name, ip, created, seen, fresh, home) VALUES (?, ?, 'web', ?, ?, ?, ?, ?, ?)", hash(key), p.ID, name, c.ip, now, now, now, home)
 	if err != nil {
 		return err
 	}
 	id, _ := res.LastInsertId()
-	c.p, c.s = p, &Session{ID: id, Kind: "web", Seen: now, Fresh: now, hash: hash(key)}
-	c.a.setCookie(c.w, "attic", key, sessionFor)
+	c.p, c.s = p, &Session{ID: id, Kind: "web", Seen: now, Fresh: now, Home: home, hash: hash(key)}
+	if at := c.base(); home && at != c.a.homeAt() && c.a.public() == nil {
+		c.a.seen.Store(&at)
+		if err := c.a.settingSet("athome", at); err != nil {
+			return err
+		}
+	}
+	c.setCookie("attic", key, sessionFor)
 	c.note("signin", "", "", name)
 	if !c.known(p) {
-		c.a.tell(p.ID, "Signed in on a new device", name+", from "+c.ip+". If that wasn’t you, sign out all others under Account, and look at your ways to sign in.", c.a.cfg.Public.String()+"/#/account")
+		c.a.tell(p.ID, "Signed in on a new device", name+", from "+c.ip+". If that wasn’t you, sign out all others under Account, and look at your ways to sign in.", "/#/account")
 	}
 	return nil
 }

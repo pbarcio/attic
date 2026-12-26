@@ -137,7 +137,7 @@ func (c *call) keyNew() error {
 	}
 	id, _ := res.LastInsertId()
 	c.note("key", "", "", name)
-	c.a.tell(c.p.ID, "A new key for an app", "“"+name+"” can use your Attic from now on. If that wasn’t you, remove it under Account.", c.a.cfg.Public.String()+"/#/account")
+	c.a.tell(c.p.ID, "A new key for an app", "“"+name+"” can use your Attic from now on. If that wasn’t you, remove it under Account.", "/#/account")
 	return c.json(map[string]any{"id": id, "key": key})
 }
 

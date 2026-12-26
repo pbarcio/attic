@@ -38,7 +38,7 @@ func (s *Space) UploadStart(id string) error {
 	if err != nil {
 		return err
 	}
-	f, err := s.root.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	f, err := s.root.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o666)
 	if err != nil {
 		return err
 	}
@@ -160,7 +160,7 @@ func (s *Space) Finish(id, dir, name, how string, mtime time.Time) (string, stri
 func (s *Space) place(from, dir, name, how string) (string, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.root.MkdirAll(or(dir), 0o755); err != nil {
+	if err := s.root.MkdirAll(or(dir), 0o777); err != nil {
 		return "", "", err
 	}
 	to, version := Join(dir, name), ""
@@ -197,7 +197,7 @@ func (s *Space) Write(dir, name string, data []byte, how string, mtime time.Time
 	}
 	id := newID()
 	p, _ := kept("uploads", id)
-	f, err := s.root.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	f, err := s.root.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o666)
 	if err != nil {
 		return "", "", err
 	}

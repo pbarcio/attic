@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -79,6 +80,7 @@ type browser struct {
 	id     []byte
 	handle []byte
 	count  uint32
+	rp     string               // which address the passkey is for; "": localhost
 	reads  func(string, answer) // looks at everything they are told, if somebody wants to
 }
 
@@ -157,7 +159,10 @@ func (b *browser) client(kind, challenge, origin string) []byte {
 
 func (b *browser) data(flags byte) []byte {
 	b.count++
-	rp := sha256.Sum256([]byte("localhost"))
+	if b.rp == "" {
+		b.rp = "localhost"
+	}
+	rp := sha256.Sum256([]byte(b.rp))
 	d := append(rp[:], flags)
 	return binary.BigEndian.AppendUint32(d, b.count)
 }
@@ -266,7 +271,8 @@ func TestEveryAddressIsGuarded(t *testing.T) {
 	}
 	// a new address for everybody has to be added here on purpose
 	for _, k := range []string{"GET /api/health", "GET /api/status", "GET /api/openapi.json", "POST /api/demo", "POST /api/setup", "POST /api/invited", "POST /api/join/start", "POST /api/join/finish", "POST /api/auth/passkey/start",
-		"POST /api/auth/passkey/finish", "POST /api/auth/provider", "GET /api/auth/provider/back", "POST /api/auth/recovery",
+		"POST /api/auth/passkey/finish", "POST /api/join/password", "POST /api/auth/password", "POST /api/auth/come", "GET /api/here", // athome_test.go
+		"POST /api/auth/provider", "GET /api/auth/provider/back", "POST /api/auth/recovery",
 		"POST /api/app/key", // TestApp
 		// share links; TestShareDoor tries each of them
 		"POST /api/s/{token}", "GET /api/s/{token}/files", "GET /api/s/{token}/raw", "GET /api/s/{token}/thumb", "GET /api/s/{token}/zip", "GET /api/s/{token}/sealed",
@@ -625,10 +631,32 @@ func TestWhoIsAsking(t *testing.T) {
 			t.Errorf("%v: %s", x, got)
 		}
 	}
-	for _, bad := range []string{"", "attic.example.com", "http://attic.example.com", "https://a.example.com/attic"} {
+	for _, bad := range []string{"attic.example.com", "http://attic.example.com", "https://a.example.com/attic", "https://sam@a.example.com"} {
 		t.Setenv("PUBLIC_URL", bad)
 		if _, err := FromEnv(); err == nil {
 			t.Errorf("PUBLIC_URL=%q is fine?", bad)
 		}
+	}
+	// without any setting: a proxy in another container is believed, somebody in the house isn't
+	t.Setenv("PUBLIC_URL", "")
+	t.Setenv("TRUSTED_PROXIES", "")
+	if c, err = FromEnv(); err != nil || c.Public != nil || c.clientIP("172.18.0.5:1", []string{"1.1.1.1"}) != "1.1.1.1" || c.clientIP("192.168.1.5:1", []string{"1.1.1.1"}) != "192.168.1.5" {
+		t.Fatal(c, err)
+	}
+	t.Setenv("TRUSTED_PROXIES", "none")
+	if c, err = FromEnv(); err != nil || c.clientIP("172.18.0.5:1", []string{"1.1.1.1"}) != "172.18.0.5" {
+		t.Fatal(c, err)
+	}
+	for v, good := range map[string]bool{"": true, "022": true, "002": true, "0002": true, "077": true, "222": false, "9": false, "rw": false} {
+		t.Setenv("UMASK", v)
+		if err := Rights(); (err == nil) != good {
+			t.Errorf("UMASK %q: %v", v, err)
+		}
+	}
+	syscall.Umask(0o022)
+	t.Setenv("OIDC_ISSUER", "https://id.example.com")
+	t.Setenv("OIDC_CLIENT_ID", "x")
+	if _, err = FromEnv(); err == nil {
+		t.Error("a sign-in service without an address to come back to")
 	}
 }

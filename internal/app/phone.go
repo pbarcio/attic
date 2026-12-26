@@ -55,7 +55,7 @@ func (c *call) appAllow() error {
 
 // appPair is the picture for a phone to scan.
 func (c *call) appPair() error {
-	link := appLink + "pair?" + url.Values{"server": {c.a.cfg.Public.String()}, "code": {c.appPass("", false)}}.Encode()
+	link := appLink + "pair?" + url.Values{"server": {c.base()}, "code": {c.appPass("", false)}}.Encode()
 	q, err := qr.Encode(link, qr.M)
 	if err != nil {
 		return err
@@ -103,12 +103,12 @@ func (c *call) appKey() error {
 	}
 	name = "Attic on " + name
 	key := appMark + token()
-	if _, err := c.a.db.Exec("INSERT INTO sessions (hash, person, kind, name, ip, created, seen, fresh) VALUES (?, ?, 'app', ?, ?, ?, ?, ?)", hash(key), p.ID, name, c.ip, now.Unix(), now.Unix(), now.Unix()); err != nil {
+	if _, err := c.a.db.Exec("INSERT INTO sessions (hash, person, kind, name, ip, created, seen, fresh, home) VALUES (?, ?, 'app', ?, ?, ?, ?, ?, ?)", hash(key), p.ID, name, c.ip, now.Unix(), now.Unix(), now.Unix(), c.a.entrance(c.r) == side); err != nil {
 		return err
 	}
 	c.p, c.s = p, nil
 	c.note("signin", "", "", name)
-	c.a.tell(p.ID, "The app is signed in", name+", from "+c.ip+". If that wasn’t you, sign it out under Account.", c.a.cfg.Public.String()+"/#/account")
+	c.a.tell(p.ID, "The app is signed in", name+", from "+c.ip+". If that wasn’t you, sign it out under Account.", "/#/account")
 	return c.json(map[string]any{"key": key, "name": p.Name})
 }
 
@@ -177,10 +177,10 @@ func (c *call) appPage() error {
 		return no(403, "scope")
 	}
 	key, now := token(), c.a.now()
-	if _, err := c.a.db.Exec("INSERT INTO sessions (hash, person, kind, name, ip, created, seen, expires, app) VALUES (?, ?, 'web', ?, ?, ?, ?, ?, ?)", hash(key), c.p.ID, c.s.Name, c.ip, now.Unix(), now.Unix(), now.Add(appWindow).Unix(), c.s.ID); err != nil {
+	if _, err := c.a.db.Exec("INSERT INTO sessions (hash, person, kind, name, ip, created, seen, expires, app, home) VALUES (?, ?, 'web', ?, ?, ?, ?, ?, ?, ?)", hash(key), c.p.ID, c.s.Name, c.ip, now.Unix(), now.Unix(), now.Add(appWindow).Unix(), c.s.ID, c.a.entrance(c.r) == side); err != nil {
 		return err
 	}
-	c.a.setCookie(c.w, "attic", key, appWindow)
+	c.setCookie("attic", key, appWindow)
 	to := url.URL{Path: "/", RawQuery: "in=app", Fragment: "/" + strings.TrimPrefix(c.query("to"), "/")}
 	c.done = true
 	http.Redirect(c.w, c.r, to.String(), http.StatusSeeOther)

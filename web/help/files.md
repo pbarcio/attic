@@ -10,6 +10,8 @@ You can go on using Attic meanwhile. If the connection breaks, the upload goes o
 
 If there is a file of that name already, Attic asks: replace it, keep both, or skip.
 
+On a Mac, some documents from Pages, Numbers and the like are folders inside. Dragged in from Safari, such a document arrives as a ZIP. An alias can’t be read by the browser: Attic names it, and everything else still arrives.
+
 ## Doing something with a file
 
 The three dots on a file or folder open a menu: download, share, rename, move, copy, throw away. A click with the right mouse button opens the same menu, on the first page and in “Documents” too. In a folder, a right-click beside the files offers what goes for the whole folder.

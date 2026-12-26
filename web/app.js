@@ -82,7 +82,7 @@ export async function show() {
   if (name === 'confirmed' && waiting()) { location.replace(waiting()); return undefined; }
   if (name === 'confirmed') { new BroadcastChannel('attic').postMessage('confirmed'); window.close(); }
   if (name === 'app') keepWaiting();
-  if (!status.signedIn || name === 'join' || name === 'confirmed') { frame = null; return door(status, name, rest, q); }
+  if (!status.signedIn || name === 'join' || name === 'come' || name === 'confirmed') { frame = null; return door(status, name, rest, q); }
   if (name === 'app') { frame = null; return connect(rest); }
   if (name === 'signin') { history.replaceState(null, '', '#/account'); if (q.error) toast(new Trouble(q.error).message, { bad: true }); return show(); }
   if (!frame) { build(); await refreshMe(); add(frame.nav, menuLinks()); watch(true); if (mine !== turn) return undefined; }
@@ -106,7 +106,7 @@ export async function show() {
 
 export async function start() {
   try { status = await get('/api/status'); } catch (e) {
-    document.body.replaceChildren(h('div.door', h('div.door-card', h('img', { src: '/logo.svg', alt: '' }), h('h1', 'Attic doesn’t answer'), h('p', e.message), h('button.btn.primary.wide-btn', { onclick: start }, 'Try again'))));
+    document.body.replaceChildren(h('div.door', h('div.door-card', h('img', { src: '/logo.svg', alt: '' }), h('h1', e.code === 'address' ? 'A new address?' : e.code === 'outside' ? 'Only at home' : 'Attic doesn’t answer'), h('p', e.message), h('button.btn.primary.wide-btn', { onclick: start }, 'Try again'))));
     return;
   }
   await show().catch(oops);

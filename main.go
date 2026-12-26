@@ -39,6 +39,9 @@ func main() {
 	if os.Getenv("GOGC") == "" {
 		debug.SetGCPercent(50)
 	}
+	if err := app.Rights(); err != nil {
+		log.Fatal(err)
+	}
 	if len(os.Args) == 2 && os.Args[1] == "restore" { // a new server, and only the backup is left
 		if err := app.Restore(env("FILES_DIR", "/files"), env("DATA_DIR", "/data"), env("BACKUP_DIR", "/backup"), port(), os.Stdin, os.Stdout); err != nil {
 			fmt.Println("\n" + err.Error())
@@ -98,7 +101,7 @@ func main() {
 		small.Shutdown(ctx)
 		srv.Shutdown(ctx)
 	}()
-	log.Printf("Attic %s: %s, port %s", app.Version, cfg.Public, cfg.Port)
+	log.Printf("Attic %s: %s, port %s", app.Version, a.Where(), cfg.Port)
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}

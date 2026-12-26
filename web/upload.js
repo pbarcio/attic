@@ -26,20 +26,24 @@ export function chooseFiles(to, folder) {
   draw(); // behind the chooser. It is what one sees while the phone still gets the photos ready
 }
 
-/** What was dropped on the page, folders with everything in them. Those with nothing in them are in empty. */
+/** What was dropped on the page, folders with everything in them. Those with nothing in them are in empty, and what the browser can't read
+ * in lost: that keeps nothing else from coming. */
 export async function dropped(data) {
-  const out = Object.assign([], { empty: [] }), entries = [...data.items].filter((i) => i.kind === 'file').map((i) => i.webkitGetAsEntry?.() || i.getAsFile());
-  const walk = async (e, folder) => {
-    if (e instanceof File) out.push({ file: e, folder });
-    else if (e?.isFile) out.push({ file: await new Promise((ok, no) => { e.file(ok, no); }), folder });
-    else if (e?.isDirectory) {
-      const reader = e.createReader(), inside = folder ? `${folder}/${e.name}` : e.name;
-      let some = false;
-      for (let part; (part = await new Promise((ok, no) => { reader.readEntries(ok, no); })).length; some = true) for (const x of part) await walk(x, inside);
-      if (!some) out.empty.push(inside);
+  // Both are asked for right away, as long as the drop lasts. A document that is a folder inside (from Pages or Numbers, or an app) looks
+  // like a folder in Safari that it then can't open; but Safari has it as a ZIP as well.
+  const out = Object.assign([], { empty: [], lost: [] }), things = [...data.items].filter((i) => i.kind === 'file').map((i) => [i.webkitGetAsEntry?.(), i.getAsFile?.()]);
+  const opens = (file) => file?.size > 0 && file.slice(0, 1).arrayBuffer().then(() => true, () => false);
+  const walk = async (e, folder, whole) => {
+    if (!e.isDirectory) { try { out.push({ file: await new Promise((ok, no) => { e.file(ok, no); }), folder }); } catch { out.lost.push(e.name); } return; }
+    const reader = e.createReader(), inside = folder ? `${folder}/${e.name}` : e.name;
+    let some = false;
+    try { for (let part; (part = await new Promise((ok, no) => { reader.readEntries(ok, no); })).length; some = true) for (const x of part) await walk(x, inside); } catch {
+      if (!some && await opens(whole)) out.push({ file: whole, folder }); else out.lost.push(e.name);
+      return;
     }
+    if (!some) out.empty.push(inside);
   };
-  for (const e of entries) await walk(e, '');
+  for (const [entry, file] of things) if (entry) await walk(entry, '', file); else if (file) out.push({ file, folder: '' });
   return out;
 }
 
@@ -47,6 +51,7 @@ export function send(list, to) {
   page = to.paint || page;
   const junk = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
   for (const { file, folder } of list) if (!junk.has(file.name)) queue.push({ file: to.seal ? to.seal(file) : file, folder, to, space: to.space, dir: to.path, at: 0, state: 'wait' });
+  for (const name of list.lost || []) queue.push({ file: { name, size: 0 }, to, space: to.space, dir: to.path, at: 0, state: 'bad', lost: true, text: 'The browser can’t open it. If it is an alias, drag in the original.' });
   if (queue.length) { draw(); next(); }
   if (list.empty?.length && !to.share && !to.seal) folders(list.empty, to).catch(oops);
 }
@@ -232,7 +237,7 @@ function line(u) {
   el.text.classList.toggle('bad', state === 'bad');
   el.all.classList.toggle('going', state === 'run');
   el.mark?.remove();
-  el.all.append(el.mark = state === 'done' ? icon('check') : state === 'bad' && u.job ? icon('warn') : state === 'bad' ? h('button.icon-btn', { 'aria-label': 'Try again', title: 'Try again', onclick: () => { u.state = 'wait'; u.text = ''; draw(); next(); } }, icon('back')) : h('button.icon-btn', { 'aria-label': 'Cancel', title: 'Cancel', onclick: () => cancel(u) }, icon('x')));
+  el.all.append(el.mark = state === 'done' ? icon('check') : state === 'bad' && (u.job || u.lost) ? icon('warn') : state === 'bad' ? h('button.icon-btn', { 'aria-label': 'Try again', title: 'Try again', onclick: () => { u.state = 'wait'; u.text = ''; draw(); next(); } }, icon('back')) : h('button.icon-btn', { 'aria-label': 'Cancel', title: 'Cancel', onclick: () => cancel(u) }, icon('x')));
   return el.all;
 }
 /** Puts the lines into their box, and leaves it alone if they are in it already. */
@@ -256,8 +261,8 @@ function paint() {
   const { open, bad, all, at, left } = sum(live);
   panel.el.classList.toggle('arrived', !open.length && !bad.length);
   const [doing, did] = live.every((u) => u.job && u.what === live[0].what) && DOING[live[0]?.what] || (live.some((u) => u.job) ? ['Bringing in', 'Arrived'] : ['Uploading', 'Uploaded']);
-  panel.title.textContent = open.length ? `${doing} ${live.length > 1 ? many(open.length, open[0].job ? 'thing' : 'file') : brief(live[0].file.name)}` : bad.length ? `${many(bad.length, bad[0].job ? 'thing' : 'file')} didn’t arrive` : live.length === 1 ? did : live.some((u) => u.job) ? `${many(live.length, 'thing')} arrived` : `${many(live.length, 'file')} uploaded`;
-  panel.sub.textContent = open.length ? all === 0 && open.every((u) => !u.at) && open.some((u) => u.state === 'run') ? 'Looking through it' : `${size(at)} of ${size(all)}${left}` : bad.length ? (bad.every((u) => u.job) ? bad[0].text : 'Tap the arrow to try again') : `${live.length === 1 ? `${brief(live[0].file.name)} · ` : ''}${size(all)}`;
+  panel.title.textContent = open.length ? `${doing} ${live.length > 1 ? many(open.length, open[0].job ? 'thing' : 'file') : brief(live[0].file.name)}` : bad.length ? `${many(bad.length, bad[0].job || bad[0].lost ? 'thing' : 'file')} didn’t arrive` : live.length === 1 ? did : live.some((u) => u.job) ? `${many(live.length, 'thing')} arrived` : `${many(live.length, 'file')} uploaded`;
+  panel.sub.textContent = open.length ? all === 0 && open.every((u) => !u.at) && open.some((u) => u.state === 'run') ? 'Looking through it' : `${size(at)} of ${size(all)}${left}` : bad.length ? (bad.every((u) => u.job || u.lost) ? bad[0].text : 'Tap the arrow to try again') : `${live.length === 1 ? `${brief(live[0].file.name)} · ` : ''}${size(all)}`;
   panel.share.hidden = open.length > 0 || !live.some(mine);
   panel.bar.style.width = `${all ? (at / all) * 100 : 100}%`;
   put(panel.list, few().map(line));

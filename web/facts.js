@@ -4,7 +4,7 @@
 //   head() change(f)   the head of the page, and how to give it another one: f(head) is the new one
 //   known()            what other pages have: { tags: [[name, pages]], props: [{ name, kind, values: [[value, pages]] }] }
 import { props, setProp, renameProp, propName, cleanTags, isTags, kindOf } from './props.js';
-import { h, icon, menu, popup, ask, many, toast, touch, act } from './lib.js';
+import { h, icon, menu, popup, ask, many, toast, touch } from './lib.js';
 import { to } from './app.js';
 
 export const KINDS = { text: ['Text', 'text'], number: ['Number', 'hash'], date: ['Date', 'calendar'], check: ['Checkbox', 'check'], list: ['List', 'list2'], link: ['Link', 'link'] };

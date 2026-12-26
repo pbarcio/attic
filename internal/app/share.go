@@ -52,8 +52,8 @@ func (h *share) row() []any {
 func (h *share) sender() sender { return sender{p: h.p, share: h.id, visitor: h.visitor} }
 
 // link is the address somebody gets.
-func (a *App) link(token string) string {
-	return a.linksAt().String() + "/s/" + token
+func (c *call) link(token string) string {
+	return c.linksAt() + "/s/" + token
 }
 
 // ---- for whoever shares
@@ -199,7 +199,7 @@ func (c *call) shareNew() error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	return c.json(map[string]any{"id": id, "link": c.a.link(tok)})
+	return c.json(map[string]any{"id": id, "link": c.link(tok)})
 }
 
 func (c *call) note3(tx *sql.Tx, what, detail string) {
@@ -223,7 +223,7 @@ func (c *call) shareList() error {
 	rows.Close()
 	out := []map[string]any{}
 	for _, h := range list {
-		m := map[string]any{"id": h.id, "kind": h.kind, "title": h.title, "message": h.message, "link": c.a.link(h.token), "password": h.password != "", "expires": h.expires, "maxViews": h.maxViews, "views": h.views, "downloads": h.downloads,
+		m := map[string]any{"id": h.id, "kind": h.kind, "title": h.title, "message": h.message, "link": c.link(h.token), "password": h.password != "", "expires": h.expires, "maxViews": h.maxViews, "views": h.views, "downloads": h.downloads,
 			"notify": h.notify, "off": h.off, "comments": h.comments, "writing": h.writing, "created": h.created, "seen": h.seen, "over": c.a.over(h) != nil}
 		if h.kind == shareRequest {
 			space, dir := c.named(h.space, h.dir)
@@ -425,10 +425,10 @@ func (c *call) shareQR() error {
 	if err := c.a.db.QueryRow("SELECT token FROM shares WHERE id = ? AND person = ?", c.id(), c.p.ID).Scan(&tok); err != nil {
 		return err
 	}
-	return c.picture(c.a.link(tok))
+	return c.picture(c.link(tok))
 }
 
-// ---- passwords of links. (People have none.)
+// ---- passwords of links, and those that people have at home (athome.go)
 
 const rounds = 600_000
 
@@ -562,11 +562,11 @@ func (c *call) shareOpen() error {
 		b := make([]byte, 8)
 		rand.Read(b)
 		h.visitor = hex.EncodeToString(b)
-		c.a.setCookie(c.w, h.cookie(), c.a.pass(h, c.a.now().Add(visitFor).Unix(), h.visitor), visitFor)
+		c.setCookie(h.cookie(), c.a.pass(h, c.a.now().Add(visitFor).Unix(), h.visitor), visitFor)
 		if !own {
 			c.noteShare(h, "opened", "")
 			if h.notify {
-				c.a.tell(h.p.ID, "“"+h.title+"” was opened", "Somebody has opened your link.", c.a.cfg.Public.String()+"/#/shares")
+				c.a.tell(h.p.ID, "“"+h.title+"” was opened", "Somebody has opened your link.", "/#/shares")
 			}
 		}
 	}

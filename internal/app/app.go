@@ -14,10 +14,12 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -37,7 +39,10 @@ type App struct {
 	db      *sql.DB
 	disk    *disk.Disk
 	web     fs.FS
-	keys    *webauthn.WebAuthn
+	keys    atomic.Pointer[webauthn.WebAuthn] // passkeys, for the address of the front door; nil: there is none
+	given   atomic.Pointer[url.URL]           // the address an owner has entered, if there is no PUBLIC_URL (athome.go)
+	seen    atomic.Pointer[string]            // under which address somebody has come in at home last
+	ask     *http.Client                      // for asking at such an address who is there
 	oidc    *provider
 	steps   *steps
 	limit   *limiter
@@ -111,7 +116,8 @@ func New(cfg Config, web fs.FS) (*App, error) {
 	if a.reader.db, err = db.OpenText(filepath.Join(cfg.Data, "text.db"), filepath.Join(cfg.Data, "attic.db")); err != nil {
 		return nil, fmt.Errorf("text.db: %w", err)
 	}
-	if a.keys, err = webauthn.New(&webauthn.Config{RPID: cfg.Public.Hostname(), RPDisplayName: "Attic", RPOrigins: []string{cfg.Public.String()}}); err != nil {
+	a.ask = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if err := a.addresses(); err != nil {
 		return nil, err
 	}
 	if cfg.OIDCIssuer != "" {
@@ -146,7 +152,11 @@ func (a *App) Close() {
 func (a *App) newSetupCode() {
 	code := words(16)
 	a.setup = hash(plain(code))
-	a.log.Printf("Nobody lives here yet. Open %s and use this code to become the owner:\n\n        %s\n", a.cfg.Public, code)
+	if u := a.public(); u != nil {
+		a.log.Printf("Nobody lives here yet. Open %s and use this code to become the owner:\n\n        %s\n", u, code)
+	} else {
+		a.log.Printf("Nobody lives here yet. Open the address of this machine, such as http://192.168.1.10:%s (on Unraid: click on Attic, then WebUI). For the next hour nothing else is needed at home. After that it asks for this code:\n\n        %s\n", a.cfg.Port, code)
+	}
 }
 
 // token is a long random key; hash is what is kept of it.

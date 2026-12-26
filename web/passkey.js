@@ -35,6 +35,11 @@ setConfirmer(() => (asking ||= (async () => {
       try { const { go } = await post('/api/auth/provider', { for: 'confirm' }); if (w) w.location = go; else throw new Error('The browser didn’t open the window. Please allow it.'); } catch (e) { w?.close(); throw e; }
       return undefined;
     };
+    if (status.password) {
+      if (!ways.password) return [h('p.dialog-text', 'You have no password here. Sign out, come in with your recovery code, and choose one.'), h('div.modal-actions', h('button.btn.primary', { onclick: () => close() }, 'OK'))];
+      const word = h('input', { type: 'password', autofocus: true, required: true, autocomplete: 'current-password', maxlength: '200', 'aria-label': 'Password' });
+      return [h('p.dialog-text', 'This is important enough to ask for your password once more.'), h('form', { onsubmit: (e) => { e.preventDefault(); act(async () => { await post('/api/auth/password', { password: word.value }); close(true); })({ currentTarget: e.submitter }); } }, h('div.field', word), h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: () => close() }, 'Cancel'), h('button.btn.primary', 'It’s me')))];
+    }
     return [h('p.dialog-text', 'This is important enough to ask once more.'), h('div.modal-actions', h('button.btn.ghost', { onclick: () => close() }, 'Cancel'),
       ways.linked && status.provider && h('button.btn', { class: ways.passkeys.length ? 'ghost' : 'primary', onclick: act(other) }, status.provider),
       ways.passkeys.length > 0 && h('button.btn.primary', { autofocus: true, onclick: act(async () => { await useKey(); close(true); }) }, icon('key'), 'Use your passkey'))];

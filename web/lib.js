@@ -74,9 +74,11 @@ const WORDS = {
   signin: 'Please sign in.', link: 'This link doesn’t work any more. Ask for a new one.', password: 'This link needs a password.', wrong: 'That isn’t the password.', enough: 'That is more than was asked for.', linkname: 'Small letters, digits and - only, three at least.', namepassword: 'A link with a name can be guessed. Give it a password.', linktaken: 'There is a link with that name already.', title: 'It needs a title.', long: 'That is too long.', all: 'Please choose files or folders, not everything at once.', topic: 'A topic has letters, digits, - and _ only.', ntfy: 'The notification service didn’t take it. The server’s log says why.',
   fixed: 'There is more in it than a word or a list. Change it in the Markdown of the page.', owner: 'Only the owner can do that.', looks: 'It is shared with you to look at. You can’t change it.', gone: 'It isn’t there any more.', exists: 'There is something with that name already.', name: 'That name doesn’t work. It can’t have a / or \\ in it.',
   inside: 'A folder can’t go into itself.', full: 'There isn’t enough room on the disk.', quota: 'You have used all the room you have here.', big: 'That is too much at once.', code: 'That code isn’t right.', wait: 'Too many tries. Please wait a quarter of an hour.',
-  again: 'That took too long. Please start again.', passkey: 'The passkey wasn’t accepted.', nopasskeys: 'Passkeys are turned off here.', provider: 'The sign-in service doesn’t answer.', refused: 'The sign-in service didn’t let you in.', unknown: 'Nobody here belongs to that account. Ask the owner for an invitation.',
+  again: 'That took too long. Please start again.', passkey: 'The passkey wasn’t accepted.', nopasskeys: 'Passkeys don’t work here.', provider: 'The sign-in service doesn’t answer.', refused: 'The sign-in service didn’t let you in.', unknown: 'Nobody here belongs to that account. Ask the owner for an invitation.',
   linked: 'That account belongs to somebody here already.', other: 'That is somebody else.', pass: 'That didn’t work any more. Please start again in the app.', disabled: 'Your account here is turned off.', invite: 'This invitation doesn’t work any more. Ask for a new one.', taken: 'Somebody has moved in already.', personname: 'Please enter a name.', lastway: 'That is the only way you can sign in. Add another one first.',
   lastowner: 'There has to be at least one owner.', yourself: 'You can’t remove yourself.', confirm: 'Please show that it’s you.', broken: 'It didn’t arrive in one piece.', nopicture: 'There is no preview.', taskgone: 'The item isn’t on the page any more, or says something else now.', trouble: 'Something went wrong. The server’s log says what.', offline: 'The server can’t be reached.', busy: 'That is being worked on already.', cancelled: 'Cancelled.', nozip: 'That isn’t a ZIP file Attic can read.', locked: 'This ZIP file has a password. Unpack it on your computer.', bomb: 'This ZIP file would become enormous. Attic doesn’t unpack it.',
+  address: 'Attic doesn’t know this address yet. At home, open it by the address of the server, such as http://192.168.1.10:8080, and enter this one under “This server”.', outside: 'So far this Attic can only be opened at home. Whoever runs it can give it an address for everywhere, under “This server”.', onlyhome: 'That only works at home, by the address of the server.', nameorpassword: 'That name and password don’t belong together.', weak: 'That would be guessed quickly. Take at least 10 characters, and not only your name or a row of keys.', over: 'That took too long. Go back to where you were, and once more to this address.',
+  addressset: 'The address is set where Attic is started, with PUBLIC_URL. Change it there.', addresshttps: 'It has to be a name with https in front, such as https://attic.example.com.', addressname: 'There is no such name on the internet, or it isn’t known here yet. A new one can take a few minutes.', addressquiet: 'Nothing answers at that address.', addresscert: 'Something answers there, but its certificate isn’t right.', addressguard: 'Something stands in front of it and asks for a sign-in of its own. Attic has one already, and the app and links for others can’t get past a second one.', addressother: 'Something answers there, but it isn’t this Attic. Does the proxy lead to the right machine and port?',
   closed: 'The server is closed. Open it first.', away: 'Servers can only be opened from home or over your VPN.', noservers: 'Servers are turned off here.', host: 'That address doesn’t work.', user: 'That login doesn’t work.', nologin: 'The server doesn’t take the key.', badlogin: 'The server doesn’t take that name and password.', noguest: 'The server doesn’t let guests in. Sign in with a name and password.', needpassword: 'Please enter the password.', nosftp: 'The server has SSH, but no SFTP.', nosmb: 'Something answers there, but it doesn’t share folders in a way Attic can use. It needs version 2 or 3 of SMB.', noserver: 'The server doesn’t answer.', nolocal: 'Names that end in .local often can’t be found from where Attic runs. Use the address in digits, such as 192.168.1.10.', nokey: 'The key can’t be read any more. Make a new one.', nofolder: 'The folder to begin in isn’t there.', notallowed: 'The login on that server may not look in there.', stranger: 'The server shows another fingerprint than before. Open it to see more.', folder: 'That is a folder.',
   backupgone: 'There is no backup at that place any more. If it is a disk: is it connected?', backupdisk: 'The disk for the backup isn’t there.', backupfiles: 'A folder with files is missing on this server, so nothing was sent. Is the disk with the files connected?', backupkey: 'That isn’t the recovery key of the backup.', backupother: 'There is a backup at that place already. To go on with it, enter its recovery key.', backupnewer: 'The backup was made by a newer Attic. Update this one first.', backupbroken: 'Something in the backup is damaged.',
   nobucket: 'There is no bucket of that name.', nostorage: 'The cloud doesn’t take the key, or the key may not list, read, write and delete there.', backupfull: 'The place for the backup is full.', backupwrite: 'Attic may not write there.', backupaway: 'The place for the backup doesn’t answer.', backupvault: 'The settings of the backup can’t be read any more. Set it up again.', backupsignin: 'The drive doesn’t let Attic in any more. Connect it again, under Edit.', backupno: 'You said no over there, so nothing was connected.', backuplate: 'That took too long. Please begin again.', backupwait: 'Please say yes at the drive first.', backupcode: 'That isn’t the code. Copy all of it, or get a new one.',
@@ -129,6 +131,8 @@ export function when(sec) {
   if (days === 1) return 'Yesterday';
   return d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() && { year: 'numeric' }) });
 }
+/** The same inside a sentence: “last yesterday”, but “last Jan 5”. */
+export const since = (sec) => when(sec).replace(/^(Just|Yesterday)/, (w) => w.toLowerCase());
 export const exact = (sec) => (sec ? new Date(sec * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
 export const many = (n, one, more = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : more}`;
 
@@ -248,7 +252,20 @@ export const empty = (pic, title, text, ...more) => h('div.empty', h('div.empty-
 /** A passage in which words were found: the server puts two signs around them. */
 export const marked = (t) => t.split(/(\x02[^\x03]*\x03)/).map((x) => (x[0] === '\x02' ? h('mark', x.slice(1, -1)) : x));
 export const spinner = () => h('div.spinner', { 'aria-label': 'Loading' });
-export const copyText = async (text) => { await navigator.clipboard.writeText(text); toast('Copied'); };
+export const copyText = async (text) => {
+  if (navigator.clipboard) await navigator.clipboard.writeText(text);
+  else { // without https a browser has only the old way
+    const was = document.activeElement, el = h('textarea.out-of-sight', { readonly: true, 'aria-hidden': 'true', tabindex: '-1' });
+    el.value = text;
+    ([...document.querySelectorAll('dialog[open]')].at(-1) || document.body).append(el);
+    el.select();
+    const done = document.execCommand('copy');
+    el.remove();
+    was?.focus?.();
+    if (!done) throw new Error('The browser doesn’t let Attic copy it. Please select it and copy it by hand.');
+  }
+  toast('Copied');
+};
 
 // ---- what kind of file something is
 

@@ -435,7 +435,7 @@ func (a *App) backupDo(ctx context.Context) (err error) {
 		return err
 	}
 	began := a.now()
-	day, err := box.Run(ctx, a.cfg.Public.String(), began, a.backupItems(copied), memory{a}, func(p backup.Progress) { b.mu.Lock(); b.at = p; b.mu.Unlock() })
+	day, err := box.Run(ctx, a.base(), began, a.backupItems(copied), memory{a}, func(p backup.Progress) { b.mu.Lock(); b.at = p; b.mu.Unlock() })
 	if err != nil {
 		return err
 	}
@@ -503,7 +503,7 @@ func (a *App) backupTell(title, message string) {
 	for rows.Next() {
 		var id int64
 		if rows.Scan(&id) == nil {
-			defer a.tell(id, title, message, a.cfg.Public.String()+"/#/system")
+			defer a.tell(id, title, message, "/#/system")
 		}
 	}
 }
@@ -913,7 +913,7 @@ func (c *call) backupSet() error {
 		a.backupTell("The backup goes somewhere else now", c.p.Name+" has changed it: "+t.name())
 	}
 	a.backupStart()
-	return c.json(map[string]any{"key": t.Key, "kit": t.kit(a.cfg.Public.String(), a.now())})
+	return c.json(map[string]any{"key": t.Key, "kit": t.kit(c.base(), a.now())})
 }
 
 // webAddress is what somebody has typed as an address, with https if they left that out.
@@ -1070,7 +1070,7 @@ func (c *call) backupKey() error {
 		return err
 	}
 	c.note("backupkey", "", "", "")
-	return c.json(map[string]any{"key": t.Key, "kit": t.kit(c.a.cfg.Public.String(), c.a.now())})
+	return c.json(map[string]any{"key": t.Key, "kit": t.kit(c.base(), c.a.now())})
 }
 
 // ---- looking into it, and bringing something back

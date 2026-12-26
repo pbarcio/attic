@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<CommunityApplications>
+  <Profile>I make small self-hosted apps that are easy to set up, need little memory and keep your things on your own server. Attic is a cloud drive with documents and share links. Questions and ideas are welcome on GitHub.</Profile>
+  <Icon>https://raw.githubusercontent.com/pbarcio/attic/main/web/icons/icon-512.png</Icon>
+  <WebPage>https://github.com/pbarcio/attic</WebPage>
+</CommunityApplications>

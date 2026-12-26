@@ -1,6 +1,6 @@
 // Sharing something with certain people who live here. It stays where it is, and they find it in Shared.
 import { h, icon, tile, titled, get, put, del, act, sure, toast, empty, menu, quick, brief, many, spinner, oops } from './lib.js';
-import { me, to, go, show } from './app.js';
+import { me, go, show } from './app.js';
 import { open } from './files.js';
 
 export const names = (list) => new Intl.ListFormat('en', { type: 'conjunction' }).format(list);

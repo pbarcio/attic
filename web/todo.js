@@ -1,5 +1,5 @@
 // What is to do: the boxes of all checklists in one place. They stay in their pages, and are ticked there.
-import { h, icon, get, put, post, act, oops, toast, empty, many, brief, remember } from './lib.js';
+import { h, icon, get, put, post, oops, toast, empty, many, brief, remember } from './lib.js';
 import { to, show } from './app.js';
 import { isWith } from './files.js';
 

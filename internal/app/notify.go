@@ -36,11 +36,16 @@ func (a *App) send(n news) error {
 	return nil
 }
 
-// tell says something to somebody, if they want to hear it. Nobody waits for it.
+// tell says something to somebody, if they want to hear it. Nobody waits for it. click is where in Attic it leads to.
 func (a *App) tell(person int64, title, message, click string) {
 	var topic string
 	if a.db.QueryRow("SELECT ntfy FROM people WHERE id = ?", person).Scan(&topic); topic == "" {
 		return
+	}
+	if at := a.base(); at == "" {
+		click = ""
+	} else if click != "" {
+		click = at + click
 	}
 	go func() {
 		if err := a.send(news{topic, title, message, click}); err != nil {
@@ -56,7 +61,7 @@ func (a *App) tellFiles(h *share) {
 		if n > 1 {
 			files = fmt.Sprintf("%d files have", n)
 		}
-		a.tell(h.p.ID, "Files for “"+h.title+"”", files+" arrived.", a.cfg.Public.String()+"/#/shares")
+		a.tell(h.p.ID, "Files for “"+h.title+"”", files+" arrived.", "/#/shares")
 	})
 }
 
@@ -69,7 +74,7 @@ func (c *call) notifyChange() error {
 		return no(400, "topic")
 	}
 	if q.Topic != "" {
-		if err := c.a.send(news{q.Topic, "Attic", "This is where your notifications will come.", c.a.cfg.Public.String()}); err != nil {
+		if err := c.a.send(news{q.Topic, "Attic", "This is where your notifications will come.", c.base()}); err != nil {
 			c.a.log.Printf("a test notification didn't get out: %v", err)
 			return no(502, "ntfy")
 		}

@@ -1,5 +1,5 @@
 // The backup: where it goes, how it is going, and bringing something back.
-import { h, icon, get, post, put, del, size, when, exact, many, act, dialog, sure, menu, empty, copyText, save, toast, oops, spinner, Trouble } from './lib.js';
+import { h, icon, get, post, put, del, size, when, since, exact, many, act, dialog, sure, menu, empty, copyText, toast, oops, spinner, Trouble } from './lib.js';
 import { to, show } from './app.js';
 import { listing, sorting, SPACES } from './files.js';
 import { trusted } from './servers.js';
@@ -167,7 +167,7 @@ function lines(b, again) {
         : b.trouble ? line('bad', b.done ? 'The last backup didn’t work' : 'It hasn’t worked yet', `${b.words} ${b.done ? `The last one that did: ${last}. ` : ''}Attic tries again by itself.`)
           : b.done ? line('ok', 'Everything is backed up', `${last}. The next one is tonight at about ${night(b.hour)}.`) : line('tip', 'The first backup is about to begin', ''),
     b.on && !b.saved && line('bad', 'You haven’t saved the recovery kit', 'Without it the backup is of no use when this server is gone.', h('button.btn.primary', { onclick: act(async () => { await kitWindow(await post('/api/backup/key', {}), true); await again(); }) }, 'Save it')),
-    b.looked > 0 && (b.bad ? line('bad', `${many(b.bad, 'piece')} were damaged over there`, `Attic noticed it ${when(b.looked).toLowerCase()} and sends them again. If that happens more often, look for another place.`) : line('ok', 'It can be read', `Attic reads some of it back every week, last ${when(b.looked).toLowerCase()}. All of it was as it should be.`)),
+    b.looked > 0 && (b.bad ? line('bad', `${many(b.bad, 'piece')} were damaged over there`, `Attic noticed it ${since(b.looked)} and sends them again. If that happens more often, look for another place.`) : line('ok', 'It can be read', `Attic reads some of it back every week, last ${since(b.looked)}. All of it was as it should be.`)),
     b.left > 0 && line('tip', `${many(b.left, 'file')} couldn’t be read`, 'The log of the server says which ones, and why.'),
   ].filter(Boolean);
 }

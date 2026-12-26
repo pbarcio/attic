@@ -71,7 +71,7 @@ func (c *call) system() error {
 			copied = st.ModTime().Unix()
 		}
 	}
-	out := map[string]any{"version": Version, "started": a.began.Unix(), "memory": mem.Sys - mem.HeapReleased, "address": a.cfg.Public.String(), "sharePort": a.cfg.SharePort, "passkeys": !a.cfg.NoPasskeys, "ntfy": a.cfg.Ntfy, "servers": a.cfg.Servers,
+	out := map[string]any{"version": Version, "started": a.began.Unix(), "memory": mem.Sys - mem.HeapReleased, "address": c.front(), "fixed": a.cfg.Public != nil, "side": a.entrance(c.r) == side, "homeAddress": a.homeAt(), "sharePort": a.cfg.SharePort, "passkeys": !a.cfg.NoPasskeys, "ntfy": a.cfg.Ntfy, "servers": a.cfg.Servers,
 		"files": files, "bytes": bytes, "pages": pages, "free": free, "total": total, "copied": copied, "you": c.ip, "home": a.cfg.home(c.r), "caged": caged(), "root": os.Geteuid() == 0}
 	reads, err := a.readingNow()
 	if err != nil {
@@ -100,6 +100,6 @@ func (c *call) known(p *Person) bool {
 	id := strconv.FormatInt(p.ID, 10)
 	name, value := "attic-knows-"+id, hash(string(c.a.secret)+" knows "+id)
 	old := c.cookie(name)
-	c.a.setCookie(c.w, name, value, 365*24*time.Hour)
+	c.setCookie(name, value, 365*24*time.Hour)
 	return equal([]byte(old), []byte(value))
 }

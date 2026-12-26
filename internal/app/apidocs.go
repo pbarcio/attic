@@ -174,7 +174,7 @@ var opGroups = []opGroup{
 
 // onlyWebsite are the addresses no program can use, and why. The reference names them, so that nobody has to wonder.
 var onlyWebsite = []struct{ about, prefixes string }{
-	{"Signing in, and what belongs to it: passkeys, devices, the recovery code, keys, phones", "/api/demo /api/setup /api/invited /api/join/ /api/auth/ /api/app/ /api/signout /api/devices /api/ways /api/passkeys/ /api/provider /api/recovery /api/keys"},
+	{"Signing in, and what belongs to it: passkeys, devices, the recovery code, keys, phones", "/api/demo /api/setup /api/invited /api/join/ /api/auth/ /api/app/ /api/signout /api/devices /api/ways /api/password /api/over /api/here /api/passkeys/ /api/provider /api/recovery /api/keys"},
 	{"What only makes sense for somebody in front of a screen", "/api/activity /api/opened /api/unpack /api/jobs /api/notify"},
 	{"Sharing something with certain people, and ending it", "/api/with/"},
 	{"Writing on a page together with others while they see it. What a program writes with savePage reaches whoever has the page open all the same", "/api/live /api/s/{token}/live /api/s/{token}/page"},
@@ -487,19 +487,22 @@ func openAPI(at string) map[string]any {
 }
 
 var openAPIFile struct {
-	once sync.Once
-	b    []byte
-	err  error
+	mu sync.Mutex
+	at string
+	b  []byte
 }
 
 func (c *call) openAPI() error {
-	f := &openAPIFile
-	f.once.Do(func() { f.b, f.err = json.Marshal(openAPI(strings.TrimSuffix(c.a.cfg.Public.String(), "/"))) })
-	if f.err != nil {
-		return f.err
+	f, at := &openAPIFile, c.base()
+	f.mu.Lock()
+	if f.at != at { // it is large, so it is kept; the address in it is nearly always the same
+		f.at = at
+		f.b, _ = json.Marshal(openAPI(at))
 	}
+	b := f.b
+	f.mu.Unlock()
 	c.w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	c.done = true
-	_, err := c.w.Write(f.b)
+	_, err := c.w.Write(b)
 	return err
 }

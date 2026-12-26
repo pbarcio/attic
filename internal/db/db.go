@@ -135,6 +135,8 @@ CREATE INDEX circles_owner ON circles (owner);
 CREATE TABLE circle_people (circle INTEGER NOT NULL REFERENCES circles(id) ON DELETE CASCADE, person INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, change INTEGER NOT NULL, since INTEGER NOT NULL, PRIMARY KEY (circle, person)) WITHOUT ROWID;
 CREATE INDEX circle_people_person ON circle_people (person);
 ALTER TABLE trash ADD COLUMN person INTEGER NOT NULL DEFAULT 0;
+`, `
+ALTER TABLE people ADD COLUMN password TEXT NOT NULL DEFAULT '';
 `}
 
 // Broken says whether the file itself is damaged.

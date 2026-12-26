@@ -2,9 +2,11 @@ package app
 
 // routes is every address the server knows. Nothing works that isn't in here.
 var routes = []route{
-	{method: "GET", path: "/api/health", who: anyone, share: true, do: func(c *call) error { return c.a.db.Ping() }},
+	{method: "GET", path: "/api/health", who: anyone, share: true, wall: true, do: func(c *call) error { return c.a.db.Ping() }},
 	{method: "GET", path: "/api/status", who: anyone, do: (*call).status},
 	{method: "GET", path: "/api/openapi.json", who: anyone, do: (*call).openAPI},
+
+	{method: "GET", path: "/api/here", who: anyone, wall: true, do: (*call).hereIs},
 
 	// coming in
 	{method: "POST", path: "/api/demo", who: anyone, do: (*call).demoStart},
@@ -12,6 +14,9 @@ var routes = []route{
 	{method: "POST", path: "/api/invited", who: anyone, real: true, do: (*call).inviteLook},
 	{method: "POST", path: "/api/join/start", who: anyone, real: true, do: (*call).joinStart},
 	{method: "POST", path: "/api/join/finish", who: anyone, real: true, do: (*call).joinFinish},
+	{method: "POST", path: "/api/join/password", who: anyone, real: true, do: (*call).joinPassword},
+	{method: "POST", path: "/api/auth/password", who: anyone, real: true, do: (*call).passwordIn},
+	{method: "POST", path: "/api/auth/come", who: anyone, real: true, do: (*call).come},
 	{method: "POST", path: "/api/auth/passkey/start", who: anyone, real: true, do: (*call).keyStart},
 	{method: "POST", path: "/api/auth/passkey/finish", who: anyone, real: true, do: (*call).keyFinish},
 	{method: "POST", path: "/api/auth/provider", who: anyone, real: true, do: (*call).providerStart},
@@ -38,6 +43,9 @@ var routes = []route{
 	{method: "POST", path: "/api/passkeys/finish", who: person, real: true, fresh: true, do: (*call).keyAddFinish},
 	{method: "DELETE", path: "/api/passkeys/{id}", who: person, real: true, fresh: true, do: (*call).keyDrop},
 	{method: "DELETE", path: "/api/provider", who: person, real: true, fresh: true, do: (*call).unlink},
+	{method: "PUT", path: "/api/password", who: person, real: true, fresh: true, do: (*call).passwordSet},
+	{method: "DELETE", path: "/api/password", who: person, real: true, fresh: true, do: (*call).passwordDrop},
+	{method: "POST", path: "/api/over", who: person, real: true, fresh: true, do: (*call).comeOver},
 	{method: "POST", path: "/api/recovery", who: person, real: true, fresh: true, do: (*call).recoveryNew},
 	{method: "GET", path: "/api/activity", who: person, do: (*call).activity},
 
@@ -168,6 +176,7 @@ var routes = []route{
 
 	// for the owner
 	{method: "GET", path: "/api/system", who: owner, do: (*call).system},
+	{method: "PUT", path: "/api/system/address", who: owner, real: true, fresh: true, do: (*call).addressSet},
 	{method: "PUT", path: "/api/system/reading", who: owner, real: true, do: (*call).readingSet},
 	{method: "GET", path: "/api/backup", who: owner, real: true, do: (*call).backup},
 	{method: "PUT", path: "/api/backup", who: owner, real: true, fresh: true, do: (*call).backupSet},

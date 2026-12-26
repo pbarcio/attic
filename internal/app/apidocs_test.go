@@ -83,7 +83,7 @@ func TestMain(m *testing.M) {
 // errorsSaid looks whether an address has answered with an error in any of the tests which the reference doesn't tell of.
 func errorsSaid() (code int) {
 	// these any address can say, or only some tests make them happen
-	everywhere := map[string]bool{"signin": true, "scope": true, "gone": true, "question": true, "type": true, "demo": true, "away": true, "trouble": true, "elsewhere": true, "space": true, "confirm": true, "wait": true, "link": true, "demolink": true, "looks": true}
+	everywhere := map[string]bool{"signin": true, "scope": true, "gone": true, "question": true, "type": true, "demo": true, "away": true, "trouble": true, "elsewhere": true, "space": true, "confirm": true, "wait": true, "link": true, "demolink": true, "looks": true, "outside": true, "address": true}
 	for _, g := range opGroups {
 		for _, o := range g.ops {
 			for w := range heard.errors[o.call] {

@@ -44,7 +44,6 @@ async function formula(el, tex, block) {
 const inside = (state, ...types) => { const { $from } = state.selection; for (let d = $from.depth; d > 0; d--) if (types.includes($from.node(d).type)) return { node: $from.node(d), pos: $from.before(d), depth: d }; return null; };
 const marked = (state, type) => { const { from, to, empty, $from } = state.selection; return empty ? !!type.isInSet(state.storedMarks || $from.marks()) : state.doc.rangeHasMark(from, to, type); };
 const heading = (level) => (state, go, view) => (inside(state, N.heading)?.node.attrs.level === level ? P.setBlockType(N.paragraph) : P.setBlockType(N.heading, { level }))(state, go, view);
-const isList = (n) => n.type === N.bullets || n.type === N.numbers;
 /** Makes a list, another kind of list out of a list, or takes the list away. */
 const list = (type, box = null) => (state, go) => {
   const there = inside(state, N.bullets, N.numbers);
@@ -339,7 +338,6 @@ function linkAt(view, env, at) {
 
 // ---- "/" and "[["
 
-const block = (type, attrs) => (view) => { P.setBlockType(type, attrs)(view.state, view.dispatch); };
 const run = (command) => (view) => { command(view.state, view.dispatch, view); };
 const ENTRIES = (env) => [
   ['h1', 'Large heading', '#', 'title h1', run(heading(1))], ['h2', 'Heading', '##', 'title h2', run(heading(2))], ['h3', 'Small heading', '###', 'title h3', run(heading(3))],

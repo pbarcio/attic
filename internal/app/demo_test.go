@@ -43,7 +43,7 @@ func TestDemo(t *testing.T) {
 	// a link opens for whoever is at the same place
 	_, tok := one.share(obj{"kind": "files", "items": []obj{{"space": "mine", "path": "House"}}, "title": "House"})
 	h.browser().must("POST", "/api/s/"+tok, obj{})
-	h.a.cfg.Proxies, _ = ranges("X")
+	h.a.cfg.Proxies, _ = ranges("X", "")
 	if _, err := h.a.db.Exec("UPDATE sessions SET ip = '203.0.113.7'"); err != nil {
 		t.Fatal(err)
 	}

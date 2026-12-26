@@ -56,7 +56,7 @@ func (d *Disk) Space(key string) (*Space, error) {
 	if s := d.open[key]; s != nil {
 		return s, nil
 	}
-	if err := d.top.Mkdir(key, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+	if err := d.top.Mkdir(key, 0o777); err != nil && !errors.Is(err, fs.ErrExist) {
 		return nil, err
 	}
 	// a link in the place of the folder would lead somewhere else
@@ -228,7 +228,7 @@ func (s *Space) Mkdir(dir, name string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := Join(dir, name)
-	if err := s.root.Mkdir(p, 0o755); errors.Is(err, fs.ErrExist) {
+	if err := s.root.Mkdir(p, 0o777); errors.Is(err, fs.ErrExist) {
 		return "", ErrExists
 	} else if err != nil {
 		return "", err
@@ -255,7 +255,7 @@ func (s *Space) MkdirFree(dir, name string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := Join(dir, s.free(dir, name))
-	return p, s.root.Mkdir(p, 0o755)
+	return p, s.root.Mkdir(p, 0o777)
 }
 
 // Folders makes all the folders of a path (for a folder that is uploaded as a whole).
@@ -265,7 +265,7 @@ func (s *Space) Folders(p string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.root.MkdirAll(p, 0o755)
+	return s.root.MkdirAll(p, 0o777)
 }
 
 // Move gives something another name or another place in the same space. keep: take a free name when there is one of that name.
@@ -348,7 +348,7 @@ func (s *Space) Copy(from string, dst *Space, dir string, room func(int64) error
 
 func (s *Space) copyTo(from string, e Entry, dst *Space, to string) error {
 	if e.Dir {
-		if err := dst.root.Mkdir(to, 0o755); err != nil {
+		if err := dst.root.Mkdir(to, 0o777); err != nil {
 			return err
 		}
 		list, err := s.List(from)
@@ -367,7 +367,7 @@ func (s *Space) copyTo(from string, e Entry, dst *Space, to string) error {
 		return err
 	}
 	defer in.Close()
-	out, err := dst.root.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	out, err := dst.root.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o666)
 	if err != nil {
 		return err
 	}
