@@ -56,7 +56,7 @@ Read this first when going on. The plan is in PLAN.md; every step there ends up 
 - [x] Set up at home without filling in anything (2026-12-26, `athome.go`): without `PUBLIC_URL` Attic opens at `http://192.168.1.10:8080` with a name and a password, only from home or a VPN; the owner enters an address for everywhere later under "This server", and from there on the front door asks for passkeys. With `PUBLIC_URL` nothing is different from before, and there are no passwords
 - [x] Unraid (`unraid/attic.xml`, `ca_profile.xml`): port and two folders, all filled in. Tried with the code Unraid itself makes a container from a template with. Files belong to `nobody:users` and can be changed over the network share (`UMASK`)
 - [x] What is copied into the folder from outside is found at once (`arrive.go`): a folder nobody has heard of is read when it shows up in a list, and again while it is growing
-- [x] The logo (2026-12-26): the cat looks out of the box under the roof. `design/icons.mjs` makes every size from `design/logo.svg`
+- [x] The logo (2026-12-26): the cat looks out of a folder under the roof. `design/icons.mjs` makes every size from `design/logo.svg`
 - [x] Pictures for the stores (`docs/pictures`), PRIVACY.md for the App Store
 - [ ] The first public release: making the repository public, and a tag (below)
 - [ ] A public demo server, which Apple needs for the review of the app
