@@ -54,7 +54,17 @@ const (
 	badNetworkDir = 0xC00000BE
 )
 
-func smbDial(ctx context.Context, raw net.Conn, l Login, dir string) (side, string, error) {
+// caught turns a panic of the library into a connection that is lost. It has one when a connection is closed while an answer is still
+// awaited: then it takes a packet with nothing in it for the answer. Outside of a request nobody else would catch it, and all of Attic
+// would go down because of one computer that was switched off.
+func caught(err *error) {
+	if x := recover(); x != nil {
+		*err = errors.Join(ErrReach, fmt.Errorf("the connection broke off in the middle: %v", x))
+	}
+}
+
+func smbDial(ctx context.Context, raw net.Conn, l Login, dir string) (_ side, _ string, err error) {
+	defer caught(&err)
 	user, domain := l.User, ""
 	if d, u, ok := strings.Cut(user, `\`); ok {
 		domain, user = d, u
@@ -106,7 +116,8 @@ func guest(s *smb2.Session) bool {
 }
 
 // share is the shared folder a path is in, and the rest of the path. At the top it is nil.
-func (s *smbSide) share(ctx context.Context, p string) (*smb2.Share, string, error) {
+func (s *smbSide) share(ctx context.Context, p string) (_ *smb2.Share, _ string, err error) {
+	defer caught(&err)
 	name, rest, _ := strings.Cut(strings.Trim(p, "/"), "/")
 	if name == "" {
 		return nil, "", nil
@@ -118,7 +129,6 @@ func (s *smbSide) share(ctx context.Context, p string) (*smb2.Share, string, err
 		if strings.Contains(name, `\`) || strings.EqualFold(name, "IPC$") { // the second isn't a folder
 			return nil, "", fs.ErrNotExist
 		}
-		var err error
 		// Macs write names Windows doesn't have, such as "a:b", with other signs instead: here they are what they were
 		if in, err = s.s.WithContext(ctx).Mount(name, smb2.WithMapPosix()); err != nil {
 			return nil, "", smbTold(err)
@@ -138,7 +148,8 @@ func (s shared) ModTime() time.Time { return time.Unix(0, 0) } // it doesn't say
 func (s shared) IsDir() bool        { return true }
 func (s shared) Sys() any           { return nil }
 
-func (s *smbSide) list(ctx context.Context, p string) ([]fs.FileInfo, error) {
+func (s *smbSide) list(ctx context.Context, p string) (_ []fs.FileInfo, err error) {
+	defer caught(&err)
 	in, rest, err := s.share(ctx, p)
 	if err != nil {
 		return nil, err
@@ -163,7 +174,8 @@ func (s *smbSide) list(ctx context.Context, p string) ([]fs.FileInfo, error) {
 	return out, nil
 }
 
-func (s *smbSide) stat(ctx context.Context, p string) (fs.FileInfo, error) {
+func (s *smbSide) stat(ctx context.Context, p string) (_ fs.FileInfo, err error) {
+	defer caught(&err)
 	in, rest, err := s.share(ctx, p)
 	if err != nil {
 		return nil, err
@@ -178,7 +190,8 @@ func (s *smbSide) stat(ctx context.Context, p string) (fs.FileInfo, error) {
 	return i, smbTold(err)
 }
 
-func (s *smbSide) open(p string) (io.ReadSeekCloser, error) {
+func (s *smbSide) open(p string) (_ io.ReadSeekCloser, err error) {
+	defer caught(&err)
 	ctx := context.Background()
 	in, rest, err := s.share(ctx, p)
 	if err != nil {
@@ -196,21 +209,39 @@ func (s *smbSide) open(p string) (io.ReadSeekCloser, error) {
 
 type smbFile struct{ *smb2.File }
 
-func (f smbFile) Read(b []byte) (int, error) {
-	n, err := f.File.Read(b)
+func (f smbFile) Read(b []byte) (n int, err error) {
+	defer caught(&err)
+	n, err = f.File.Read(b)
 	if err == io.EOF { // plain, as everybody else says it
 		return n, err
 	}
 	return n, smbTold(err)
 }
 
-func (s *smbSide) alive() error { return s.s.Echo() }
+func (f smbFile) Seek(to int64, from int) (at int64, err error) {
+	defer caught(&err)
+	return f.File.Seek(to, from)
+}
+
+func (f smbFile) Close() (err error) {
+	defer caught(&err)
+	return f.File.Close()
+}
+
+func (s *smbSide) alive() (err error) {
+	defer caught(&err)
+	ctx, stop := context.WithTimeout(context.Background(), stillThere) // the library waits for ever if the connection ended just before
+	defer stop()
+	return s.s.WithContext(ctx).Echo()
+}
 
 func (s *smbSide) end() {
+	defer s.raw.Close()
+	var err error
+	defer caught(&err)
 	ctx, stop := context.WithTimeout(context.Background(), 2*time.Second)
 	defer stop()
 	s.s.WithContext(ctx).Logoff()
-	s.raw.Close()
 }
 
 // smbTold turns what the server says into what the rest of Attic understands.

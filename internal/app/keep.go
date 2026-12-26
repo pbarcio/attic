@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -216,6 +217,7 @@ func (c *call) trashEmpty() error {
 		}
 		rows.Close()
 	}
+	var bad error
 	for _, id := range q.IDs {
 		s, p, err := c.inTrash(id)
 		if err != nil {
@@ -224,13 +226,18 @@ func (c *call) trashEmpty() error {
 		if err := c.theirs(s.Key); err != nil { // that is for whoever it belongs to
 			return err
 		}
-		if err := s.TrashDrop(id); err != nil {
-			return err
+		if err := s.TrashDrop(id); err != nil { // the others go all the same
+			c.a.log.Printf("deleting %s: %v", id, err)
+			bad = err
+			continue
 		}
 		if _, err := c.a.db.Exec("DELETE FROM trash WHERE id = ?", id); err != nil {
 			return err
 		}
 		c.note("delete", s.Key, p, "")
+	}
+	if bad != nil {
+		return bad
 	}
 	if err := circlesEnd(c.a.db); err != nil {
 		return err
@@ -504,23 +511,39 @@ func (a *App) Work(stop <-chan struct{}) {
 		case <-wait.C:
 		case <-tick.C:
 		}
-		a.demoTidy()
-		var people int
-		if a.db.QueryRow("SELECT count(*) FROM people").Scan(&people); people == 0 {
-			continue
+		a.safely("tidying up", func() { a.chores(n) })
+	}
+}
+
+// safely does something nobody waits for. Here nobody else catches a panic, and one odd file shouldn't take everything down, again and
+// again after every start.
+func (a *App) safely(what string, do func()) {
+	defer func() {
+		if x := recover(); x != nil {
+			a.log.Printf("%s: %v\n%s", what, x, debug.Stack())
 		}
-		a.tidy()
-		if a.cfg.Demo {
-			continue
-		}
-		if err := a.copyDB(); err != nil {
-			a.log.Printf("copying the database: %v", err)
-		}
-		if n%24 == 0 {
-			a.scanAll()
-		}
-		if n%24 < 2 {
-			a.strays()
-		}
+	}()
+	do()
+}
+
+// chores are done every hour.
+func (a *App) chores(n int) {
+	a.demoTidy()
+	var people int
+	if a.db.QueryRow("SELECT count(*) FROM people").Scan(&people); people == 0 {
+		return
+	}
+	a.tidy()
+	if a.cfg.Demo {
+		return
+	}
+	if err := a.copyDB(); err != nil {
+		a.log.Printf("copying the database: %v", err)
+	}
+	if n%24 == 0 {
+		a.scanAll()
+	}
+	if n%24 < 2 {
+		a.strays()
 	}
 }
