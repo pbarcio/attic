@@ -115,23 +115,31 @@ import XCTest
         sleep(2)
         shot("k-view")
         button("Close").tap()
-        app.tabBars.buttons["More"].firstMatch.tap()
+        tab("More").tap()
         wait(text("On this device")).tap()
         wait(text("Lease 2026.pdf"))
         shot("k-kept")
     }
 
+    /// At the bottom on an iPhone, at the top on an iPad
+    private func tab(_ name: String) -> XCUIElement { let b = app.tabBars.buttons[name].firstMatch; return b.exists || UIDevice.current.userInterfaceIdiom == .phone ? b : app.buttons[name].firstMatch }
+    /// On the iPad the simulator hides the keyboard for a moment after typing, and the window goes down and up again with it.
+    private func still(_ e: XCUIElement) -> XCUIElement {
+        var last = CGRect.zero, n = 0
+        for _ in 0..<40 where n < 8 { let f = e.frame; n = f == last ? n + 1 : 0; last = f; usleep(150_000) }
+        return e
+    }
     func testLink() {
         start(["-share", "mine/House/Lease 2026.pdf"])
         wait(app.switches["Password"].firstMatch).switches.firstMatch.tap()
         wait(app.textFields["Password"].firstMatch).tap()
         app.textFields["Password"].firstMatch.typeText("sesame")
-        button("Create link").tap()
+        still(button("Create link")).tap()
         wait(text("The password isn’t in the link"))
         sleep(1)
         shot("l-made")
         button("Done").tap()
-        app.tabBars.buttons["More"].firstMatch.tap()
+        tab("More").tap()
         wait(text("Shares")).tap()
         wait(button("What to do with Lease 2026.pdf")).tap()
         wait(button("Pause it")).tap()
@@ -351,7 +359,7 @@ import XCTest
         wait(text("Only you see these"))
         XCTAssertFalse(text("Attic is locked").exists)
         // off again, which also asks
-        app.tabBars.buttons["More"].firstMatch.tap()
+        tab("More").tap()
         wait(text("Settings")).tap()
         wait(lock).switches.firstMatch.tap()
         passcode()
@@ -756,7 +764,7 @@ import XCTest
         shot("q-inside")
         button("Cancel").tap()
 
-        wait(app.tabBars.buttons["More"].firstMatch).tap()
+        wait(tab("More")).tap()
         wait(text("Shares")).tap()
         wait(text("With people here"))
         sleep(1)
