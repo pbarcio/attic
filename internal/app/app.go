@@ -68,12 +68,16 @@ type App struct {
 	vaultMu  sync.Mutex
 	davs     davs
 	lives    lives
+	backups  backups
 }
 
 // New opens the files and the database.
 func New(cfg Config, web fs.FS) (*App, error) {
 	if err := os.MkdirAll(filepath.Join(cfg.Data, "thumbs"), 0o700); err != nil {
 		return nil, err
+	}
+	if _, err := os.Stat(filepath.Join(cfg.Data, restoreMark)); err == nil {
+		return nil, fmt.Errorf("a backup is being brought back here and isn't all there yet. Run it again (docker compose run --rm attic restore), it goes on where it was. To begin with an empty Attic instead, delete %s", filepath.Join(cfg.Data, restoreMark))
 	}
 	d, err := db.Open(filepath.Join(cfg.Data, "attic.db"))
 	if err != nil {
@@ -122,7 +126,7 @@ func New(cfg Config, web fs.FS) (*App, error) {
 }
 
 // Close ends it.
-func (a *App) Close() { a.jobs.end(); a.db.Close() }
+func (a *App) Close() { a.jobs.end(); a.backups.end(); a.db.Close() }
 
 func (a *App) newSetupCode() {
 	code := words(16)

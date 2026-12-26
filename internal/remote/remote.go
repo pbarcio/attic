@@ -1,5 +1,5 @@
 // Package remote looks at files on a server somewhere else, over SFTP or in its shared folders (SMB). It can't change
-// anything there: there is no function in here that writes.
+// anything there: there is no function in here that writes. (Shell only opens the door, for the backup.)
 package remote
 
 import (
@@ -124,7 +124,25 @@ type sftpSide struct {
 	ftp *sftp.Client
 }
 
-func sftpDial(raw net.Conn, l Login, dir string) (side, string, error) {
+// Shell gets into a server and does nothing there: for the backup (internal/backup), which has a folder of its own to write in.
+func Shell(ctx context.Context, l Login) (*ssh.Client, error) {
+	ctx, stopped := context.WithTimeout(ctx, patience)
+	defer stopped()
+	raw, err := (&net.Dialer{KeepAlive: 15 * time.Second}).DialContext(ctx, "tcp", net.JoinHostPort(l.Host, strconv.Itoa(l.Port)))
+	if err != nil {
+		return nil, errors.Join(ErrReach, err)
+	}
+	raw.SetDeadline(time.Now().Add(patience))
+	c, err := getIn(raw, l)
+	if err != nil {
+		raw.Close()
+		return nil, err
+	}
+	raw.SetDeadline(time.Time{})
+	return c, nil
+}
+
+func getIn(raw net.Conn, l Login) (*ssh.Client, error) {
 	want := kinds
 	if kind, _, _ := strings.Cut(l.Known, " "); kind == ssh.KeyAlgoRSA {
 		want = []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256}
@@ -157,15 +175,22 @@ func sftpDial(raw net.Conn, l Login, dir string) (side, string, error) {
 	if err != nil {
 		switch {
 		case stranger != nil:
-			return nil, "", *stranger
+			return nil, *stranger
 		case l.Known != "" && strings.Contains(err.Error(), "no common algorithm for host key"):
-			return nil, "", Stranger{}
+			return nil, Stranger{}
 		case strings.Contains(err.Error(), "unable to authenticate"), strings.Contains(err.Error(), "unexpected message type 51"): // the second: OpenSSH says no before it has asked anything
-			return nil, "", errors.Join(ErrLogin, err)
+			return nil, errors.Join(ErrLogin, err)
 		}
-		return nil, "", errors.Join(ErrReach, err)
+		return nil, errors.Join(ErrReach, err)
 	}
-	client := ssh.NewClient(c, chans, reqs)
+	return ssh.NewClient(c, chans, reqs), nil
+}
+
+func sftpDial(raw net.Conn, l Login, dir string) (side, string, error) {
+	client, err := getIn(raw, l)
+	if err != nil {
+		return nil, "", err
+	}
 	ftp, err := sftp.NewClient(client, sftp.MaxConcurrentRequestsPerFile(32))
 	if err != nil {
 		client.Close()

@@ -29,7 +29,7 @@ export const go = (...where) => { location.hash = to(...where); };
 // page: [name in the menu, picture, what draws it, only for owners]
 const PAGES = {
   '': ['Home', 'home', pages.home], files: ['Files', 'folder', files.page], docs: ['Documents', 'page', later('overview')], page: ['Documents', 'page', later('page')], favorites: ['Favorites', 'star', pages.favorites], recent: ['Recent', 'clock', pages.recent], search: ['Search', 'search', pages.search],
-  shares: ['Shares', 'link', shares.page], servers: ['Servers', 'server', servers.page, true], trash: ['Trash', 'trash', pages.trash], activity: ['Activity', 'pulse', pages.activity], people: ['People', 'users', account.people, true], system: ['This server', 'gear', system, true], account: ['Account', 'user', account.account], help: ['Help', 'idea', async (rest) => { help ??= await import('./help.js'); return help.page(rest); }],
+  shares: ['Shares', 'link', shares.page], servers: ['Servers', 'server', servers.page, true], trash: ['Trash', 'trash', pages.trash], activity: ['Activity', 'pulse', pages.activity], people: ['People', 'users', account.people, true], system: ['This server', 'gear', system, true], backup: ['Backup', 'history', async (rest, q) => (await import('./backup.js')).page(rest, q), true], account: ['Account', 'user', account.account], help: ['Help', 'idea', async (rest) => { help ??= await import('./help.js'); return help.page(rest); }],
 };
 const MENU = ['', 'files', 'docs', 'shares', 'servers', 'favorites', null, 'activity', 'trash', 'people', 'system', 'help'];
 
@@ -89,7 +89,7 @@ export async function show() {
   if (name !== 'page' && name !== 'docs') docs?.leave();
   if (name !== 'help') help?.leave();
   document.title = name === 'page' ? `${(rest.at(-1) || '').replace(/\.md$/i, '')} · Attic` : name ? `${page[0]} · Attic` : 'Attic';
-  for (const a of document.querySelectorAll('[data-page]')) { const on = a.dataset.page === (name === 'page' ? 'docs' : name); a.classList.toggle('active', on); a.toggleAttribute('aria-current', on); }
+  for (const a of document.querySelectorAll('[data-page]')) { const on = a.dataset.page === ({ page: 'docs', backup: 'system' }[name] ?? name); a.classList.toggle('active', on); a.toggleAttribute('aria-current', on); }
   if (name !== 'search') frame.input.value = '';
   else if (document.activeElement !== frame.input) frame.input.value = q.q || '';
   const slow = setTimeout(() => { if (mine === turn) frame.page.replaceChildren(spinner()); }, 250);

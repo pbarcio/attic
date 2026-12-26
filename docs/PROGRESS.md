@@ -121,3 +121,20 @@ What to know when touching it:
 - An iPhone drops a tap when something new appears on the page between touching and letting go. So nothing is applied while a finger is down (at most 4 seconds) and 0.4 seconds after (`busy()`).
 - The editor writes only the letters of a paragraph that differ, not the whole paragraph (`tools/vendor/build.mjs`): the cursor doesn't move then, and iOS has no reason to look around it again. The words they belong to are written with them, or half a word stays marked as misspelled.
 - `testTogether` types much faster than a person, and iOS drops a few keys then, also when nobody else is there. Before looking for a lost letter here, type alone, and slowly (`SLOW`).
+
+## The next four (asked for on 2026-12-26: "start with those", "1-4.")
+
+- [x] 1. An encrypted backup to a second place (`internal/backup`, `internal/app/backup.go`, `restore.go`, `web/backup.js`)
+- [ ] 2. Search inside files, including scans
+- [ ] 3. All open checklist items in one place
+- [ ] 4. Sharing a folder with certain people
+
+The backup:
+- What lies over there is described at the top of `internal/backup/box.go`, and for people in `web/help/backup.md`. Whoever changes the format raises `format`: an older Attic then says that it is too old instead of guessing.
+- A day is only written when all its pieces are there. `Sweep` deletes nothing if only one list can't be read, or if there is no day at all; and never what is younger than 72 hours.
+- A folder that is missing on this side (`backupWhole`) or over there (`attic-backup.json` is gone) is a disk that isn't mounted, not a wish: nothing is sent, nothing is begun anew.
+- The state changes only through `backupChange`: the website and a running backup both write it.
+- `servers.key` goes along, or nothing that is encrypted in the database could be read on the new server.
+- After `attic restore` the backup rests, so that two servers don't write to the same place. `/data/restoring` keeps Attic from starting with half of it.
+- A place in one's own network (SFTP, or S3 without https) can only be set up from home.
+- Tried out with Garage as a real S3 server, and with 20,000 small files and one of 1.2 GB: 24 seconds, about 60 MB of memory, the second time 3 seconds.

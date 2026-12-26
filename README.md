@@ -10,6 +10,7 @@ Attic takes the place of a cloud drive, a page for sending files, and a wiki. It
 - **Links.** With a password, an end date, a view limit, a QR code. Pages on which others can put files for you. Sealed links that not even the server can read.
 - **Documents.** A real editor with tables, checklists, code, diagrams and formulas, pages below pages, links that follow, comments, history, and several people writing on the same page at the same moment, with a link also without an account. Each page is a Markdown file.
 - **Connections.** WebDAV for the Finder and other programs, an API, and MCP, so that Claude can find and write things for you. Keys that open one folder only, or only from home.
+- **Backup.** Every night an encrypted copy of everything goes to another place: a cloud that speaks S3, a server with SFTP, or another disk. Only what is new goes out. One file comes back from the website, and all of Attic with one command.
 - **Servers.** Look into the shared folders of a NAS or a computer (SMB), or at another server over SFTP, and grab a file from there. An address, a name and a password are enough. It only reads.
 - **Moving in.** From Google Drive, Dropbox, iCloud Drive, Outline, Notion and Obsidian.
 - **On the iPhone and iPad.** An app with all of this, in the share menu and in Apple's Files. It is in [`ios`](ios/README.md), to build with Xcode; it isn't in the App Store yet.
@@ -38,6 +39,7 @@ To only look around, start it with `DEMO=on` and empty folders: everybody who co
 
 - [Running Attic](web/help/running.md): all settings, the proxy, share links on an address of their own, backups, updates
 - [Keys for apps](web/help/keys.md), [scripts and the API](web/help/api.md) with a reference inside the program (OpenAPI), and [MCP for assistants](web/help/mcp.md)
+- [The backup](web/help/backup.md): where to, the recovery kit, bringing something back
 - [Servers](web/help/servers.md)
 - [Security](SECURITY.md)
 - [The plan](docs/PLAN.md) and [where the work stands](docs/PROGRESS.md)

@@ -39,6 +39,13 @@ func main() {
 	if os.Getenv("GOGC") == "" {
 		debug.SetGCPercent(50)
 	}
+	if len(os.Args) == 2 && os.Args[1] == "restore" { // a new server, and only the backup is left
+		if err := app.Restore(env("FILES_DIR", "/files"), env("DATA_DIR", "/data"), env("BACKUP_DIR", "/backup"), port(), os.Stdin, os.Stdout); err != nil {
+			fmt.Println("\n" + err.Error())
+			os.Exit(1)
+		}
+		return
+	}
 	cfg, err := app.FromEnv()
 	if err != nil {
 		log.Fatal(err)
@@ -64,7 +71,7 @@ func main() {
 		return
 	}
 	if len(os.Args) > 1 {
-		log.Fatal("attic, attic health, attic recovery <name of the folder>, or attic owner <name> <id at the sign-in service>")
+		log.Fatal("attic, attic health, attic restore, attic recovery <name of the folder>, or attic owner <name> <id at the sign-in service>")
 	}
 	stop := make(chan struct{})
 	go a.Work(stop)
@@ -97,9 +104,11 @@ func main() {
 	time.Sleep(200 * time.Millisecond)
 }
 
-func port() string {
-	if p := os.Getenv("PORT"); p != "" {
-		return p
+func port() string { return env("PORT", "8080") }
+
+func env(name, otherwise string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
 	}
-	return "8080"
+	return otherwise
 }

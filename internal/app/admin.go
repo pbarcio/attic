@@ -21,7 +21,11 @@ func (c *call) me() error {
 	if c.s.Kind == "key" { // the topic is a secret, and none of its business
 		topic = ""
 	}
-	return c.json(map[string]any{"topic": topic, "ntfy": c.a.cfg.Ntfy, "name": c.p.Name, "role": c.p.Role, "servers": c.p.Role == "owner" && c.a.cfg.Servers != "off", "used": used, "quota": c.p.Quota, "free": max(free-spare, 0), "fresh": c.a.now().Unix()-c.s.Fresh < int64(freshFor.Seconds())})
+	late := false
+	if c.p.Role == "owner" {
+		late = c.a.backupLateNow(c.a.backupState())
+	}
+	return c.json(map[string]any{"backupLate": late, "topic": topic, "ntfy": c.a.cfg.Ntfy, "name": c.p.Name, "role": c.p.Role, "servers": c.p.Role == "owner" && c.a.cfg.Servers != "off", "used": used, "quota": c.p.Quota, "free": max(free-spare, 0), "fresh": c.a.now().Unix()-c.s.Fresh < int64(freshFor.Seconds())})
 }
 
 func (c *call) rename() error {

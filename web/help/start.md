@@ -14,6 +14,7 @@ Attic keeps your files, pages and share links on a server you or somebody you kn
 ## For running a server
 
 - [Running Attic](running.md): the first start, settings, the proxy in front, backups, updates
+- [The backup](backup.md): an encrypted copy in a second place, and getting it back
 - [Servers](servers.md): grabbing a file from another server
 
 ## For programs

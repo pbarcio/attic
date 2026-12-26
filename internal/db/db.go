@@ -122,6 +122,8 @@ ALTER TABLE live ADD COLUMN load INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE guest_pages (space TEXT NOT NULL, path TEXT NOT NULL, began INTEGER NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (space, path)) WITHOUT ROWID;
 CREATE TABLE guest_links (space TEXT NOT NULL, path TEXT NOT NULL, dest TEXT NOT NULL, sure INTEGER NOT NULL, PRIMARY KEY (space, path, dest)) WITHOUT ROWID;
 CREATE INDEX guest_links_dest ON guest_links (space, dest);
+`, `
+CREATE TABLE backup_files (space TEXT NOT NULL, path TEXT NOT NULL, size INTEGER NOT NULL, mtime INTEGER NOT NULL, parts BLOB NOT NULL, PRIMARY KEY (space, path)) WITHOUT ROWID;
 `}
 
 // Broken says whether the file itself is damaged.

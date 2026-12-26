@@ -459,6 +459,8 @@ func (a *App) Work(stop <-chan struct{}) {
 	every := time.Hour
 	if a.cfg.Demo {
 		every = 10 * time.Minute
+	} else {
+		go a.backupWork(stop)
 	}
 	tick := time.NewTicker(every)
 	defer tick.Stop()

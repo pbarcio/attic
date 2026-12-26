@@ -159,6 +159,14 @@ var routes = []route{
 
 	// for the owner
 	{method: "GET", path: "/api/system", who: owner, do: (*call).system},
+	{method: "GET", path: "/api/backup", who: owner, real: true, do: (*call).backup},
+	{method: "PUT", path: "/api/backup", who: owner, real: true, fresh: true, do: (*call).backupSet},
+	{method: "DELETE", path: "/api/backup", who: owner, real: true, fresh: true, do: (*call).backupOff},
+	{method: "POST", path: "/api/backup/now", who: owner, real: true, do: (*call).backupNow},
+	{method: "POST", path: "/api/backup/key", who: owner, real: true, fresh: true, do: (*call).backupKey},
+	{method: "GET", path: "/api/backup/days", who: owner, real: true, do: (*call).backupDays},
+	{method: "GET", path: "/api/backup/days/{id}", who: owner, real: true, do: (*call).backupFiles},
+	{method: "POST", path: "/api/backup/days/{id}/back", who: owner, real: true, fresh: true, body: 1 << 20, do: (*call).backupBack},
 	{method: "GET", path: "/api/people", who: owner, do: (*call).people},
 	{method: "PUT", path: "/api/people/{id}", who: owner, fresh: true, do: (*call).personChange},
 	{method: "DELETE", path: "/api/people/{id}", who: owner, fresh: true, do: (*call).personDrop},

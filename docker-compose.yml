@@ -27,3 +27,4 @@ services:
     volumes:
       - ./files:/files             # everybody's files, as they are
       - ./data:/data               # database and previews, best on an SSD
+      # - /mnt/usb/attic:/backup   # another disk, if the encrypted backup should go there

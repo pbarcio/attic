@@ -44,6 +44,7 @@ Passkeys only work over https, so Attic needs a name and a certificate. Trying i
 | `NTFY_URL` | Where notifications go. Without it `https://ntfy.sh` |
 | `SERVERS`, `HOME_NETWORKS` | From where [servers](servers.md) can be opened |
 | `DEMO` | `on`: everybody who comes gets an Attic of their own for three hours, with a few sample files. For a server of its own with empty folders: everything in it is deleted |
+| `BACKUP_DIR` | `/backup`: another disk for the [backup](backup.md) |
 | `PORT` | 8080 |
 | `FILES_DIR`, `DATA_DIR` | `/files` and `/data`, for running without Docker |
 
@@ -111,7 +112,7 @@ People connect their account when they move in, or later under Account. Attic ne
 
 ## Backups
 
-Attic can lose nothing that is also somewhere else. Copy both folders, best to another house:
+Attic can send an encrypted copy of everything to another place, every night: [the backup](backup.md). If you use something else to copy your disks, these are the two folders:
 
 - `/files`: everybody’s files, as they are. Trash and earlier versions are in the hidden folders `.attic`, in there.
 - `/data`: the database (people, links, favorites, activity), the key for servers, and `thumbs`, which can be left out.

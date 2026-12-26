@@ -78,7 +78,7 @@ export async function watch(quiet) {
   clearTimeout(watching);
   if (!list || queue.some((u) => u.job && (u.state === 'run' || u.state === 'wait'))) watching = setTimeout(watch, list ? 1000 : 5000);
 }
-const seen = new Set(), DOING = { fetch: ['Copying', 'Copied'], unpack: ['Unpacking', 'Unpacked'] };
+const seen = new Set(), DOING = { fetch: ['Copying', 'Copied'], unpack: ['Unpacking', 'Unpacked'], backup: ['Bringing back', 'Brought back'] };
 let watching = 0;
 /** Nothing is on its way from this window. */
 export const idle = () => !queue.some((u) => !u.job && (u.state === 'run' || u.state === 'wait'));

@@ -20,6 +20,7 @@ type Config struct {
 	Ntfy       string // where notifications go
 	Files      string
 	Data       string
+	Backup     string         // a folder on another disk, for the backup
 	Proxies    []netip.Prefix // who may say on whose behalf they ask
 	OIDCIssuer string
 	OIDCID     string
@@ -40,7 +41,7 @@ func env(name, otherwise string) string {
 
 // FromEnv reads the settings and says what is wrong with them.
 func FromEnv() (Config, error) {
-	c := Config{Port: env("PORT", "8080"), SharePort: env("SHARE_PORT", ""), Ntfy: strings.TrimRight(env("NTFY_URL", "https://ntfy.sh"), "/"), Files: env("FILES_DIR", "/files"), Data: env("DATA_DIR", "/data"),
+	c := Config{Port: env("PORT", "8080"), SharePort: env("SHARE_PORT", ""), Ntfy: strings.TrimRight(env("NTFY_URL", "https://ntfy.sh"), "/"), Files: env("FILES_DIR", "/files"), Data: env("DATA_DIR", "/data"), Backup: env("BACKUP_DIR", "/backup"),
 		OIDCIssuer: env("OIDC_ISSUER", ""), OIDCID: env("OIDC_CLIENT_ID", ""), OIDCSecret: env("OIDC_CLIENT_SECRET", ""), OIDCName: env("OIDC_NAME", "Single sign-on"),
 		NoPasskeys: env("PASSKEYS", "on") == "off", Servers: env("SERVERS", "home"), Demo: env("DEMO", "off") == "on"}
 	if c.Demo { // nothing that leads out, and no way in but the front door

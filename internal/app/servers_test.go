@@ -31,6 +31,7 @@ type elsewhere struct {
 	host   ssh.Signer
 	takes  string       // the line somebody pasted into authorized_keys
 	pass   string       // it takes a password too
+	writes bool         // files can be written there
 	breaks atomic.Int64 // the next connection breaks after so many bytes; 0: it doesn't
 	tried  atomic.Int64 // how often somebody got as far as showing a key
 }
@@ -127,7 +128,11 @@ func (e *elsewhere) serve(c net.Conn) {
 				r.Reply(r.Type == "subsystem" && string(r.Payload[4:]) == "sftp", nil)
 			}
 		}()
-		s, err := sftp.NewServer(ch, sftp.WithServerWorkingDirectory(e.dir), sftp.ReadOnly())
+		how := []sftp.ServerOption{sftp.WithServerWorkingDirectory(e.dir)}
+		if !e.writes {
+			how = append(how, sftp.ReadOnly())
+		}
+		s, err := sftp.NewServer(ch, how...)
 		if err != nil {
 			return
 		}

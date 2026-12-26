@@ -25,7 +25,7 @@ async function keyWindow(s, again) {
 }
 
 /** Is this the right server? Its fingerprint says it. */
-const trusted = (host, { mark, known }) => dialog(known ? 'This is not the server it was' : 'Is this your server?', (close) => [
+export const trusted = (host, { mark, known }) => dialog(known ? 'This is not the server it was' : 'Is this your server?', (close) => [
   known ? h('p.dialog-text.warn', `${host} shows another fingerprint than before. If you have set the server up again, that is why. If you haven’t, somebody may be pretending to be your server: don’t go on.`)
     : h('p.dialog-text', `${host} answers with this fingerprint. If you want to be sure that nobody is in between, compare it with what the server says itself:`),
   h('div.marks', known && h('div', h('small', 'Before'), h('code', known)), h('div', known && h('small', 'Now'), h('code', mark))),

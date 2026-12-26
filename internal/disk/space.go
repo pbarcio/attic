@@ -385,3 +385,44 @@ func (s *Space) copyTo(from string, e Entry, dst *Space, to string) error {
 
 // Has says whether there is a folder of that name.
 func (d *Disk) Has(key string) bool { _, err := d.top.Lstat(key); return err == nil }
+
+// Everything goes through all there is on the disk, for the backup: also the hidden folders (but not what is still being uploaded), and also
+// names Attic itself wouldn't take. key is the folder of a person, or "." for what lies beside them. err: something couldn't be looked at.
+func (d *Disk) Everything(each func(key string, e Entry, err error) error) error {
+	return fs.WalkDir(d.top.FS(), ".", func(p string, x fs.DirEntry, err error) error {
+		if p == "." {
+			return err
+		}
+		key, rest, below := strings.Cut(p, "/")
+		if !below {
+			if x == nil || !x.IsDir() {
+				key, rest = ".", p
+			} else if err == nil {
+				return nil
+			}
+		}
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil // gone since
+			}
+			return each(key, Entry{Path: rest}, err)
+		}
+		if rest == Hidden+"/uploads" {
+			return fs.SkipDir
+		}
+		if !x.IsDir() && !x.Type().IsRegular() {
+			return nil
+		}
+		info, err := x.Info()
+		if err != nil {
+			return nil
+		}
+		return each(key, entry(Dir(rest), info), nil)
+	})
+}
+
+// Raw opens a file that Everything has found.
+func (d *Disk) Raw(key, p string) (*os.File, error) { return d.top.Open(key + "/" + p) }
+
+// There says whether it still is.
+func (d *Disk) There(key, p string) bool { _, err := d.top.Lstat(key + "/" + p); return err == nil }
