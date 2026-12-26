@@ -10,18 +10,20 @@ struct ShareDraft: Identifiable {
 struct Link: Decodable, Identifiable, Sendable, Hashable {
     struct Thing: Decodable, Sendable, Hashable { var space: String, path: String, name: String, folder: Bool, gone: Bool }
     var id: Int64, kind: String, title: String, message: String, link: String, password: Bool, expires: Int64, maxViews: Int, views: Int, downloads: Int, notify: Bool, off: Bool, created: Int64, seen: Int64, over: Bool
-    var to: Place?, files: Int?, bytes: Int64?, items: [Thing]?, maxFiles: Int64?, maxBytes: Int64?
+    var to: Place?, files: Int?, bytes: Int64?, items: [Thing]?, maxFiles: Int64?, maxBytes: Int64?, comments: Bool?, writing: Bool?
+    var pages: Bool { comments == true || writing == true || (items ?? []).contains { $0.path.lowercased().hasSuffix(".md") } }
     var symbol: String { kind == "request" ? "tray.and.arrow.down" : kind == "sealed" ? "lock" : "link" }
     var facts: String {
         var f: [String] = []
         if off { f.append("Paused") } else if over { f.append("Ended") } else if expires > 0 { f.append("until \(Say.exact(expires))") }
         if kind == "request" { f.append("\(Say.many(files ?? 0, "file")) came") } else { f.append(maxViews > 0 ? "opened \(views) of \(maxViews) times" : "opened \(Say.many(views, "time"))") }
         if password { f.append("password") }
+        if writing == true { f.append("others can write") }
         return f.joined(separator: " · ")
     }
 }
 struct NewLink: Encodable {
-    var kind: String, title: String, message: String, items: [Place]?, to: Place?, password: String?, expires: Int64, views: Int, notify: Bool
+    var kind: String, title: String, message: String, items: [Place]?, to: Place?, password: String?, expires: Int64, views: Int, notify: Bool, comments: Bool?, writing: Bool? // nil: not said, for servers that don't know it yet
 }
 
 struct ShareView: View {
@@ -36,12 +38,15 @@ struct ShareView: View {
     @State private var limited = false
     @State private var views = 10
     @State private var notify = true
+    @State private var comments = false
+    @State private var writing = false
     @State private var busy = false
     @State private var link: String?
     @State private var id: Int64 = 0
     @State private var short = false
     @State private var wrong: String?
     private var asks: Bool { draft.request != nil }
+    private var pages: Bool { !asks && draft.items.contains { !$0.folder && $0.path.lowercased().hasSuffix(".md") } }
     var body: some View {
         NavigationStack {
             Group { if let link { made(link) } else { form } }
@@ -72,6 +77,12 @@ struct ShareView: View {
                 }
                 Toggle(asks ? "Tell me when something comes" : "Tell me when it’s opened", isOn: $notify)
             } footer: { Text(asks ? "Whoever has the link can put files in, and sees nothing of what is there." : "Whoever has the link sees these things and nothing else.").font(.jakarta(12.5)) }.listRowBackground(Color.panel)
+            if pages {
+                Section {
+                    Toggle("Comments", isOn: $comments)
+                    Toggle("Writing", isOn: $writing)
+                } footer: { Text("Comments: whoever has the link can say something about the page. They don’t see what you say among yourselves.\nWriting: they can change the page, at the same moment as you. What was there before stays in the history.").font(.jakarta(12.5)) }.listRowBackground(Color.panel)
+            }
             if let wrong { Text(wrong).foregroundStyle(Color.bad).listRowBackground(Color.panel) }
             Button { make() } label: { Label(busy ? "One moment …" : "Create link", systemImage: "link").frame(maxWidth: .infinity) }.buttonStyle(PrimaryPill()).disabled(busy || (locked && password.isEmpty) || (asks && title.isEmpty)).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
         }
@@ -112,7 +123,7 @@ struct ShareView: View {
             defer { busy = false }
             struct Made: Decodable { var id: Int64, link: String }
             do {
-                let m: Made = try await s.send("POST", "/api/shares", NewLink(kind: asks ? "request" : "files", title: title, message: message, items: asks ? nil : draft.items.map(\.place), to: draft.request, password: locked ? password : nil, expires: days == 0 ? 0 : Int64(Date.now.timeIntervalSince1970) + Int64(days) * 86400, views: limited && !asks ? views : 0, notify: notify))
+                let m: Made = try await s.send("POST", "/api/shares", NewLink(kind: asks ? "request" : "files", title: title, message: message, items: asks ? nil : draft.items.map(\.place), to: draft.request, password: locked ? password : nil, expires: days == 0 ? 0 : Int64(Date.now.timeIntervalSince1970) + Int64(days) * 86400, views: limited && !asks ? views : 0, notify: notify, comments: pages && comments ? true : nil, writing: pages && writing ? true : nil))
                 id = m.id
                 withAnimation { link = m.link }
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -180,13 +191,21 @@ struct SharesView: View {
         Button("Copy the link", systemImage: "doc.on.doc") { UIPasteboard.general.string = l.link; model.toast("Copied") }
         Button("Picture to scan", systemImage: "qrcode") { shown = l }
         if let to = l.to { Button("Its folder", systemImage: "folder") { model.go(.folder(to)) } }
-        Button(l.off ? "Turn it on again" : "Pause it", systemImage: l.off ? "play" : "pause") { model.act {
-                struct Q: Encodable { var title: String, message: String, expires: Int64, views: Int, notify: Bool, off: Bool, maxFiles: Int64, maxBytes: Int64 } // all of it: what isn't said is taken away
-                try await model.server!.tell("PUT", "/api/shares/\(l.id)", Q(title: l.title, message: l.message, expires: l.expires, views: l.maxViews, notify: l.notify, off: !l.off, maxFiles: l.maxFiles ?? 0, maxBytes: l.maxBytes ?? 0))
-                await load()
-            } }
+        if l.pages, l.kind == "files" {
+            if let on = l.comments { Toggle("Others can comment", systemImage: "text.bubble", isOn: Binding { on } set: { put(l, comments: $0, says: $0 ? "Whoever has the link can comment now" : "Nobody comments with this link any more") }) }
+            if let on = l.writing { Toggle("Others can write", systemImage: "square.and.pencil", isOn: Binding { on } set: { put(l, writing: $0, says: $0 ? "Whoever has the link can write now" : "Nobody writes with this link any more") }) }
+        }
+        Button(l.off ? "Turn it on again" : "Pause it", systemImage: l.off ? "play" : "pause") { put(l, off: !l.off, says: l.off ? "The link works again" : "The link is paused") }
         Divider()
         Button("Delete it", systemImage: "trash", role: .destructive) { asked = l }
+    }
+    private func put(_ l: Link, off: Bool? = nil, comments: Bool? = nil, writing: Bool? = nil, says: String) {
+        struct Q: Encodable { var title: String, message: String, expires: Int64, views: Int, notify: Bool, off: Bool, maxFiles: Int64, maxBytes: Int64, comments: Bool?, writing: Bool? } // all of it: what isn't said is taken away, but for the last two
+        model.act {
+            try await model.server!.tell("PUT", "/api/shares/\(l.id)", Q(title: l.title, message: l.message, expires: l.expires, views: l.maxViews, notify: l.notify, off: off ?? l.off, maxFiles: l.maxFiles ?? 0, maxBytes: l.maxBytes ?? 0, comments: comments, writing: writing))
+            await load()
+            model.toast(says)
+        }
     }
     private func row(_ x: Short) -> some View {
         HStack(spacing: 13) {

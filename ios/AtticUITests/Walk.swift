@@ -618,6 +618,38 @@ import XCTest
         XCTAssertTrue(names("Documents").contains("Example Domain.md"), "No page: \(names("Documents"))")
         api("POST", "/api/trash", ["items": [["space": "mine", "path": "Documents/Example Domain.md"]]])
     }
+    /// A page whose link lets others write on it, and that taken back in the list.
+    func testShareWriting() {
+        api("POST", "/api/pages", ["space": "mine", "dir": "Documents", "title": "Together", "text": "Words\n"])
+        start(["-share", "mine/Documents/Together.md"])
+        let writing = app.switches["Writing"].firstMatch, make = button("Create link")
+        for _ in 0..<4 where !writing.isHittable { app.swipeUp() }
+        wait(writing)
+        XCTAssertEqual(writing.value as? String, "0")
+        writing.switches.firstMatch.tap()
+        XCTAssertEqual(writing.value as? String, "1")
+        shot("w-new")
+        for _ in 0..<4 where !make.isHittable { app.swipeUp() }
+        make.tap()
+        wait(button("Copy"))
+        shot("w-made")
+        button("Done").tap()
+        let mine = { (self.api("GET", "/api/shares")["items"] as? [[String: Any]] ?? []).first { $0["title"] as? String == "Together" } }
+        XCTAssertEqual(mine()?["writing"] as? Bool, true)
+        XCTAssertEqual(mine()?["comments"] as? Bool, false)
+        start(["-tab", "more"])
+        wait(text("Shares")).tap()
+        wait(text("others can write"))
+        shot("w-list")
+        wait(button("What to do with Together")).tap()
+        sleep(1)
+        shot("w-menu")
+        wait(app.buttons["Others can write"].firstMatch).tap()
+        wait(text("Nobody writes with this link any more"))
+        shot("w-off")
+        XCTAssertEqual(mine()?["writing"] as? Bool, false)
+        XCTAssertFalse(text("others can write").exists)
+    }
     /// Short links. A demo has none, so this needs a server that isn't one.
     func testShort() throws {
         try XCTSkipIf((api("GET", "/api/shorts")["items"] as? [Any]) == nil, "a demo")
