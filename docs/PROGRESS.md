@@ -58,15 +58,17 @@ Read this first when going on. The plan is in PLAN.md; every step there ends up 
 - [x] What is copied into the folder from outside is found at once (`arrive.go`): a folder nobody has heard of is read when it shows up in a list, and again while it is growing
 - [x] The logo (2026-12-26): the cat looks out of a folder under the roof. `design/icons.mjs` makes every size from `design/logo.svg`
 - [x] Pictures for the stores (`docs/pictures`), PRIVACY.md for the App Store
-- [ ] The first public release: making the repository public, and a tag (below)
-- [ ] A public demo server, which Apple needs for the review of the app
+- [x] The first public release (2026-12-26): the repository is public, `v1.0.0` is an image for amd64 and arm64 at ghcr.io, installed once from the Unraid template on a server
+- [x] The tests and the published image run on ARM, too (GitHub’s machines, 2026-12-26)
+- [x] A public demo server, for the review by Apple. The app gets in there the way the notes for the review say (`testSignIn` with its address)
+- [x] The README written anew, with pictures
+- [ ] Unraid's Community Apps: submitted. After that the README says "Apps, Attic, Install" again instead of the way with `wget`
 
-How the first release goes:
-1. The repository becomes public. Actions run for free from then on, and the addresses in the template and the README work. Turn on "Private vulnerability reporting" (SECURITY.md sends people there).
-2. `git tag v1.0.0 && git push origin v1.0.0`: `release.yml` tests, builds the image for amd64 and arm64, and signs where it came from. **It has never run**, so look at it.
-3. A new package at ghcr.io is private at first, whatever the repository is: Package settings, Change visibility, Public. Only on the website. Without that nobody can install it.
-4. `docker pull ghcr.io/pbarcio/attic:latest` on a machine that isn't signed in, and once through with the template.
-5. https://ca.unraid.net/submit: Validate, Scan, submit. One time; changes of the template are picked up by themselves.
+How a release goes:
+1. `git tag v1.0.1 && git push origin v1.0.1`: `release.yml` tests, builds the image for both kinds of processor, signs where it came from, and moves `latest`. About ten minutes.
+2. Run "Test" by hand on GitHub (Actions): it tests on amd64 and ARM, builds there, and starts the published image as well (`tools/test/image.sh`).
+3. Write down at Releases what is new.
+4. Unraid finds changes of the template by itself, once Attic is in Community Apps: https://ca.unraid.net/submit (Validate, Scan, submit), one time.
 
 ## Step 6: the app for iPhone and iPad (`ios/`)
 SwiftUI, iOS 17 and later. `xcodegen generate` makes the Xcode project. Who builds it for themselves needs a bundle id of their own in `project.yml`.
@@ -83,12 +85,14 @@ SwiftUI, iOS 17 and later. `xcodegen generate` makes the Xcode project. Who buil
 - [ ] A real iPhone: camera, scanner, Face ID, the key in the Secure Enclave, uploads on a mobile network
 - [x] Short links: listed, made, changed; "Make a short link" in Safari's share menu
 - [x] Bundle ids registered, a signed build made (`scripts/release.sh`, with the account Xcode is signed in with: App Groups can't be had with an API key)
-- [x] TestFlight: builds 1 to 5 (1.0) on 2026-12-25 and builds 6 and 7 on 2026-12-26, for the owner's own devices
-- [x] The App Store, prepared (2026-12-26): texts, category and pictures are in App Store Connect as a draft. Missing: the address of a demo server for the review, the two addresses for privacy and support, the questions about age and privacy
+- [x] TestFlight: builds 1 to 5 (1.0) on 2026-12-25 and builds 6, 7 and 8 on 2026-12-26, for the owner's own devices
+- [x] The App Store, prepared (2026-12-26): texts, category and pictures are in App Store Connect as a draft. So are the addresses for privacy and support and the notes for the review. Missing: the questions about age, privacy and content rights, a contact, price and countries
 - [ ] The App Store: submitted
 
 ## The list for the next build of the app
-Built, not on TestFlight yet (build 8):
+Nothing yet.
+
+In build 8:
 - [x] The address of a server at home is enough (`192.168.1.10`): the app finds the port and waits until iOS was asked about the local network (`Door` in `SignIn.swift`). Walk: `testAtHome`
 - [x] The new icon, also the dark and the tinted one
 - [x] On the iPad: larger tiles, and the windows for sharing are as high as what is in them
