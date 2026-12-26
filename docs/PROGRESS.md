@@ -53,8 +53,20 @@ Read this first when going on. The plan is in PLAN.md; every step there ends up 
 - [x] A second look at everything the internet can reach (`limit.go`): passwords of links tried all at the same moment, one address keeping others from signing in, bodies that are announced and never come, ZIPs whose sizes add up to more than a number holds
 - [x] A second lock for the program that makes previews (`cage_calls_linux.go`, seccomp): no network, and it can't change anything, also where Landlock is missing
 - [x] Attacked by OWASP ZAP, as nobody and as the owner; govulncheck and gosec
-- [ ] The first public release: making the repository public, and a tag
+- [x] Set up at home without filling in anything (2026-12-26, `athome.go`): without `PUBLIC_URL` Attic opens at `http://192.168.1.10:8080` with a name and a password, only from home or a VPN; the owner enters an address for everywhere later under "This server", and from there on the front door asks for passkeys. With `PUBLIC_URL` nothing is different from before, and there are no passwords
+- [x] Unraid (`unraid/attic.xml`, `ca_profile.xml`): port and two folders, all filled in. Tried with the code Unraid itself makes a container from a template with. Files belong to `nobody:users` and can be changed over the network share (`UMASK`)
+- [x] What is copied into the folder from outside is found at once (`arrive.go`): a folder nobody has heard of is read when it shows up in a list, and again while it is growing
+- [x] The logo (2026-12-26): the cat looks out of the box under the roof. `design/icons.mjs` makes every size from `design/logo.svg`
+- [x] Pictures for the stores (`docs/pictures`), PRIVACY.md for the App Store
+- [ ] The first public release: making the repository public, and a tag (below)
 - [ ] A public demo server, which Apple needs for the review of the app
+
+How the first release goes:
+1. The repository becomes public. Actions run for free from then on, and the addresses in the template and the README work. Turn on "Private vulnerability reporting" (SECURITY.md sends people there).
+2. `git tag v1.0.0 && git push origin v1.0.0`: `release.yml` tests, builds the image for amd64 and arm64, and signs where it came from. **It has never run**, so look at it.
+3. A new package at ghcr.io is private at first, whatever the repository is: Package settings, Change visibility, Public. Only on the website. Without that nobody can install it.
+4. `docker pull ghcr.io/pbarcio/attic:latest` on a machine that isn't signed in, and once through with the template.
+5. https://ca.unraid.net/submit: Validate, Scan, submit. One time; changes of the template are picked up by themselves.
 
 ## Step 6: the app for iPhone and iPad (`ios/`)
 SwiftUI, iOS 17 and later. `xcodegen generate` makes the Xcode project. Who builds it for themselves needs a bundle id of their own in `project.yml`.
@@ -72,10 +84,16 @@ SwiftUI, iOS 17 and later. `xcodegen generate` makes the Xcode project. Who buil
 - [x] Short links: listed, made, changed; "Make a short link" in Safari's share menu
 - [x] Bundle ids registered, a signed build made (`scripts/release.sh`, with the account Xcode is signed in with: App Groups can't be had with an API key)
 - [x] TestFlight: builds 1 to 5 (1.0) on 2026-12-25 and builds 6 and 7 on 2026-12-26, for the owner's own devices
-- [ ] The App Store: needs a public demo server for the review
+- [x] The App Store, prepared (2026-12-26): texts, category and pictures are in App Store Connect as a draft. Missing: the address of a demo server for the review, the two addresses for privacy and support, the questions about age and privacy
+- [ ] The App Store: submitted
 
 ## The list for the next build of the app
-Nothing yet. In build 3 and 4:
+Built, not on TestFlight yet (build 8):
+- [x] The address of a server at home is enough (`192.168.1.10`): the app finds the port and waits until iOS was asked about the local network (`Door` in `SignIn.swift`). Walk: `testAtHome`
+- [x] The new icon, also the dark and the tinted one
+- [x] On the iPad: larger tiles, and the windows for sharing are as high as what is in them
+
+In build 3 and 4:
 - [x] Trash: "Empty the trash", and "Delete for good" for one thing. Who does it shows it with Face ID or the code: a key in the Secure Enclave signs a question of the server (`appProve` in `phone.go`, `Presence.swift`). A phone that was signed in before goes through the website once. Not tried on a real device yet; the simulator can't tie a key to Face ID
 - [x] A page as a PDF, with numbers on its sheets, and as a Word file, both into the share sheet (`Paper` in `Docs.swift`). iOS leaves the links out of such a PDF
 
