@@ -200,11 +200,12 @@ Sharing with certain people:
 
 ## Ideas for later (not decided, nothing is built)
 **Attic for the Mac** (asked for on 2026-12-26, to be planned within the week). A small app in the menu bar, in the manner of OneDrive, that keeps a Mac backed up.
-- *The backup, first:* choose folders (Desktop, Documents, Pictures, others), and what is new or changed goes to Attic by itself. One way only: nothing that happens in Attic changes the Mac. The sign in the menu bar says whether all is safe, what is on its way, and when it last worked, and it warns if that is too long ago.
-- *Attic in the Finder, second:* a place beside iCloud Drive whose files are fetched when they are opened. The iPhone's part for Apple's Files uses `NSFileProviderReplicatedExtension`, which the Mac has too, so much of it can be used again.
+- **Decided (2026-12-27):** files only; the folders are chosen in the app; the backup and Attic in the Finder are both in the first version. Time Machine for the whole Mac is something for later.
+- *The backup:* choose any folders in the app, and what is new or changed goes to Attic by itself. One way only: nothing that happens in Attic changes the Mac. The sign in the menu bar says whether all is safe, what is on its way, and when it last worked, and it warns if that is too long ago.
+- *Attic in the Finder:* a place beside iCloud Drive whose files are fetched when they are opened. The iPhone's part for Apple's Files uses `NSFileProviderReplicatedExtension`, which the Mac has too, so much of it can be used again.
 - To use again: the upload in pieces, the sign-in with a key for each device, the look (`ios/Shared`). New: watching folders (FSEvents), a list of what has been sent, bringing back a folder as it was on a day.
 - To decide first: what happens in Attic when a file is deleted on the Mac (keep it, and only mark it, so that a mistake or a virus doesn't reach the copy); how many versions of a file that is saved all day (30 are used up quickly); files iCloud has moved off the Mac (reading them would fetch them all); what is left out (`node_modules`, caches, virtual machines, photo libraries as a whole); the Mac App Store, where an app only sees folders somebody chose, or a download of its own.
-- To say honestly: that is a backup of files, not of the whole Mac. Programs, settings and starting over on a new Mac are what Time Machine does, and it can write to a server at home. Both together are the best answer.
+- To say honestly: that is a backup of files, not of the whole Mac. Programs, settings and starting over on a new Mac are what Time Machine does, and it can write to a server at home. Both together are the best answer. For later: Attic could help to set that up, or say when Time Machine last ran.
 - A first backup is large. At home it should go straight to the server and not out to the internet and back.
 - A short plan comes before any code.
 
