@@ -199,6 +199,15 @@ Sharing with certain people:
 - `pw/with.mjs`, the walk with three people, isn't in the repository; what it does is in `with_test.go` too, without a browser.
 
 ## Ideas for later (not decided, nothing is built)
+**Attic for the Mac** (asked for on 2026-12-26, to be planned within the week). A small app in the menu bar, in the manner of OneDrive, that keeps a Mac backed up.
+- *The backup, first:* choose folders (Desktop, Documents, Pictures, others), and what is new or changed goes to Attic by itself. One way only: nothing that happens in Attic changes the Mac. The sign in the menu bar says whether all is safe, what is on its way, and when it last worked, and it warns if that is too long ago.
+- *Attic in the Finder, second:* a place beside iCloud Drive whose files are fetched when they are opened. The iPhone's part for Apple's Files uses `NSFileProviderReplicatedExtension`, which the Mac has too, so much of it can be used again.
+- To use again: the upload in pieces, the sign-in with a key for each device, the look (`ios/Shared`). New: watching folders (FSEvents), a list of what has been sent, bringing back a folder as it was on a day.
+- To decide first: what happens in Attic when a file is deleted on the Mac (keep it, and only mark it, so that a mistake or a virus doesn't reach the copy); how many versions of a file that is saved all day (30 are used up quickly); files iCloud has moved off the Mac (reading them would fetch them all); what is left out (`node_modules`, caches, virtual machines, photo libraries as a whole); the Mac App Store, where an app only sees folders somebody chose, or a download of its own.
+- To say honestly: that is a backup of files, not of the whole Mac. Programs, settings and starting over on a new Mac are what Time Machine does, and it can write to a server at home. Both together are the best answer.
+- A first backup is large. At home it should go straight to the server and not out to the internet and back.
+- A short plan comes before any code.
+
 **A Vault** (2026-12-26). Files lie on the disk as they are, so whoever runs the server can read them. A Vault would be one folder per person whose files not even they can read, for passports, tax papers and contracts. It would be a reason for people to trust an Attic somebody else runs.
 - Files are encrypted on the phone or in the browser before they are sent, and opened there, with Face ID or a password of the vault. The server only ever has the encrypted form. `web/seal.js` (sealed links) already encrypts files that way.
 - Everything outside it stays as it is. In it the server can't search, make previews, read scans, or let people write together.
