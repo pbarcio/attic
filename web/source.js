@@ -142,7 +142,7 @@ export function source(options) {
   };
   for (const x of [box, side]) { x.addEventListener('scroll', () => { if (leader === x) follow(); }, { passive: true }); for (const e of ['pointerenter', 'wheel', 'touchstart', 'focusin']) x.addEventListener(e, () => { leader = x; }, { passive: true }); }
   const twin = h('button.btn.ghost.small.md-twin', { type: 'button', 'aria-pressed': 'true', onclick: () => { remember('beside', side.hidden ? '' : 'no'); beside(); view.focus(); } }, icon('columns'), 'The page beside it');
-  const beside = () => { side.hidden = remember('beside') === 'no' || el.clientWidth < 780; twin.hidden = el.clientWidth < 780; twin.setAttribute('aria-pressed', String(!side.hidden)); el.classList.toggle('md-two', !side.hidden); draw(); };
+  const beside = () => { side.hidden = remember('beside') === 'no' || el.clientWidth < 760; twin.hidden = el.clientWidth < 760; twin.setAttribute('aria-pressed', String(!side.hidden)); el.classList.toggle('md-two', !side.hidden); draw(); };
   el.append(h('div.md-bar', spot, h('span.md-more'), twin, h('button.btn.ghost.small', { type: 'button', onclick: done }, icon('page'), 'Back to the page')), h('div.md-cols', box, side));
   const wide = new ResizeObserver(() => requestAnimationFrame(() => { if (!view.isDestroyed) beside(); }));
   wide.observe(el);
