@@ -89,7 +89,7 @@ Then choose Docker, Add Container, “attic” under Template, and Apply. There 
 - Open the shared folders of a NAS (SMB) and servers over SFTP from the phone, without Attic in between.
 - The app can ask for Face ID, Touch ID or the code of the device before it opens.
 
-The app is on its way to the App Store. Until it is there, you can build it with Xcode from [`ios`](ios/README.md). The website works on every phone and can be put on the home screen.
+https://apps.apple.com/us/app/attic-files-documents/id6852192684
 
 ## More that is in it
 
